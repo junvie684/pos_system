@@ -17,7 +17,8 @@
         <input type="text" id="scan-input" autocomplete="off" spellcheck="false"
                placeholder="Scan barcode or search"
                aria-describedby="scanner-msg" aria-controls="product-grid" enterkeyhint="done"
-               oninput="filterProducts(); scheduleRemoteSearch()" onkeydown="onScanKey(event)">
+               title="Tip: type 50* before scanning to add 50"
+               oninput="onScanInput()" onkeydown="onScanKey(event)">
         <button type="button" class="scan-clear" id="scan-clear" onclick="resetScan()" aria-label="Clear search" hidden>
           <i class="bi bi-x-lg"></i>
         </button>
@@ -55,7 +56,7 @@
               data-stock="{{ product.stock }}"
               data-category="{{ product.category|default:'' }}"
               data-barcode="{{ product.barcode|default:'' }}"
-              onclick="addToCart(this)"
+              onclick="tapCard(this)"
               {% if not product.is_in_stock %}disabled aria-disabled="true"{% endif %}>
         <span class="pc-top">
           <span class="pc-cat">{% if product.best_rank %}<span class="pc-rank" title="Top seller #{{ product.best_rank }}">#{{ product.best_rank }}</span>{% endif %}{{ product.category|default:"Uncategorized" }}</span>
@@ -233,6 +234,15 @@
 .chip:hover { border-color: var(--rule-strong); background: var(--paper-2); }
 .chip.is-on { background: var(--ink); border-color: var(--ink); color: #fff; }
 
+/* Wider screens: wrap the chips onto more lines instead of a sideways row
+   with a hidden scrollbar, which a mouse can't reach. Phones keep the swipe row. */
+@media (min-width: 601px) {
+  .catalog-toolbar { align-items: flex-start; }
+  .cat-chips { flex-wrap: wrap; overflow-x: hidden; overflow-y: auto; max-height: 136px; padding: 0 4px 0 0; scrollbar-width: thin; }
+  .cat-chips::-webkit-scrollbar { display: block; width: 6px; }
+  .cat-chips::-webkit-scrollbar-thumb { background: var(--rule-strong); border-radius: 3px; }
+}
+
 @media (max-width: 600px) {
   .catalog-toolbar { align-items: stretch; flex-direction: column; gap: 8px; }
   .scan-field { flex-basis: 40px; min-width: 0; width: 100%; }
@@ -330,7 +340,10 @@
 .stepper { display: flex; align-items: center; gap: 4px; }
 .qty-btn { width: 36px; height: 36px; border: 1px solid #C3CCD8; border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: 16px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .qty-btn:hover { background: var(--carbon); }
-.qty { min-width: 28px; text-align: center; font-family: var(--font-fig); font-weight: 700; font-size: 15px; }
+.qty { width: 52px; height: 36px; padding: 0 2px; text-align: center; font-family: var(--font-fig); font-weight: 700; font-size: 15px; color: var(--ink); background: var(--panel); border: 1px solid transparent; border-radius: var(--radius); -moz-appearance: textfield; appearance: textfield; }
+.qty::-webkit-outer-spin-button, .qty::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.qty:hover { border-color: #C3CCD8; }
+.qty:focus { border-color: var(--ink); outline: none; box-shadow: 0 0 0 2px rgba(0,0,0,.08); }
 .line-sub { text-align: right; font-family: var(--font-fig); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 15px; }
 .line.is-new { animation: lineIn .22s var(--ease-out); }
 .line.is-new .line-sub { animation: figPulse .5s var(--ease-out); }
@@ -483,7 +496,7 @@ function makeCard(p) {
     id: String(p.id), name: p.name, price: p.price, stock: String(stock),
     category: p.category || '', barcode: p.barcode || ''
   });
-  card.addEventListener('click', () => addToCart(card));
+  card.addEventListener('click', () => tapCard(card));
   if (stock <= 0) { card.disabled = true; card.setAttribute('aria-disabled', 'true'); }
   card.innerHTML =
       '<span class="pc-top">'
@@ -510,7 +523,7 @@ function cardFor(p) {
 let searchSeq = 0, searchTimer = null;
 function scheduleRemoteSearch() {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => searchRemote(scanInput.value.trim()), 250);
+  searchTimer = setTimeout(() => searchRemote(scanTerm()), 250);
 }
 
 async function searchRemote(q) {
@@ -563,24 +576,41 @@ function refocusScan() {
   if (window.matchMedia('(pointer: fine)').matches) scanInput.focus({ preventScroll: true });
 }
 
+// "50*4801234567890" (or "50 * coke") means 50 of that item. No prefix means 1.
+const MAX_SCAN_QTY = 9999;
+function parseScan(raw) {
+  const m = String(raw).trim().match(/^(\d{1,4})\s*\*\s*(.*)$/);
+  if (!m) return { qty: 1, code: String(raw).trim() };
+  return { qty: Math.min(Math.max(parseInt(m[1], 10), 1), MAX_SCAN_QTY), code: m[2].trim() };
+}
+// What the grid filter and remote search should look for (the code without "50*").
+const scanTerm = () => parseScan(scanInput.value).code;
+
+function onScanInput() {
+  const { qty, code } = parseScan(scanInput.value);
+  if (qty > 1 && !code) setScannerMsg('Quantity ' + qty + '. Now scan or tap the item.', 'idle');
+  filterProducts();
+  scheduleRemoteSearch();
+}
+
 async function onScanKey(e) {
   if (e.key === 'Escape') { resetScan(); return; }
   if (e.key !== 'Enter') return;
   e.preventDefault();
-  const code = scanInput.value.trim();
+  const { qty, code } = parseScan(scanInput.value);
   if (!code) return;
-  if (barcodeMap[code]) { handleBarcode(code); resetScan(); return; }
+  if (barcodeMap[code]) { handleBarcode(code, qty); resetScan(); return; }
 
   // Not on screen: try an exact barcode on the server, then a name search.
   const exact = await fetchProducts({ barcode: code });
-  if (exact && exact.length) { cardFor(exact[0]); handleBarcode(code); resetScan(); return; }
+  if (exact && exact.length) { cardFor(exact[0]); handleBarcode(code, qty); resetScan(); return; }
   clearTimeout(searchTimer);
   await searchRemote(code);
 
   const visible = [...document.querySelectorAll('.product-card')].filter(c => c.style.display !== 'none' && !c.disabled);
   if (visible.length === 1) {
-    addToCart(visible[0]);
-    setScannerMsg('Added ' + visible[0].dataset.name, 'ok');
+    const added = addToCart(visible[0], qty);
+    if (added) setScannerMsg('Added ' + (added > 1 ? added + ' × ' : '') + visible[0].dataset.name, 'ok');
     resetScan();
   } else if (visible.length > 1) {
     setScannerMsg(visible.length + ' products match. Tap the one you want.', 'warn');
@@ -597,7 +627,7 @@ function resetScan() {
   scanInput.focus();
 }
 
-async function handleBarcode(code) {
+async function handleBarcode(code, qty) {
   if (!code) return;
   let card = barcodeMap[code];
   if (!card) {
@@ -611,10 +641,11 @@ async function handleBarcode(code) {
   }
   if (!card) { showToast('Barcode not found: ' + code, 'err'); setScannerMsg('Barcode not found: ' + code, 'err'); return; }
   if (parseInt(card.dataset.stock) === 0) { showToast('Out of stock: ' + card.dataset.name, 'warn'); setScannerMsg('Out of stock: ' + card.dataset.name, 'warn'); return; }
-  addToCart(card);
+  const added = addToCart(card, qty);
+  if (!added) return;
   card.classList.add('flash-success');
   setTimeout(() => card.classList.remove('flash-success'), 400);
-  setScannerMsg('Added ' + card.dataset.name, 'ok');
+  setScannerMsg('Added ' + (added > 1 ? added + ' × ' : '') + card.dataset.name, 'ok');
 }
 
 const SCAN_ICONS = { ok: 'bi-check-circle', warn: 'bi-exclamation-triangle', err: 'bi-x-circle', idle: '' };
@@ -646,21 +677,63 @@ function orderedIds() {
   return ids;
 }
 
-function addToCart(el) {
-  if (parseInt(el.dataset.stock) === 0) return;
+// Adds n of a product (default 1), never more than the stock on hand.
+// Returns how many were actually added.
+function addToCart(el, n) {
+  n = Math.max(1, parseInt(n) || 1);
+  const stock = parseInt(el.dataset.stock);
+  if (stock === 0) return 0;
   const id = el.dataset.id;
+  const have = cart[id] ? cart[id].qty : 0;
+  const add = Math.min(n, stock - have);
+  if (add <= 0) {
+    showToast('Only ' + stock + ' of ' + el.dataset.name + ' in stock', 'warn');
+    return 0;
+  }
+  if (add < n) showToast('Only ' + stock + ' of ' + el.dataset.name + ' in stock. Added ' + add + '.', 'warn');
   if (cart[id]) {
-    if (cart[id].qty >= parseInt(el.dataset.stock)) {
-      showToast('Only ' + el.dataset.stock + ' of ' + el.dataset.name + ' in stock', 'warn');
-      return;
-    }
-    cart[id].qty++;
+    cart[id].qty += add;
   } else {
-    cart[id] = { id, name: el.dataset.name, price: parseFloat(el.dataset.price), qty: 1, stock: parseInt(el.dataset.stock) };
+    cart[id] = { id, name: el.dataset.name, price: parseFloat(el.dataset.price), qty: add, stock };
     cartOrder.push(id);
   }
   lastAddedId = id;
   renderCart();
+  return add;
+}
+
+// Tapping a product card: a pending "50*" in the scan field adds 50.
+function tapCard(el) {
+  const { qty, code } = parseScan(scanInput.value);
+  if (qty > 1 && !code) {
+    const added = addToCart(el, qty);
+    if (added) setScannerMsg('Added ' + added + ' × ' + el.dataset.name, 'ok');
+    resetScan();
+    return;
+  }
+  addToCart(el);
+}
+
+// Typed quantity on a cart line. 0 removes the line; blank keeps it as it was.
+function setQty(id, value) {
+  const item = cart[id];
+  if (!item) return;
+  const raw = String(value).trim();
+  let n = parseInt(raw, 10);
+  if (raw === '' || isNaN(n) || n < 0) { renderCart(); return; }
+  if (n === 0) { delete cart[id]; renderCart(); return; }
+  if (n > item.stock) {
+    showToast('Only ' + item.stock + ' of ' + item.name + ' in stock', 'warn');
+    n = item.stock;
+  }
+  item.qty = n;
+  if (item.hasError && n <= item.stock) item.hasError = false;
+  renderCart();
+}
+
+function onQtyKey(e, input, id) {
+  if (e.key === 'Enter') { e.preventDefault(); input.blur(); refocusScan(); }
+  else if (e.key === 'Escape') { e.preventDefault(); input.value = cart[id] ? cart[id].qty : ''; input.blur(); refocusScan(); }
 }
 
 function changeQty(id, delta) {
@@ -694,7 +767,9 @@ function renderCart() {
         + '<div class="line-name">' + esc(item.name) + '<span class="line-unit">' + peso(item.price) + ' each</span>' + err + '</div>'
         + '<div class="stepper">'
         +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',-1)" aria-label="One less ' + esc(item.name) + '"><i class="bi bi-dash"></i></button>'
-        +   '<span class="qty">' + item.qty + '</span>'
+        +   '<input type="number" class="qty" inputmode="numeric" min="0" max="' + item.stock + '" step="1" value="' + item.qty + '"'
+        +     ' aria-label="Quantity of ' + esc(item.name) + '" onfocus="this.select()"'
+        +     ' onchange="setQty(\'' + esc(id) + '\', this.value)" onkeydown="onQtyKey(event, this, \'' + esc(id) + '\')">'
         +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',1)" aria-label="One more ' + esc(item.name) + '"><i class="bi bi-plus"></i></button>'
         + '</div>'
         + '<span class="line-sub">' + peso(sub) + '</span>'
@@ -915,7 +990,8 @@ function setCategory(btn) {
 }
 
 function filterProducts() {
-  const search = scanInput.value.trim().toLowerCase();
+  const term = scanTerm();
+  const search = term.toLowerCase();
   let shown = 0;
   document.querySelectorAll('.product-card').forEach(card => {
     const match = (card.dataset.name.toLowerCase().includes(search) || card.dataset.barcode.toLowerCase().includes(search)) &&
@@ -923,8 +999,8 @@ function filterProducts() {
     card.style.display = match ? '' : 'none';
     if (match) shown++;
   });
-  document.getElementById('scan-clear').hidden = !search;
-  document.getElementById('grid-caption').textContent = search ? 'Matches for "' + scanInput.value.trim() + '"' : 'All products';
+  document.getElementById('scan-clear').hidden = !scanInput.value.trim();
+  document.getElementById('grid-caption').textContent = search ? 'Matches for "' + term + '"' : 'All products';
   document.getElementById('grid-count').textContent = shown + ' shown';
   document.getElementById('no-match').hidden = shown > 0 || !document.querySelector('.product-card');
 }
