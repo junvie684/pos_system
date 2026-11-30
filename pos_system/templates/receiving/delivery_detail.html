@@ -68,7 +68,7 @@
       <tbody>
         {% for line in lines %}
         <tr>
-          <td>{{ line.product.name }}</td>
+          <td><a href="{% url 'receiving:delivery_list' %}?product={{ line.product_id }}" title="All deliveries of {{ line.product.name }}">{{ line.product.name }}</a></td>
           <td class="fig" style="text-align:right;">{{ line.quantity }}</td>
           <td class="fig" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}</td>
           <td class="fig" style="text-align:right;">{% if line.previous_cost is None %}—{% else %}₱{{ line.previous_cost|floatformat:"2g" }}{% endif %}</td>

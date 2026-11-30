@@ -122,3 +122,12 @@ class HistoryTests(TestCase):
         theirs = make_delivery(other, make_supplier(other, 'Zed'), [(make_product(other, 'Z'), 1, '1.00')])
         self.assertEqual(self.client.get(f'/receiving/{theirs.pk}/').status_code, 404)
         self.assertEqual(self.client.post(f'/receiving/{theirs.pk}/void/', {'reason': 'x'}).status_code, 404)
+
+    def test_detail_links_each_product_to_its_delivery_history(self):
+        d = self.receive(self.soap, 24, '12.00')
+        self.as_stockman()
+        self.assertContains(self.client.get(f'/receiving/{d.pk}/'), f'href="/receiving/?product={self.soap.pk}"')
+
+    def test_odd_digit_characters_in_filters_are_ignored(self):
+        self.receive(self.soap, 1, '10.00', receipt='A')
+        self.assertEqual(self.receipts('?supplier=%C2%B2&product=%C2%B2'), ['A'])

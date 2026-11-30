@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import feature_required, manager_or_admin_required
 from products.models import Product
-from .forms import DeliveryForm, parse_lines
+from .forms import DeliveryForm, parse_lines, parse_pk
 from .models import Delivery, DeliveryLine, Supplier
 from .services import ReceivingError, VoidBlocked, receive_delivery, void_delivery
 
@@ -88,15 +88,13 @@ def _parse_date(raw):
         return None
 
 
-def _int(raw):
-    return int(raw) if raw and raw.isdigit() else None
 
 
 @feature_required('can_access_receiving')
 def delivery_list(request):
     filters = {
-        'supplier': _int(request.GET.get('supplier', '')),
-        'product': _int(request.GET.get('product', '')),
+        'supplier': parse_pk(request.GET.get('supplier', '')),
+        'product': parse_pk(request.GET.get('product', '')),
         'date_from': _parse_date(request.GET.get('date_from', '')),
         'date_to': _parse_date(request.GET.get('date_to', '')),
     }

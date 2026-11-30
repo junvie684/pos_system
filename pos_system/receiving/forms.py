@@ -67,6 +67,12 @@ def _unit_cost(raw):
     return value.quantize(Decimal('0.01'))
 
 
+def parse_pk(raw):
+    """A positive whole number from ASCII digits, else None ('²'.isdigit() is True)."""
+    raw = (raw or '').strip()
+    return int(raw) if raw.isascii() and raw.isdigit() else None
+
+
 def parse_lines(data):
     """Read lines-<i>-product/quantity/unit_cost from the POST data.
     Returns ([(product, quantity, unit_cost)], {field: [message]})."""
@@ -78,12 +84,12 @@ def parse_lines(data):
 
     raw = [(data.get(f'lines-{i}-product', ''), data.get(f'lines-{i}-quantity', ''),
             data.get(f'lines-{i}-unit_cost', '')) for i in range(total)]
-    ids = {int(pid) for pid, _, _ in raw if pid.strip().isdigit()}
+    ids = {parse_pk(pid) for pid, _, _ in raw} - {None}
     products = {p.pk: p for p in Product.objects.filter(is_active=True, pk__in=ids)}
 
     lines, errors, seen = [], {}, set()
     for i, (pid, qty_raw, cost_raw) in enumerate(raw):
-        product = products.get(int(pid)) if pid.strip().isdigit() else None
+        product = products.get(parse_pk(pid))
         quantity, unit_cost = _quantity(qty_raw), _unit_cost(cost_raw)
         if product is None:
             errors[f'lines-{i}-product'] = ['Unknown product.']

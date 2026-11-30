@@ -122,3 +122,14 @@ class NewDeliveryTests(TestCase):
         self.client.post('/accounts/logout/')
         pos_login(self.client, manager)
         self.assertContains(self.client.get('/receiving/new/'), 'New product')
+
+    def test_odd_digit_characters_are_unknown_products(self):
+        data = self.post(delivery_post(self.supplier, [('²', 1, '1.00')])).json()
+        self.assertEqual(data['errors']['lines-0-product'], ['Unknown product.'])
+        self.assertNothingSaved()
+
+    def test_rejects_deactivated_product(self):
+        Product.all_objects.filter(pk=self.rice.pk).update(is_active=False)
+        data = self.post(delivery_post(self.supplier, [(self.rice, 1, '1.00')])).json()
+        self.assertEqual(data['errors']['lines-0-product'], ['Unknown product.'])
+        self.assertNothingSaved()
