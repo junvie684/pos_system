@@ -122,3 +122,33 @@ class ReceivingSwitchTests(TestCase):
         from tenants.admin_views import _permissions_from_user
         owner = User(username='owner', is_superuser=True, is_staff=True)
         self.assertTrue(_permissions_from_user(owner, is_owner=True)['can_access_receiving'])
+
+
+class StockSwitchTests(TestCase):
+    """The Stock counts access switch: on by default for managers and admins."""
+    AJAX = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.store = make_tenant('store-a')
+
+    def test_manager_and_admin_get_stock_by_default(self):
+        self.assertTrue(make_user(self.store, 'm', role='manager').profile.can_access_stock)
+        self.assertTrue(make_user(self.store, 'a', role='admin').profile.can_access_stock)
+        self.assertFalse(make_user(self.store, 'c').profile.can_access_stock)
+
+    def test_store_user_form_saves_the_switch(self):
+        admin = make_user(self.store, 'boss', role='admin', can_access_user_management=True)
+        pos_login(self.client, admin)
+        data = self.client.post('/accounts/users/add/', {
+            'username': 'stock1', 'password': PASSWORD, 'password2': PASSWORD,
+            'role': 'cashier', 'is_active': '1', 'can_access_stock': '1',
+        }, **self.AJAX).json()
+        self.assertTrue(data['success'])
+        self.assertTrue(UserProfile.all_objects.get(user__username='stock1').can_access_stock)
+        self.assertTrue(data['user']['can_access_stock'])
+
+    def test_new_store_owner_gets_stock(self):
+        from tenants.admin_views import _permissions_from_user
+        owner = User(username='owner', is_superuser=True, is_staff=True)
+        self.assertTrue(_permissions_from_user(owner, is_owner=True)['can_access_stock'])

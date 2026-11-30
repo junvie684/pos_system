@@ -13,6 +13,7 @@ class UserProfile(TenantModel):
     can_access_pending_sales    = models.BooleanField(default=False)
     can_access_shift_report     = models.BooleanField(default=False)
     can_access_receiving        = models.BooleanField(default=False)
+    can_access_stock            = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.user.username} Profile"

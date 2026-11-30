@@ -50,6 +50,7 @@ def _permissions_from_user(user, is_owner=False):
         'can_access_pending_sales'  : user.is_staff or user.is_superuser,
         'can_access_shift_report'   : user.is_staff or user.is_superuser,
         'can_access_receiving'      : user.is_staff or user.is_superuser,
+        'can_access_stock'          : user.is_staff or user.is_superuser,
     }
 
 
