@@ -541,7 +541,7 @@ function rowHtml(p) {
 }
 
 function costCell(cost) {
-  return cost ? '₱' + escapeHtml(cost) : '<span class="rx-muted">—</span>';
+  return cost ? '₱' + escapeHtml(Number(cost).toFixed(2)) : '<span class="rx-muted">—</span>';
 }
 
 function setRowData(tr, p) {

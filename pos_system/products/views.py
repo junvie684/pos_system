@@ -101,7 +101,7 @@ def add_product(request):
                         'category': product.category.name if product.category else None,
                         'category_id': product.category.pk if product.category else None,
                         'price': str(product.price),
-                        'cost': '' if product.cost is None else f'{product.cost:.2f}',
+                        'cost': '' if product.cost is None else _cost_text(product.cost),
                         'stock': product.stock,
                         'reorder_level': '' if product.reorder_level is None else product.reorder_level,
                         'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
@@ -115,6 +115,14 @@ def add_product(request):
         messages.error(request, 'Failed to add product.')
         return redirect('products:product_list')
     return redirect('products:product_list')
+
+
+def _cost_text(cost):
+    """Cost at its stored precision, but never fewer than 2 decimals (32.50, 10.4167)."""
+    cost = cost.normalize()
+    if cost.as_tuple().exponent > -2:
+        cost = cost.quantize(Decimal('0.01'))
+    return format(cost, 'f')
 
 
 STALE_EDIT_MESSAGE = ("This product's stock or cost changed since you opened it (a delivery or sale). "
@@ -157,7 +165,7 @@ def edit_product(request, pk):
                         'category': product.category.name if product.category else None,
                         'category_id': product.category.pk if product.category else None,
                         'price': str(product.price),
-                        'cost': '' if product.cost is None else f'{product.cost:.2f}',
+                        'cost': '' if product.cost is None else _cost_text(product.cost),
                         'stock': product.stock,
                         'reorder_level': '' if product.reorder_level is None else product.reorder_level,
                         'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,

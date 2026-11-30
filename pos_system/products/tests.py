@@ -257,6 +257,17 @@ class StaleEditTests(TestCase):
         self.assertFalse(data['success'])
         self.assertEqual(data['errors']['__all__'][0]['message'], self.STALE)
 
+    def test_four_decimal_cost_survives_an_edit_round_trip(self):
+        Product.all_objects.filter(pk=self.product.pk).update(cost=Decimal('10.4167'))
+        first = self.post(cost='10.4167', original_stock='10', original_cost='10.4167')
+        self.assertTrue(first['success'])
+        self.assertEqual(first['product']['cost'], '10.4167')
+        again = self.post(cost=first['product']['cost'], original_stock='10',
+                          original_cost=first['product']['cost'])
+        self.assertTrue(again['success'])
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.cost, Decimal('10.4167'))
+
     def test_edit_allowed_when_unchanged(self):
         data = self.post(original_stock='10', original_cost='')
         self.assertTrue(data['success'])
