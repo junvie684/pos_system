@@ -10,7 +10,7 @@ class ProductForm(forms.ModelForm):
 
     class Meta:
         model = Product
-        fields = ['name', 'category', 'price', 'cost', 'stock', 'barcode']
+        fields = ['name', 'category', 'price', 'cost', 'stock', 'reorder_level', 'reorder_quantity', 'barcode']
         widgets = {
             'barcode': forms.TextInput(attrs={'placeholder': 'e.g. 123456789'}),
         }

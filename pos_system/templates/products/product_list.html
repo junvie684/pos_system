@@ -84,7 +84,7 @@
       </thead>
       <tbody id="product-tbody" data-max-stock="{{ max_stock }}" data-filter="{{ stock_filter }}"{% if overview %} data-profit="1"{% endif %}>
         {% for p in products %}
-        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}">
+        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}">
           <td>
             <span class="rx-name row-name">{{ p.name }}</span>
             <span class="rx-sub row-code">{{ p.barcode|default:"No barcode" }}</span>
@@ -108,7 +108,7 @@
             {% if not p.is_active %}
               <span class="badge badge-red">Inactive</span>
             {% else %}
-              <div class="stock {% if p.stock == 0 %}is-out{% elif p.stock <= 5 %}is-low{% endif %}">
+              <div class="stock {% if p.stock == 0 %}is-out{% elif p.stock_band == 'low' %}is-low{% endif %}">
                 <span class="stock-num fig">{% if p.stock == 0 %}Out{% else %}{{ p.stock }}{% endif %}</span>
                 <span class="stock-track" aria-hidden="true"><span class="stock-bar" style="width: {% widthratio p.stock max_stock 100 %}%"></span></span>
               </div>
@@ -265,6 +265,17 @@
           <input type="text" id="add-barcode" class="form-control fig" placeholder="Scan or type">
         </div>
       </div>
+      <div class="form-grid" style="margin-top:12px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" for="add-reorder-level">Reorder level <span class="req">optional</span></label>
+          <input type="number" id="add-reorder-level" class="form-control fig" min="0" step="1" inputmode="numeric" placeholder="5" aria-describedby="add-reorder-hint">
+          <span class="form-hint" id="add-reorder-hint">Leave blank to use 5</span>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" for="add-reorder-quantity">Reorder quantity <span class="req">optional</span></label>
+          <input type="number" id="add-reorder-quantity" class="form-control fig" min="1" step="1" inputmode="numeric">
+        </div>
+      </div>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" onclick="closeModal('modal-add')">Cancel</button>
@@ -312,6 +323,17 @@
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="edit-barcode">Barcode</label>
           <input type="text" id="edit-barcode" class="form-control fig" placeholder="Scan or type">
+        </div>
+      </div>
+      <div class="form-grid" style="margin-top:12px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" for="edit-reorder-level">Reorder level <span class="req">optional</span></label>
+          <input type="number" id="edit-reorder-level" class="form-control fig" min="0" step="1" inputmode="numeric" placeholder="5" aria-describedby="edit-reorder-hint">
+          <span class="form-hint" id="edit-reorder-hint">Leave blank to use 5</span>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" for="edit-reorder-quantity">Reorder quantity <span class="req">optional</span></label>
+          <input type="number" id="edit-reorder-quantity" class="form-control fig" min="1" step="1" inputmode="numeric">
         </div>
       </div>
     </div>
@@ -426,23 +448,23 @@ function updateCount() {
   document.getElementById('product-count-s').textContent = n !== 1 ? 's' : '';
 }
 
-// Stock class of a product: 'out' (0), 'low' (1-5) or 'ok'
-const stockClass = n => n === 0 ? 'out' : (n <= 5 ? 'low' : 'ok');
+// Stock class of a product: 'out' (0), 'low' (at or below its reorder level) or 'ok'
+const stockClass = (n, level) => n === 0 ? 'out' : (n <= level ? 'low' : 'ok');
 const FILTER = document.getElementById('product-tbody').dataset.filter || '';
-function matchesFilter(stock) {
-  const c = stockClass(stock);
+function matchesFilter(stock, level) {
+  const c = stockClass(stock, level);
   if (FILTER === 'low') return c === 'low';
   if (FILTER === 'out') return c === 'out';
   if (FILTER === 'attention') return c !== 'ok';
   return true;
 }
 // Keep the All / Low / Out chip counts in step with add, edit and delete
-function bumpChips(oldStock, newStock) {
+function bumpChips(oldStock, oldLevel, newStock, newLevel) {
   const bump = (id, d) => { const el = document.getElementById(id); if (el) el.textContent = Math.max(0, (parseInt(el.textContent) || 0) + d); };
   if (oldStock === null) bump('chip-all', 1);
   if (newStock === null) bump('chip-all', -1);
-  if (oldStock !== null && stockClass(oldStock) !== 'ok') bump('chip-' + stockClass(oldStock), -1);
-  if (newStock !== null && stockClass(newStock) !== 'ok') bump('chip-' + stockClass(newStock), 1);
+  if (oldStock !== null && stockClass(oldStock, oldLevel) !== 'ok') bump('chip-' + stockClass(oldStock, oldLevel), -1);
+  if (newStock !== null && stockClass(newStock, newLevel) !== 'ok') bump('chip-' + stockClass(newStock, newLevel), 1);
 }
 
 function escapeHtml(text) {
@@ -452,9 +474,9 @@ function escapeHtml(text) {
 }
 
 const MAX_STOCK = Math.max(1, parseInt(document.getElementById('product-tbody').dataset.maxStock) || 1);
-function stockCell(stock, isActive) {
+function stockCell(stock, isActive, level) {
   if (isActive === false) return '<span class="badge badge-red">Inactive</span>';
-  const cls = stock === 0 ? 'is-out' : (stock <= 5 ? 'is-low' : '');
+  const cls = stock === 0 ? 'is-out' : (stock <= level ? 'is-low' : '');
   const pct = Math.min(100, Math.round(stock / Math.max(MAX_STOCK, stock) * 100));
   return '<div class="stock ' + cls + '"><span class="stock-num fig">' + (stock === 0 ? 'Out' : stock) + '</span>'
        + '<span class="stock-track" aria-hidden="true"><span class="stock-bar" style="width:' + pct + '%"></span></span></div>';
@@ -468,7 +490,7 @@ function debounceSearch() {
 
 // ── Add ───────────────────────────────────────────────
 function resetAddForm() {
-  ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-barcode', 'add-category'].forEach(id => { document.getElementById(id).value = ''; });
+  ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category'].forEach(id => { document.getElementById(id).value = ''; });
   clearModalAlert('add');
 }
 
@@ -483,12 +505,15 @@ async function submitAdd() {
     fd.append('cost', document.getElementById('add-cost').value);
     fd.append('stock', document.getElementById('add-stock').value);
     fd.append('barcode', document.getElementById('add-barcode').value);
+    fd.append('reorder_level', document.getElementById('add-reorder-level').value);
+    fd.append('reorder_quantity', document.getElementById('add-reorder-quantity').value);
     const data = await postForm('/products/add/', fd);
     if (data.success) {
       closeModal('modal-add');
       const st = parseInt(data.product.stock) || 0;
-      bumpChips(null, st);
-      if (matchesFilter(st)) appendProductRow(data.product);
+      const lv = parseInt(data.product.effective_level) || 0;
+      bumpChips(null, null, st, lv);
+      if (matchesFilter(st, lv)) appendProductRow(data.product);
       updateCount();
       showToast('Added ' + data.product.name, 'success');
     } else {
@@ -507,7 +532,7 @@ function rowHtml(p) {
     + '<td class="fig num row-cost">' + costCell(p.cost) + '</td>'
     // A product just added has no sales yet: nothing to show in Gross profit.
     + (document.getElementById('product-tbody').dataset.profit ? '<td class="fig num row-profit"><span class="rx-muted">—</span></td>' : '')
-    + '<td class="row-stock">' + stockCell(parseInt(p.stock) || 0, p.is_active) + '</td>'
+    + '<td class="row-stock">' + stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0) + '</td>'
     + '<td><div class="rx-actions">'
     +   '<button type="button" class="rx-icon" onclick="openEditModal(' + p.pk + ')" aria-label="Edit ' + escapeHtml(p.name) + '" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>'
     +   '<a href="/products/' + p.pk + '/history/" class="rx-icon" aria-label="Stock history for ' + escapeHtml(p.name) + '" title="Stock history"><i class="bi bi-clock-history" aria-hidden="true"></i></a>'
@@ -522,6 +547,9 @@ function costCell(cost) {
 function setRowData(tr, p) {
   tr.dataset.barcode = p.barcode || '';
   tr.dataset.stock = p.stock;
+  tr.dataset.level = p.effective_level;
+  tr.dataset.reorderLevel = p.reorder_level;
+  tr.dataset.reorderQuantity = p.reorder_quantity;
   tr.dataset.price = p.price;
   tr.dataset.cost = p.cost || '';
 }
@@ -555,6 +583,8 @@ function openEditModal(pk) {
   document.getElementById('edit-cost').value = row.dataset.cost || '';
   document.getElementById('edit-stock').value = row.dataset.stock || 0;
   document.getElementById('edit-barcode').value = row.dataset.barcode || '';
+  document.getElementById('edit-reorder-level').value = row.dataset.reorderLevel || '';
+  document.getElementById('edit-reorder-quantity').value = row.dataset.reorderQuantity || '';
   // What the form was opened with, so the server can refuse to write old
   // numbers over a delivery or sale saved while it was open.
   editOriginal = { stock: row.dataset.stock || '0', cost: row.dataset.cost || '' };
@@ -574,6 +604,8 @@ async function submitEdit() {
     fd.append('cost', document.getElementById('edit-cost').value);
     fd.append('stock', document.getElementById('edit-stock').value);
     fd.append('barcode', document.getElementById('edit-barcode').value);
+    fd.append('reorder_level', document.getElementById('edit-reorder-level').value);
+    fd.append('reorder_quantity', document.getElementById('edit-reorder-quantity').value);
     fd.append('original_stock', editOriginal.stock);
     fd.append('original_cost', editOriginal.cost);
     const data = await postForm('/products/edit/' + pk + '/', fd);
@@ -581,9 +613,11 @@ async function submitEdit() {
       closeModal('modal-edit');
       const row = document.getElementById('product-row-' + data.product.pk);
       const oldSt = row ? parseInt(row.dataset.stock) || 0 : null;
+      const oldLv = row ? parseInt(row.dataset.level) || 0 : null;
       const newSt = parseInt(data.product.stock) || 0;
-      if (oldSt !== null) bumpChips(oldSt, newSt);
-      if (matchesFilter(newSt)) refreshRow(data.product);
+      const newLv = parseInt(data.product.effective_level) || 0;
+      if (oldSt !== null) bumpChips(oldSt, oldLv, newSt, newLv);
+      if (matchesFilter(newSt, newLv)) refreshRow(data.product);
       else if (row) { row.remove(); updateCount(); }
       showToast('Saved ' + data.product.name, 'success');
     } else {
@@ -603,7 +637,7 @@ function refreshRow(p) {
   row.querySelector('.row-category').textContent = p.category || '—';
   row.querySelector('.row-price').textContent = '₱' + p.price;
   row.querySelector('.row-cost').innerHTML = costCell(p.cost);
-  row.querySelector('.row-stock').innerHTML = stockCell(parseInt(p.stock) || 0, p.is_active);
+  row.querySelector('.row-stock').innerHTML = stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0);
   setRowData(row, p);
 }
 
@@ -625,7 +659,7 @@ async function submitDel() {
     if (data.success) {
       closeModal('modal-del');
       const row = document.getElementById('product-row-' + pk);
-      if (row) { bumpChips(parseInt(row.dataset.stock) || 0, null); row.remove(); }
+      if (row) { bumpChips(parseInt(row.dataset.stock) || 0, parseInt(row.dataset.level) || 0, null, null); row.remove(); }
       updateCount();
       showToast('Deleted ' + data.name, 'success');
     } else {

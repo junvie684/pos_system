@@ -1,11 +1,13 @@
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Max
-from django.db.models import Q, Count
+from django.db.models import Count, F, Q, Value
+from django.db.models.functions import Coalesce
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from .models import Product, Category
 from .forms import ProductForm
+from .stock_levels import DEFAULT_REORDER_LEVEL
 from django.core.paginator import Paginator
 from django.contrib import messages
 from accounts.decorators import feature_required
@@ -28,15 +30,17 @@ def product_list(request):
             Q(category__name__icontains=search)
         )
 
-    # Stock filter chips (low = 1-5 left, same threshold as the dashboard)
+    # Stock filter chips
     stock_filter = request.GET.get('stock', '')
-    low_count = products.filter(stock__gt=0, stock__lte=5).count()
+    # Low = at or below each product's own reorder level (blank level: 5).
+    low_level = Q(stock__lte=Coalesce(F('reorder_level'), Value(DEFAULT_REORDER_LEVEL)))
+    low_count = products.filter(low_level, stock__gt=0).count()
     out_count = products.filter(stock=0).count()
     all_count = products.count()
     if stock_filter == 'attention':
-        products = products.filter(stock__lte=5)
+        products = products.filter(low_level)
     elif stock_filter == 'low':
-        products = products.filter(stock__gt=0, stock__lte=5)
+        products = products.filter(low_level, stock__gt=0)
     elif stock_filter == 'out':
         products = products.filter(stock=0)
     else:
@@ -99,6 +103,9 @@ def add_product(request):
                         'price': str(product.price),
                         'cost': '' if product.cost is None else f'{product.cost:.2f}',
                         'stock': product.stock,
+                        'reorder_level': '' if product.reorder_level is None else product.reorder_level,
+                        'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
+                        'effective_level': product.effective_reorder_level,
                     }
                 })
             messages.success(request, 'Product added successfully.')
@@ -152,6 +159,9 @@ def edit_product(request, pk):
                         'price': str(product.price),
                         'cost': '' if product.cost is None else f'{product.cost:.2f}',
                         'stock': product.stock,
+                        'reorder_level': '' if product.reorder_level is None else product.reorder_level,
+                        'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
+                        'effective_level': product.effective_reorder_level,
                         'barcode': product.barcode or '',
                         'is_active': product.is_active,
                     }

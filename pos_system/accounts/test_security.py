@@ -182,6 +182,12 @@ class PriceCheckerStockTests(TestCase):
                 type(self.product).all_objects.filter(pk=self.product.pk).update(stock=stock)
                 self.assertEqual(self.lookup()['stock_status'], status)
 
+    def test_stock_band_uses_reorder_level(self):
+        type(self.product).all_objects.filter(pk=self.product.pk).update(reorder_level=10, stock=8)
+        self.assertEqual(self.lookup()['stock_status'], 'low')
+        type(self.product).all_objects.filter(pk=self.product.pk).update(stock=11)
+        self.assertEqual(self.lookup()['stock_status'], 'in')
+
 
 class SignOutTests(TestCase):
     """Signing out takes a POST, so another site can't sign people out with a link."""

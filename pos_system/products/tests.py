@@ -270,3 +270,58 @@ class StaleEditTests(TestCase):
         resp = self.client.get('/products/')
         self.assertContains(resp, "fd.append('original_stock', editOriginal.stock);")
         self.assertContains(resp, "fd.append('original_cost', editOriginal.cost);")
+
+
+class ReorderFieldTests(TestCase):
+    """Reorder level and quantity: edited in the product modal, used by every low-stock display."""
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.manager = make_user(self.tenant, 'manager1', role='manager')
+        pos_login(self.client, self.manager)
+
+    def post(self, url, **fields):
+        data = {'name': 'Soap', 'category': '', 'price': '50.00', 'cost': '', 'stock': '10', 'barcode': '',
+                'reorder_level': '', 'reorder_quantity': '', **fields}
+        return self.client.post(url, data, **AJAX).json()
+
+    def set(self, product, **fields):
+        Product.all_objects.filter(pk=product.pk).update(**fields)
+
+    def test_add_and_edit_save_levels(self):
+        data = self.post('/products/add/', reorder_level='12', reorder_quantity='24')
+        self.assertTrue(data['success'])
+        self.assertEqual((data['product']['reorder_level'], data['product']['reorder_quantity']), (12, 24))
+        pk = data['product']['pk']
+        data = self.post(f'/products/edit/{pk}/', reorder_level='', reorder_quantity='')
+        self.assertEqual((data['product']['reorder_level'], data['product']['reorder_quantity']), ('', ''))
+        product = Product.all_objects.get(pk=pk)
+        self.assertEqual((product.reorder_level, product.reorder_quantity), (None, None))
+
+    def test_bad_values_refused(self):
+        product = make_product(self.tenant)
+        cases = [('reorder_level', v) for v in ('-1', '1.5', 'x')] + \
+                [('reorder_quantity', v) for v in ('-1', '1.5', 'x', '0')]
+        for field, value in cases:
+            with self.subTest(field=field, value=value):
+                data = self.post(f'/products/edit/{product.pk}/', **{field: value})
+                self.assertFalse(data['success'])
+                self.assertIn(field, data['errors'])
+        product.refresh_from_db()
+        self.assertEqual((product.reorder_level, product.reorder_quantity), (None, None))
+
+    def test_low_chip_uses_each_products_level(self):
+        soap, rice, salt = (make_product(self.tenant, n, stock=s) for n, s in (('Soap', 8), ('Rice', 4), ('Salt', 4)))
+        self.set(soap, reorder_level=10)
+        self.set(salt, reorder_level=2)
+        resp = self.client.get('/products/?stock=low')
+        self.assertEqual(sorted(p.name for p in resp.context['products']), ['Rice', 'Soap'])
+        self.assertEqual(resp.context['low_count'], 2)
+        self.assertContains(resp, 'data-level="10"')
+
+    def test_sale_grid_and_history_use_level(self):
+        soap = make_product(self.tenant, 'Soap', stock=8)
+        self.set(soap, reorder_level=10)
+        self.assertContains(self.client.get('/new/'), '8 left')
+        self.assertContains(self.client.get(f'/products/{soap.pk}/history/'), 'class="stock low"')

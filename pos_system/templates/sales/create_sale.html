@@ -49,7 +49,7 @@
     <div id="product-grid" class="product-grid">
       {% for product in products %}
       <button type="button"
-              class="product-card{% if not product.is_in_stock %} out{% elif product.stock <= 5 %} low{% endif %}"
+              class="product-card{% if not product.is_in_stock %} out{% elif product.stock_band == 'low' %} low{% endif %}"
               data-id="{{ product.pk }}"
               data-name="{{ product.name }}"
               data-price="{{ product.price }}"
@@ -60,7 +60,7 @@
               {% if not product.is_in_stock %}disabled aria-disabled="true"{% endif %}>
         <span class="pc-top">
           <span class="pc-cat">{% if product.best_rank %}<span class="pc-rank" title="Top seller #{{ product.best_rank }}">#{{ product.best_rank }}</span>{% endif %}{{ product.category|default:"Uncategorized" }}</span>
-          <span class="pc-stock">{% if not product.is_in_stock %}Out{% elif product.stock <= 5 %}{{ product.stock }} left{% else %}{{ product.stock }}{% endif %}</span>
+          <span class="pc-stock">{% if not product.is_in_stock %}Out{% elif product.stock_band == 'low' %}{{ product.stock }} left{% else %}{{ product.stock }}{% endif %}</span>
         </span>
         <span class="pc-name">{{ product.name }}</span>
         <span class="pc-code">{{ product.barcode|default:"No barcode" }}</span>

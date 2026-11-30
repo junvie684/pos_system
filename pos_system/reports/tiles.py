@@ -280,6 +280,7 @@ def product_rows(start, end):
             'name': product.name if product else names[k],
             'category': (product.category.name if product and product.category else 'Uncategorized'),
             'stock': product.stock if product else None,
+            'band': product.stock_band if product else None,
             'net': r['sales'] - r['refund_cost'],
             'share': float(r['sales'] / total_sales * 100) if total_sales else None,
             'asp': r['sales'] / r['units'] if r['units'] else None,

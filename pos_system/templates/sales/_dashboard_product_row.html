@@ -7,5 +7,5 @@
   <td class="num fig">₱{{ r.net|floatformat:"2g" }}</td>
   <td class="num fig">{% if r.share is None %}—{% else %}{{ r.share|floatformat:1 }}%{% endif %}</td>
   <td class="num fig">{% if r.asp is None %}—{% else %}₱{{ r.asp|floatformat:"2g" }}{% endif %}</td>
-  <td class="num fig">{% if r.stock is None %}—{% elif r.stock == 0 %}<span class="dt-out">Out</span>{% elif r.stock <= 5 %}<span class="dt-low">{{ r.stock }}</span>{% else %}{{ r.stock }}{% endif %}</td>
+  <td class="num fig">{% if r.stock is None %}—{% elif r.stock == 0 %}<span class="dt-out">Out</span>{% elif r.band == 'low' %}<span class="dt-low">{{ r.stock }}</span>{% else %}{{ r.stock }}{% endif %}</td>
 </tr>

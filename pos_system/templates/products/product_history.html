@@ -15,7 +15,7 @@
       <span class="fig price">₱{{ product.price|floatformat:"2g" }}</span>
       <span class="sep">·</span>
       {% if product.stock == 0 %}<span class="stock out">Out of stock</span>
-      {% elif product.stock <= 5 %}<span class="stock low"><span class="fig">{{ product.stock }}</span> left</span>
+      {% elif product.stock_band == 'low' %}<span class="stock low"><span class="fig">{{ product.stock }}</span> left</span>
       {% else %}<span class="stock"><span class="fig">{{ product.stock }}</span> in stock</span>{% endif %}
       <span class="sep">·</span>
       {% if product.barcode %}<span class="fig code">{{ product.barcode }}</span>{% else %}<span class="muted">No barcode</span>{% endif %}

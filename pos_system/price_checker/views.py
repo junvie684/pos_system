@@ -3,14 +3,13 @@ from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404
 from django.views.decorators.http import require_GET
 from products.models import Product
+from products.stock_levels import stock_band
 from tenants.models import Tenant
 
 # The kiosk is public, so it shows a stock band rather than the exact count.
-LOW_STOCK_AT = 5
-
-
-def stock_status(stock):
-    return 'out' if stock <= 0 else 'low' if stock <= LOW_STOCK_AT else 'in'
+def stock_status(product):
+    """'out', 'low' (at or below the product's reorder level) or 'in'."""
+    return stock_band(product)
 
 
 def kiosk(request, store_slug):
@@ -37,7 +36,7 @@ def api_lookup(request, store_slug, barcode):
         'found'         : True,
         'name'          : product.name,
         'price'         : str(product.price),
-        'stock_status'  : stock_status(product.stock),
+        'stock_status'  : stock_status(product),
         'image'         : request.build_absolute_uri(product.image.url) if product.image else None,
         'promo_text'    : None,
     })
