@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+{% block title %}Losses — POS{% endblock %}
+{% block page_title %}Stock{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'stock:log_loss' %}" class="btn btn-primary">
+    <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">Log loss</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+<style>
+  .stk-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px 20px; }
+  .stk-filters .form-group { margin: 0; }
+  .stk-filters .form-control { min-height: 36px; height: 36px; font-size: 14px; }
+  .stk-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--rule); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .stk-totals > div { background: var(--panel); padding: 12px 20px; }
+  .stk-totals dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .stk-totals dd { margin: 2px 0 0; font-weight: 700; }
+  .stk-totals .is-lost dd { color: var(--red-ink); }
+  .stk-totals .is-found dd { color: var(--green-ink, var(--ink)); }
+  .stk-note { padding: 8px 20px 0; font-size: 13px; color: var(--ink-3); }
+  .stk-pager { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 20px; }
+  .stk-void { display: flex; gap: 6px; align-items: center; }
+  .stk-void input { min-height: 30px; height: 30px; font-size: 13px; max-width: 160px; }
+  tr.is-voided td { color: var(--ink-3); }
+  tr.is-voided td.strike { text-decoration: line-through; }
+  .chg-neg { color: var(--red-ink); font-weight: 600; }
+  .chg-pos { color: var(--green-ink, var(--ink)); font-weight: 600; }
+</style>
+
+<div class="card table-card">
+  {% include 'stock/_tabs.html' %}
+
+  <form method="get" class="stk-filters" role="search" aria-label="Filter losses">
+    <div class="form-group">
+      <label class="form-label" for="f-reason">Reason</label>
+      <select id="f-reason" name="reason" class="form-control">
+        <option value="">All reasons</option>
+        {% for code, label in reasons %}<option value="{{ code }}"{% if filters.reason == code %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-from">From</label>
+      <input type="date" id="f-from" name="date_from" class="form-control fig" value="{{ filters.date_from|date:'Y-m-d' }}">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-to">To</label>
+      <input type="date" id="f-to" name="date_to" class="form-control fig" value="{{ filters.date_to|date:'Y-m-d' }}">
+    </div>
+    {% if filter_product %}<input type="hidden" name="product" value="{{ filter_product.pk }}">{% endif %}
+    <button type="submit" class="btn btn-ghost">Filter</button>
+    {% if raw %}<a href="{% url 'stock:loss_list' %}" class="btn btn-ghost">Clear</a>{% endif %}
+    {% if filter_product %}<span class="badge badge-gray">Product: {{ filter_product.name }}</span>{% endif %}
+  </form>
+
+  <dl class="stk-totals" aria-label="Totals for these filters">
+    <div class="is-lost"><dt>Lost</dt><dd class="fig">{{ totals.lost_items }} item{{ totals.lost_items|pluralize }} · ₱{{ totals.lost_value|floatformat:"2g" }}</dd></div>
+    {% for r in totals.by_reason %}{% if r.items %}
+    <div><dt>{{ r.label }}</dt><dd class="fig">{{ r.items }} · ₱{{ r.value|floatformat:"2g" }}</dd></div>
+    {% endif %}{% endfor %}
+    <div class="is-found"><dt>Found in counts</dt><dd class="fig">{{ totals.found_items }} item{{ totals.found_items|pluralize }} · ₱{{ totals.found_value|floatformat:"2g" }}</dd></div>
+  </dl>
+  {% if totals.uncosted_items %}<p class="stk-note">{{ totals.uncosted_items }} item{{ totals.uncosted_items|pluralize }} without a cost {{ totals.uncosted_items|pluralize:"is,are" }} left out of the values.</p>{% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Product</th>
+          <th scope="col" style="text-align:right;">Change</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Note</th>
+          <th scope="col" style="text-align:right;">Value</th>
+          <th scope="col">Recorded by</th>
+          <th scope="col"><span class="sr-only">Status</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in adjustments %}
+        <tr{% if a.is_voided %} class="is-voided"{% endif %}>
+          <td class="fig" style="white-space:nowrap;">{{ a.recorded_at|date:"M d, Y g:i A" }}</td>
+          <td><a href="{% url 'stock:loss_list' %}?product={{ a.product_id }}">{{ a.product.name }}</a></td>
+          <td class="fig strike {% if a.quantity_change < 0 %}chg-neg{% else %}chg-pos{% endif %}" style="text-align:right;">{% if a.quantity_change > 0 %}+{% endif %}{{ a.quantity_change }}</td>
+          <td>{{ a.get_reason_display }}{% if a.count %} <span class="rx-muted">· {{ a.count.name }}</span>{% endif %}</td>
+          <td>{{ a.note|default:"—" }}</td>
+          <td class="fig strike" style="text-align:right;">{% if a.value is None %}—{% else %}₱{{ a.value|floatformat:"2g" }}{% endif %}</td>
+          <td>{% if a.recorded_by %}{{ a.recorded_by.get_full_name|default:a.recorded_by.username }}{% else %}—{% endif %}</td>
+          <td style="white-space:nowrap;">
+            {% if a.is_voided %}
+              <span class="badge badge-red" title="{{ a.void_reason }}">Voided</span>
+            {% elif can_void %}
+              <form method="post" action="{% url 'stock:void_adjustment' a.pk %}" class="stk-void" onsubmit="return confirm('Void this entry and undo its stock change?');">
+                {% csrf_token %}
+                <label class="sr-only" for="void-{{ a.pk }}">Reason for voiding</label>
+                <input type="text" id="void-{{ a.pk }}" name="reason" class="form-control" maxlength="200" required placeholder="Reason">
+                <button type="submit" class="btn btn-ghost btn-sm">Void</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="empty-cell"><i class="bi bi-journal-minus" aria-hidden="true"></i>{% if raw %}Nothing matches these filters.{% else %}No losses logged yet.{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if page_obj.paginator.num_pages > 1 %}
+  <nav class="stk-pager" aria-label="Pages">
+    {% if page_obj.has_previous %}<a class="btn btn-ghost btn-sm" href="?{{ page_query }}{% if page_query %}&{% endif %}page={{ page_obj.previous_page_number }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Newer</a>{% endif %}
+    <span class="fig">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="btn btn-ghost btn-sm" href="?{{ page_query }}{% if page_query %}&{% endif %}page={{ page_obj.next_page_number }}">Older <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}

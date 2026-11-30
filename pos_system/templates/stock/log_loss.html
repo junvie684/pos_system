@@ -1,0 +1,175 @@
+{% extends 'base.html' %}
+{% block title %}Log loss — POS{% endblock %}
+{% block page_title %}Stock{% endblock %}
+
+{% block content %}
+<style>
+  .stk-err { color: var(--red-ink); font-size: 12px; margin-top: 4px; }
+  .stk-find { position: relative; max-width: 520px; }
+  .stk-find .bi-upc-scan { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+  .stk-find input { padding-left: 34px; }
+  .stk-results { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: var(--panel); border: 1px solid var(--rule-strong); max-height: 280px; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+  .stk-results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--rule); text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+  .stk-results button:hover, .stk-results button:focus { background: var(--paper-2); outline: none; }
+  .stk-muted { color: var(--ink-3); font-size: 13px; }
+  .stk-lines input.stk-qty { max-width: 100px; }
+  .stk-lines select { min-width: 130px; }
+  .stk-lines input.stk-note { min-width: 180px; }
+  .stk-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 16px 20px; }
+</style>
+
+<div class="card table-card">
+  {% include 'stock/_tabs.html' %}
+
+  <div style="padding: 16px 20px 12px;">
+    <div class="sec-head" style="margin-bottom:8px;">
+      <div><h2>Log damaged, expired or missing items</h2><p class="panel-sub">Scan or search each item. Saving takes them off stock straight away.</p></div>
+    </div>
+    <div class="stk-find">
+      <i class="bi bi-upc-scan" aria-hidden="true"></i>
+      <label for="stk-find" class="sr-only">Scan or search products</label>
+      <input type="text" id="stk-find" class="form-control" placeholder="Scan or search products" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="stk-results">
+      <div class="stk-results" id="stk-results" role="listbox" hidden></div>
+    </div>
+    <div class="stk-err" data-err="__all__" role="alert"></div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="stk-lines">
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col">Quantity</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Note</th>
+          <th scope="col"><span class="sr-only">Remove</span></th>
+        </tr>
+      </thead>
+      <tbody id="stk-tbody">
+        <tr id="stk-empty"><td colspan="5" class="empty-cell"><i class="bi bi-upc-scan" aria-hidden="true"></i>No items yet. Scan the first one.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="stk-actions">
+    <a href="{% url 'stock:loss_list' %}" class="btn btn-ghost">Cancel</a>
+    <button type="button" class="btn btn-primary" id="stk-save"><i class="bi bi-check-lg" aria-hidden="true"></i> Save</button>
+  </div>
+</div>
+
+<template id="stk-reasons">{% for code, label in reasons %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</template>
+
+<script>
+(() => {
+  const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const LOOKUP = "{% url 'stock:product_lookup' %}";
+  const SAVE = "{% url 'stock:log_loss' %}";
+  const REASON_OPTIONS = document.getElementById('stk-reasons').innerHTML;
+  const tbody = document.getElementById('stk-tbody');
+  const empty = document.getElementById('stk-empty');
+  const find = document.getElementById('stk-find');
+  const results = document.getElementById('stk-results');
+  const saveBtn = document.getElementById('stk-save');
+  const lines = [];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const toast = msg => (window.showToast ? showToast(msg, 'error') : alert(msg));
+
+  async function lookup(params) {
+    const res = await fetch(LOOKUP + '?' + new URLSearchParams(params), { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
+    if (!res.ok) throw new Error('Search failed (' + res.status + ').');
+    return (await res.json()).products;
+  }
+
+  function closeResults() { results.hidden = true; results.innerHTML = ''; find.setAttribute('aria-expanded', 'false'); }
+
+  function showResults(products) {
+    results.innerHTML = products.length ? products.map((p, i) =>
+      `<button type="button" role="option" data-i="${i}"><span>${esc(p.name)}${p.is_active ? '' : ' <span class="stk-muted">(inactive)</span>'}</span><span class="stk-muted fig">${p.stock} in stock</span></button>`).join('')
+      : '<div style="padding:10px 12px;" class="stk-muted">No products match.</div>';
+    results.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+      addProduct(products[Number(btn.dataset.i)]); find.value = ''; closeResults(); find.focus();
+    }));
+    results.hidden = false; find.setAttribute('aria-expanded', 'true');
+  }
+
+  function addProduct(p) {
+    const existing = lines.find(l => l.product.id === p.id);
+    if (existing) { const q = existing.row.querySelector('.stk-qty'); q.focus(); q.select(); return; }
+    empty.hidden = true;
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td><strong>${esc(p.name)}</strong>${p.is_active ? '' : ' <span class="badge badge-gray">Inactive</span>'}<div class="stk-muted fig">${p.stock} in stock</div><div class="stk-err" data-line-err="product" role="alert"></div></td>
+      <td><input type="number" class="form-control fig stk-qty" min="1" max="${p.stock}" step="1" inputmode="numeric" value="1" aria-label="Quantity of ${esc(p.name)}"><div class="stk-err" data-line-err="quantity" role="alert"></div></td>
+      <td><select class="form-control stk-reason" aria-label="Reason for ${esc(p.name)}">${REASON_OPTIONS}</select><div class="stk-err" data-line-err="reason" role="alert"></div></td>
+      <td><input type="text" class="form-control stk-note" maxlength="200" placeholder="Optional" aria-label="Note for ${esc(p.name)}"><div class="stk-err" data-line-err="note" role="alert"></div></td>
+      <td><button type="button" class="btn btn-ghost btn-sm" aria-label="Remove ${esc(p.name)}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></td>`;
+    const line = { product: p, row };
+    lines.push(line);
+    tbody.appendChild(row);
+    row.querySelector('.stk-reason').addEventListener('change', e => {
+      row.querySelector('.stk-note').placeholder = e.target.value === 'other' ? 'Required for Other' : 'Optional';
+    });
+    row.querySelector('button').addEventListener('click', () => {
+      lines.splice(lines.indexOf(line), 1); row.remove(); empty.hidden = lines.length > 0; find.focus();
+    });
+    const q = row.querySelector('.stk-qty'); q.focus(); q.select();
+  }
+
+  let timer = null;
+  find.addEventListener('keydown', async e => {
+    if (e.key === 'Escape') { closeResults(); return; }
+    if (e.key === 'ArrowDown') { const b = results.querySelector('button'); if (b) { e.preventDefault(); b.focus(); } return; }
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); clearTimeout(timer);
+    const term = find.value.trim();
+    if (!term) return;
+    try {
+      const hit = await lookup({ barcode: term });
+      if (hit.length) { addProduct(hit[0]); find.value = ''; closeResults(); return; }
+      showResults(await lookup({ q: term }));
+    } catch (err) { toast(err.message); }
+  });
+  find.addEventListener('input', () => {
+    clearTimeout(timer);
+    const term = find.value.trim();
+    if (term.length < 2) { closeResults(); return; }
+    timer = setTimeout(async () => { try { showResults(await lookup({ q: term })); } catch (err) { /* Enter reports it */ } }, 250);
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.stk-find')) closeResults(); });
+
+  function showErrors(errors) {
+    let first = null;
+    Object.entries(errors).forEach(([key, msgs]) => {
+      const text = msgs.map(m => (typeof m === 'string' ? m : m.message)).join(' ');
+      const m = key.match(/^lines-(\d+)-(\w+)$/);
+      const el = m ? lines[Number(m[1])]?.row.querySelector(`[data-line-err="${m[2]}"]`) : document.querySelector('[data-err="__all__"]');
+      if (el) { el.textContent = text; first = first || el; }
+    });
+    if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  saveBtn.addEventListener('click', async () => {
+    if (saveBtn.disabled) return;
+    document.querySelectorAll('.stk-err').forEach(el => { el.textContent = ''; });
+    const fd = new FormData();
+    fd.append('lines-TOTAL_FORMS', String(lines.length));
+    lines.forEach(({ product, row }, i) => {
+      fd.append(`lines-${i}-product`, product.id);
+      fd.append(`lines-${i}-quantity`, row.querySelector('.stk-qty').value);
+      fd.append(`lines-${i}-reason`, row.querySelector('.stk-reason').value);
+      fd.append(`lines-${i}-note`, row.querySelector('.stk-note').value);
+    });
+    saveBtn.disabled = true;   // one click, one entry
+    try {
+      const res = await fetch(SAVE, { method: 'POST', body: fd, credentials: 'same-origin',
+                                      headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': CSRF } });
+      if (!res.ok) throw new Error('The server returned an error (' + res.status + '). Please try again.');
+      const data = await res.json();
+      if (data.success) { window.location.href = data.redirect; return; }
+      showErrors(data.errors);
+    } catch (err) { toast(err.message); }
+    saveBtn.disabled = false;
+  });
+})();
+</script>
+{% endblock %}

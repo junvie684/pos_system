@@ -1,0 +1,11 @@
+{# Tab bar for the Stock module: Losses · Log loss · Counts. #}
+{% with url_name=request.resolver_match.url_name %}
+<nav class="module-tabs" aria-label="Stock">
+  <a href="{% url 'stock:loss_list' %}" class="module-tab{% if url_name == 'loss_list' %} is-on{% endif %}"{% if url_name == 'loss_list' %} aria-current="page"{% endif %}>
+    <i class="bi bi-journal-minus" aria-hidden="true"></i>Losses
+  </a>
+  <a href="{% url 'stock:log_loss' %}" class="module-tab{% if url_name == 'log_loss' %} is-on{% endif %}"{% if url_name == 'log_loss' %} aria-current="page"{% endif %}>
+    <i class="bi bi-plus-circle" aria-hidden="true"></i>Log loss
+  </a>
+</nav>
+{% endwith %}
