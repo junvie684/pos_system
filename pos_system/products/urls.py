@@ -12,6 +12,7 @@ urlpatterns = [
     path('<int:pk>/units/',          views_units.units,       name='units'),
     path('units/<int:unit_pk>/edit/', views_units.edit_unit,  name='edit_unit'),
     path('units/<int:unit_pk>/toggle/', views_units.toggle_unit, name='toggle_unit'),
+    path('<int:pk>/units/split/',    views_units.split_base_unit_view, name='split_base_unit'),
     # Categories
     path('categories/',             views.category_list,     name='category_list'),
     path('categories/add/',         views.add_category,      name='add_category'),

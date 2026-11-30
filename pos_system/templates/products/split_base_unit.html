@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+{% block title %}Split base unit: {{ product.name }} — POS{% endblock %}
+{% block page_title %}Split base unit{% endblock %}
+
+{% block content %}
+<a href="{% url 'products:units' product.pk %}" class="back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i> Units</a>
+<h1 style="font-size:20px; font-weight:700; margin:8px 0 4px;">{{ product.name }}</h1>
+<p class="rx-muted" style="margin-bottom:16px;">Count {{ product.name }} in a smaller unit (a kilo into half kilos). Stock, prices, units and past sales are rescaled so every total still adds up.</p>
+
+{% if archive_pending %}
+<div class="card" role="alert" style="max-width:520px; margin-bottom:16px; border-color:var(--amber-ink);">
+  <p style="margin-bottom:10px;"><strong>Archived sales weren't updated yet.</strong> The split is done; archived sales of {{ product.name }} still count in the old unit.</p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="retry" value="1">
+    <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Retry</button>
+  </form>
+</div>
+{% endif %}
+
+{% for message in page_errors %}
+<div class="card" role="alert" style="max-width:520px; margin-bottom:16px; color:var(--red-ink);">{{ message }}</div>
+{% endfor %}
+
+<div style="max-width:520px;">
+  <div class="card">
+    <h2 style="font-size:16px; font-weight:700; margin-bottom:14px;">New base unit</h2>
+    <form method="get" novalidate>
+      <div class="form-group">
+        <label class="form-label" for="split-new-base">Name</label>
+        <input class="form-control" type="text" name="new_base" id="split-new-base" maxlength="30" value="{{ new_base }}" placeholder="½ {{ product.base_unit }}">
+        {% if errors.new_base %}<div role="alert" style="color:var(--red-ink); font-size:12px; margin-top:4px;">{{ errors.new_base|join:", " }}</div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="split-factor">How many in one {{ product.base_unit }}</label>
+        <input class="form-control fig" type="text" name="factor" id="split-factor" inputmode="numeric" value="{{ factor }}" aria-describedby="split-factor-hint">
+        <span class="form-hint" id="split-factor-hint">A whole number from 2 to 10,000</span>
+        {% if errors.factor %}<div role="alert" style="color:var(--red-ink); font-size:12px; margin-top:4px;">{{ errors.factor|join:", " }}</div>{% endif %}
+      </div>
+      <button type="submit" class="btn btn-ghost"><i class="bi bi-eye" aria-hidden="true"></i> Preview</button>
+    </form>
+  </div>
+</div>
+
+{% if after %}
+<div class="card table-card" style="margin-top:20px;">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col"></th>
+          <th scope="col">Now</th>
+          <th scope="col">After the split</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Stock</th><td class="fig">{{ product.stock }} {{ product.base_unit }}s</td><td class="fig">{{ after.stock }} {{ new_base }}s</td></tr>
+        <tr><th scope="row">Price</th><td class="fig">₱{{ product.price|floatformat:"2g" }} per {{ product.base_unit }}</td><td class="fig">₱{{ after.price|floatformat:"2g" }} per {{ new_base }}</td></tr>
+        <tr><th scope="row">Cost</th><td class="fig">{% if product.cost is None %}—{% else %}₱{{ product.cost|floatformat:"2g" }} per {{ product.base_unit }}{% endif %}</td><td class="fig">{% if after.cost is None %}—{% else %}₱{{ after.cost|floatformat:"2g" }} per {{ new_base }}{% endif %}</td></tr>
+        <tr><th scope="row">Reorder level</th><td class="fig">{{ product.reorder_level|default_if_none:"Default" }}</td><td class="fig">{{ after.reorder_level|default_if_none:"Default" }}</td></tr>
+        <tr><th scope="row">Reorder quantity</th><td class="fig">{{ product.reorder_quantity|default_if_none:"—" }}</td><td class="fig">{{ after.reorder_quantity|default_if_none:"—" }}</td></tr>
+        {% for unit, scaled in after.units %}
+        <tr><th scope="row">{{ unit.name }}</th><td class="fig">1 {{ unit.name }} = {{ unit.factor }} {{ product.base_unit }}s</td><td class="fig">1 {{ unit.name }} = {{ scaled }} {{ new_base }}s</td></tr>
+        {% endfor %}
+        <tr><th scope="row">{{ product.base_unit }}</th><td class="fig">The base unit</td><td class="fig">1 {{ product.base_unit }} = {{ factor }} {{ new_base }}s, ₱{{ product.price|floatformat:"2g" }}{% if product.barcode %}, barcode {{ product.barcode }}{% endif %}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card" style="max-width:520px; margin-top:20px;">
+  <p style="margin-bottom:12px;">Past sales, refunds, deliveries, losses and counts of {{ product.name }} are rescaled too; money stays as it was. <strong>This can't be undone.</strong></p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="new_base" value="{{ new_base }}">
+    <input type="hidden" name="factor" value="{{ factor }}">
+    <button type="submit" class="btn btn-primary"><i class="bi bi-scissors" aria-hidden="true"></i> Split base unit</button>
+    <a href="{% url 'products:units' product.pk %}" class="btn btn-ghost">Cancel</a>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

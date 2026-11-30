@@ -154,6 +154,32 @@
   </div>
 </section>
 
+{% if unit_changes %}
+<section class="card table-card" aria-labelledby="ph-units-h" style="margin-top:16px;">
+  <div class="sec-head"><div><h2 id="ph-units-h">Base unit changes</h2><p class="panel-sub">Splits of the base unit. Quantities before each one were rescaled to the new unit.</p></div></div>
+  <div class="table-wrap">
+    <table class="ph-table">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Change</th>
+          <th scope="col">By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in unit_changes %}
+        <tr>
+          <td class="period fig">{{ c.changed_at|date:"M d, Y H:i" }}</td>
+          <td>{{ c.old_base }} → {{ c.new_base }} <span class="fig">(×{{ c.factor }})</span></td>
+          <td>{{ c.changed_by.get_username|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
 <style>
 .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink-2); text-decoration: none; min-height: 32px; }
 .back-link:hover { color: var(--ink); }

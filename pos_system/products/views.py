@@ -404,4 +404,5 @@ def product_sales_history(request, product_id):
                        .select_related('delivery__supplier')
                        .order_by(*LATEST_FIRST)[:20]),
         'adjustments': StockAdjustment.objects.filter(product=product).select_related('recorded_by')[:20],
+        'unit_changes': product.base_unit_changes.select_related('changed_by'),
     })

@@ -5,7 +5,7 @@
 {% block content %}
 <a href="{% url 'products:product_list' %}" class="back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i> Products</a>
 <h1 style="font-size:20px; font-weight:700; margin:8px 0 4px;">{{ product.name }}</h1>
-<p class="rx-muted" style="margin-bottom:16px;">Stock is counted in {{ product.base_unit }}s. Add a larger unit (a case, a sack) to sell it at its own price.</p>
+<p class="rx-muted" style="margin-bottom:16px;">Stock is counted in {{ product.base_unit }}s. Add a larger unit (a case, a sack) to sell it at its own price.{% if user.is_staff or user.is_superuser %} <a href="{% url 'products:split_base_unit' product.pk %}">Split base unit</a>{% endif %}</p>
 
 <div class="card table-card">
   <div class="table-wrap">

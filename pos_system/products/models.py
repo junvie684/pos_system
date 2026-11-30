@@ -77,3 +77,9 @@ class BaseUnitChange(TenantModel):
     changed_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True)
     changed_at = models.DateTimeField(auto_now_add=True)
     archive_done = models.BooleanField(default=False)
+    # Archive-DB rows of this product that existed at split time; apply_split_to_archive scales them.
+    archived_item_ids = models.JSONField(default=list)
+    archived_refund_item_ids = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ['-changed_at', '-pk']

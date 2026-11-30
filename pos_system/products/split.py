@@ -1,0 +1,133 @@
+"""Split a product's base unit (kilo -> ½ kilo, factor n): rescale its numbers and history.
+
+The main database changes in one transaction; the archive database gets the same xn as a
+second, retryable step (apply_split_to_archive), since it can't share the transaction.
+"""
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.db import transaction
+from django.db.models import F
+
+from archive.models import ArchivedRefundItem, ArchivedSaleItem
+from archive.routers import ARCHIVE_DB
+from receiving.models import DeliveryLine
+from sales.models import RefundItem, SaleItem
+from stock.models import StockAdjustment, StockCountLine
+
+from .forms import MAX_FACTOR
+from .models import BaseUnitChange, Product, ProductUnit
+from .units import UnitError
+
+OPEN_COUNT = '{product} is on the open count "{count}". Apply or cancel it first.'
+CENT, TEN_THOUSANDTH = Decimal('0.01'), Decimal('0.0001')
+
+
+def _times(value, n):
+    return None if value is None else value * n
+
+
+def _divided(value, n, places):
+    return None if value is None else (value / n).quantize(places, ROUND_HALF_UP)
+
+
+def split_errors(product, new_base, factor):
+    """{field: [message]} for a split of `product` into `new_base` x `factor`; {} if allowed.
+    `factor` is an int, or None when what was typed isn't a whole number."""
+    errors = {}
+    new_base = (new_base or '').strip()
+    if not new_base:
+        errors['new_base'] = ['Enter the new base unit.']
+    elif len(new_base) > 30:
+        errors['new_base'] = ['Use 30 characters or fewer.']
+    elif new_base.lower() == product.base_unit.lower():
+        errors['new_base'] = [f'That is already the base unit ({product.base_unit}).']
+    elif ProductUnit.all_objects.filter(product=product, name__iexact=new_base).exists():
+        errors['new_base'] = ['This product already has a unit with that name.']
+    if factor is None or not 2 <= factor <= MAX_FACTOR:
+        errors['factor'] = [f'Enter a whole number from 2 to {MAX_FACTOR}.']
+    line = (StockCountLine.all_objects.filter(product=product, count__status='open')
+            .select_related('count').first())
+    if line:
+        errors['__all__'] = [OPEN_COUNT.format(product=product.name, count=line.count.name)]
+    return errors
+
+
+def preview(product, new_base, factor):
+    """The product's numbers after the split, for the confirmation page."""
+    return {
+        'stock': product.stock * factor,
+        'price': _divided(product.price, factor, CENT),
+        'cost': _divided(product.cost, factor, TEN_THOUSANDTH),
+        'reorder_level': _times(product.reorder_level, factor),
+        'reorder_quantity': _times(product.reorder_quantity, factor),
+        'units': [(u, u.factor * factor) for u in ProductUnit.all_objects.filter(product=product)],
+    }
+
+
+def split_base_unit(product, *, new_base, factor, user):
+    """Make `new_base` (1/factor of the old base) the product's base unit. Raises UnitError."""
+    new_base = (new_base or '').strip()
+    with transaction.atomic():
+        product = Product.all_objects.select_for_update().get(pk=product.pk)
+        errors = split_errors(product, new_base, factor)
+        if errors:
+            raise UnitError(errors)
+        n, tenant_id = factor, product.tenant_id
+        old_base, old_price, barcode = product.base_unit, product.price, product.barcode
+        after = preview(product, new_base, n)
+
+        product.stock = after['stock']
+        product.price = after['price']
+        product.cost = after['cost']
+        product.reorder_level = after['reorder_level']
+        product.reorder_quantity = after['reorder_quantity']
+        product.base_unit = new_base
+        product.barcode = None
+        # Saved before the new unit exists, so the barcode is only ever on one of them.
+        product.save()
+
+        mine = {'tenant_id': tenant_id, 'product': product}
+        ProductUnit.all_objects.filter(**mine).update(factor=F('factor') * n)
+        old_unit = ProductUnit.all_objects.create(tenant_id=tenant_id, product=product, name=old_base,
+                                                  factor=n, price=old_price, barcode=barcode)
+        # Lines in the old base now name the unit it became (so a held sale resumes as kilos).
+        for model in (SaleItem, DeliveryLine):
+            model.all_objects.filter(**mine, unit__isnull=True, unit_factor=1).update(
+                unit=old_unit, unit_name=old_base)
+        SaleItem.all_objects.filter(**mine).update(
+            unit_factor=F('unit_factor') * n, base_quantity=F('base_quantity') * n)
+        RefundItem.all_objects.filter(tenant_id=tenant_id, sale_item__product=product).update(
+            base_quantity=F('base_quantity') * n)
+        DeliveryLine.all_objects.filter(**mine).update(unit_factor=F('unit_factor') * n)
+        StockAdjustment.all_objects.filter(**mine).update(quantity_change=F('quantity_change') * n)
+        StockCountLine.all_objects.filter(**mine).update(
+            expected=F('expected') * n, counted=F('counted') * n)
+
+        # Read last, just before commit: archive rows already there now hold old-base
+        # numbers; anything archived later is copied from the rows scaled above.
+        archived = {'tenant_id': tenant_id, 'product_id': product.pk}
+        return BaseUnitChange.all_objects.create(
+            tenant_id=tenant_id, product=product, old_base=old_base, new_base=new_base,
+            factor=n, changed_by=user,
+            archived_item_ids=sorted(ArchivedSaleItem.all_objects.using(ARCHIVE_DB)
+                                     .filter(**archived).values_list('pk', flat=True)),
+            archived_refund_item_ids=sorted(ArchivedRefundItem.all_objects.using(ARCHIVE_DB)
+                                            .filter(**archived).values_list('pk', flat=True)),
+        )
+
+
+def apply_split_to_archive(change):
+    """Scale the archived rows `change` recorded by its factor, once. Returns rows updated."""
+    with transaction.atomic():
+        change = BaseUnitChange.all_objects.select_for_update().get(pk=change.pk)
+        if change.archive_done:
+            return 0
+        n = change.factor
+        with transaction.atomic(using=ARCHIVE_DB):
+            updated = ArchivedSaleItem.all_objects.filter(pk__in=change.archived_item_ids).update(
+                unit_factor=F('unit_factor') * n, base_quantity=F('base_quantity') * n)
+            updated += ArchivedRefundItem.all_objects.filter(pk__in=change.archived_refund_item_ids).update(
+                base_quantity=F('base_quantity') * n)
+            change.archive_done = True
+            change.save(update_fields=['archive_done'])
+    return updated
