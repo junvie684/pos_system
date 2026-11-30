@@ -15,6 +15,9 @@ class Product(TenantModel):
     cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
                                validators=[MinValueValidator(0)])
     stock = models.PositiveIntegerField(default=0)
+    # Reorder when stock falls to this (blank: the default of 5), and how many to order.
+    reorder_level = models.PositiveIntegerField(null=True, blank=True)
+    reorder_quantity = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
     barcode = models.CharField(max_length=100, unique=True, blank=True, null=True)
     image = models.ImageField(upload_to='products/', blank=True, null=True)
     is_active = models.BooleanField(default=True)
@@ -23,3 +26,24 @@ class Product(TenantModel):
     def __str__(self): return self.name
 
     def is_in_stock(self): return self.stock > 0 and self.is_active
+
+    # The reorder rule lives in products/stock_levels.py; these expose it to templates.
+    @property
+    def effective_reorder_level(self):
+        from .stock_levels import effective_level
+        return effective_level(self)
+
+    @property
+    def stock_band(self):
+        from .stock_levels import stock_band
+        return stock_band(self)
+
+    @property
+    def needs_reorder(self):
+        from .stock_levels import needs_reorder
+        return needs_reorder(self)
+
+    @property
+    def suggested_order(self):
+        from .stock_levels import suggested_order
+        return suggested_order(self)
