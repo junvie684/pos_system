@@ -1,0 +1,242 @@
+{% extends 'base.html' %}
+{% block title %}New delivery — POS{% endblock %}
+{% block page_title %}Receiving{% endblock %}
+
+{% block content %}
+<style>
+  .rcv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; }
+  .rcv-err { color: var(--red-ink); font-size: 12px; margin-top: 4px; }
+  .rcv-find { position: relative; max-width: 520px; }
+  .rcv-find .bi-upc-scan { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+  .rcv-find input { padding-left: 34px; }
+  .rcv-results { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: var(--panel); border: 1px solid var(--rule-strong); max-height: 280px; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+  .rcv-results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--rule); text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+  .rcv-results button:hover, .rcv-results button:focus { background: var(--paper-2); outline: none; }
+  .rcv-results .rx-muted, .rcv-muted { color: var(--ink-3); font-size: 13px; }
+  .rcv-lines input.form-control { min-width: 90px; max-width: 130px; }
+  .rcv-lines tr.is-loss td { background: var(--red-tint); }
+  .rcv-loss { color: var(--red-ink); font-size: 12px; font-weight: 600; }
+  .rcv-total td { font-weight: 700; border-top: 2px solid var(--rule-strong); }
+  .rcv-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; padding: 16px 20px; }
+</style>
+
+<div class="card table-card">
+  {% include 'receiving/_tabs.html' %}
+
+  <form id="rcv-form" novalidate style="padding: 16px 20px;">
+    <div class="rcv-grid">
+      <div class="form-group">
+        <label class="form-label" for="rcv-supplier">Supplier <span class="req">required</span></label>
+        <select id="rcv-supplier" name="supplier" class="form-control">
+          <option value="">Choose a supplier…</option>
+          {% for s in suppliers %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+        </select>
+        {% if not suppliers %}<div class="rcv-muted">No suppliers yet.{% if is_manager %} <a href="{% url 'receiving:add_supplier' %}">Add one</a> first.{% else %} Ask a manager to add one.{% endif %}</div>{% endif %}
+        <div class="rcv-err" data-err="supplier" role="alert"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rcv-date">Delivery date <span class="req">required</span></label>
+        <input type="date" id="rcv-date" name="delivered_on" class="form-control fig" value="{% now 'Y-m-d' %}" max="{% now 'Y-m-d' %}">
+        <div class="rcv-err" data-err="delivered_on" role="alert"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rcv-receipt">Receipt number <span class="req">optional</span></label>
+        <input type="text" id="rcv-receipt" name="receipt_number" class="form-control fig" maxlength="60" autocomplete="off">
+        <div class="rcv-err" data-err="receipt_number" role="alert"></div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="rcv-notes">Notes <span class="req">optional</span></label>
+      <textarea id="rcv-notes" name="notes" class="form-control" rows="2" placeholder="{% if is_manager %}Anything worth remembering about this delivery{% else %}Items on the receipt that aren't in the system yet, damaged goods…{% endif %}"></textarea>
+    </div>
+  </form>
+
+  <div style="padding: 0 20px 12px;">
+    <div class="sec-head" style="margin-bottom:8px;">
+      <div><h2>Items</h2><p class="panel-sub">Scan a barcode or type a product name.</p></div>
+      {% if is_manager %}<a href="{% url 'products:product_list' %}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> New product</a>{% endif %}
+    </div>
+    <div class="rcv-find">
+      <i class="bi bi-upc-scan" aria-hidden="true"></i>
+      <label for="rcv-find" class="sr-only">Scan or search products</label>
+      <input type="text" id="rcv-find" class="form-control" placeholder="Scan or search products" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rcv-results">
+      <div class="rcv-results" id="rcv-results" role="listbox" hidden></div>
+    </div>
+    <div class="rcv-err" data-err="__all__" role="alert"></div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="rcv-lines">
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col">Quantity</th>
+          <th scope="col">Unit cost (₱)</th>
+          <th scope="col">Cost change</th>
+          <th scope="col" style="text-align:right;">Line total</th>
+          <th scope="col"><span class="sr-only">Remove</span></th>
+        </tr>
+      </thead>
+      <tbody id="rcv-tbody">
+        <tr id="rcv-empty"><td colspan="6" class="empty-cell"><i class="bi bi-upc-scan" aria-hidden="true"></i>No items yet. Scan the first item on the receipt.</td></tr>
+      </tbody>
+      <tfoot>
+        <tr class="rcv-total"><td colspan="4">Total <span class="rcv-muted">(check it against the receipt)</span></td><td class="fig" id="rcv-total" style="text-align:right;">₱0.00</td><td></td></tr>
+      </tfoot>
+    </table>
+  </div>
+
+  <div class="rcv-actions">
+    <a href="{% url 'receiving:delivery_list' %}" class="btn btn-ghost">Cancel</a>
+    <button type="button" class="btn btn-primary" id="rcv-save"><i class="bi bi-check-lg" aria-hidden="true"></i> Save delivery</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const LOOKUP = "{% url 'receiving:product_lookup' %}";
+  const SAVE = "{% url 'receiving:new_delivery' %}";
+  const tbody = document.getElementById('rcv-tbody');
+  const empty = document.getElementById('rcv-empty');
+  const find = document.getElementById('rcv-find');
+  const results = document.getElementById('rcv-results');
+  const saveBtn = document.getElementById('rcv-save');
+  const lines = [];   // {product, row}
+
+  const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  async function lookup(params) {
+    const res = await fetch(LOOKUP + '?' + new URLSearchParams(params), { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
+    if (!res.ok) throw new Error('Search failed (' + res.status + ').');
+    return (await res.json()).products;
+  }
+
+  function closeResults() { results.hidden = true; results.innerHTML = ''; find.setAttribute('aria-expanded', 'false'); }
+
+  function showResults(products) {
+    if (!products.length) {
+      results.innerHTML = '<div style="padding:10px 12px;" class="rcv-muted">No products match.</div>';
+    } else {
+      results.innerHTML = products.map((p, i) =>
+        `<button type="button" role="option" data-i="${i}"><span>${esc(p.name)}</span><span class="rx-muted fig">${esc(p.barcode || '')} · ${p.stock} in stock</span></button>`).join('');
+      results.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+        addProduct(products[Number(btn.dataset.i)]);
+        find.value = ''; closeResults(); find.focus();
+      }));
+    }
+    results.hidden = false; find.setAttribute('aria-expanded', 'true');
+  }
+
+  function addProduct(p) {
+    const existing = lines.find(l => l.product.id === p.id);
+    if (existing) { const q = existing.row.querySelector('.rcv-qty'); q.focus(); q.select(); return; }
+    empty.hidden = true;
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td><strong>${esc(p.name)}</strong><div class="rcv-muted fig">${esc(p.barcode || 'No barcode')} · sells for ${peso(p.price)}</div><div class="rcv-err" data-line-err="product" role="alert"></div></td>
+      <td><input type="number" class="form-control fig rcv-qty" min="1" step="1" inputmode="numeric" value="1" aria-label="Quantity of ${esc(p.name)}"><div class="rcv-err" data-line-err="quantity" role="alert"></div></td>
+      <td><input type="number" class="form-control fig rcv-cost" min="0" step="0.01" inputmode="decimal" value="${esc(p.cost)}" placeholder="0.00" aria-label="Unit cost of ${esc(p.name)}"><div class="rcv-err" data-line-err="unit_cost" role="alert"></div></td>
+      <td class="fig rcv-change"></td>
+      <td class="fig rcv-line-total" style="text-align:right;"></td>
+      <td><button type="button" class="btn btn-ghost btn-sm" aria-label="Remove ${esc(p.name)}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></td>`;
+    const line = { product: p, row };
+    lines.push(line);
+    tbody.appendChild(row);
+    row.querySelectorAll('input').forEach(i => i.addEventListener('input', () => refresh(line)));
+    row.querySelector('button').addEventListener('click', () => {
+      lines.splice(lines.indexOf(line), 1); row.remove();
+      empty.hidden = lines.length > 0; updateTotal(); find.focus();
+    });
+    refresh(line);
+    const q = row.querySelector('.rcv-qty'); q.focus(); q.select();
+  }
+
+  function refresh(line) {
+    const { product: p, row } = line;
+    const raw = row.querySelector('.rcv-cost').value;
+    const cost = raw === '' ? null : Number(raw);
+    const qty = Number(row.querySelector('.rcv-qty').value) || 0;
+    const old = p.cost === '' ? '—' : peso(p.cost);
+    let change = cost === null ? `<span class="rcv-muted">${old} → ?</span>` : `${old} → ${peso(cost)}`;
+    const loss = cost !== null && cost >= Number(p.price);
+    if (loss) change += `<div class="rcv-loss">cost ${peso(cost)}, sells for ${peso(p.price)}</div>`;
+    row.classList.toggle('is-loss', loss);
+    row.querySelector('.rcv-change').innerHTML = change;
+    row.querySelector('.rcv-line-total').textContent = cost === null ? '—' : peso(qty * cost);
+    updateTotal();
+  }
+
+  function updateTotal() {
+    const total = lines.reduce((sum, { row }) =>
+      sum + (Number(row.querySelector('.rcv-qty').value) || 0) * (Number(row.querySelector('.rcv-cost').value) || 0), 0);
+    document.getElementById('rcv-total').textContent = peso(total);
+  }
+
+  // Scanners type fast and end with Enter: treat Enter as "exact barcode, else search".
+  let timer = null;
+  find.addEventListener('keydown', async e => {
+    if (e.key === 'Escape') { closeResults(); return; }
+    if (e.key === 'ArrowDown') { const b = results.querySelector('button'); if (b) { e.preventDefault(); b.focus(); } return; }
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); clearTimeout(timer);
+    const term = find.value.trim();
+    if (!term) return;
+    try {
+      const hit = await lookup({ barcode: term });
+      if (hit.length) { addProduct(hit[0]); find.value = ''; closeResults(); return; }
+      showResults(await lookup({ q: term }));
+    } catch (err) { window.showToast ? showToast(err.message, 'error') : alert(err.message); }
+  });
+  find.addEventListener('input', () => {
+    clearTimeout(timer);
+    const term = find.value.trim();
+    if (term.length < 2) { closeResults(); return; }
+    timer = setTimeout(async () => {
+      try { showResults(await lookup({ q: term })); } catch (err) { /* Enter will report it */ }
+    }, 250);
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.rcv-find')) closeResults(); });
+
+  function clearErrors() { document.querySelectorAll('.rcv-err').forEach(el => { el.textContent = ''; }); }
+
+  function showErrors(errors) {
+    let first = null;
+    Object.entries(errors).forEach(([key, msgs]) => {
+      const text = msgs.map(m => (typeof m === 'string' ? m : m.message)).join(' ');
+      const m = key.match(/^lines-(\d+)-(\w+)$/);
+      const el = m ? lines[Number(m[1])]?.row.querySelector(`[data-line-err="${m[2]}"]`)
+                   : document.querySelector(`[data-err="${key}"]`) || document.querySelector('[data-err="__all__"]');
+      if (el) { el.textContent = text; first = first || el; }
+    });
+    if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  saveBtn.addEventListener('click', async () => {
+    if (saveBtn.disabled) return;
+    clearErrors();
+    const fd = new FormData(document.getElementById('rcv-form'));
+    fd.append('lines-TOTAL_FORMS', String(lines.length));
+    lines.forEach(({ product, row }, i) => {
+      fd.append(`lines-${i}-product`, product.id);
+      fd.append(`lines-${i}-quantity`, row.querySelector('.rcv-qty').value);
+      fd.append(`lines-${i}-unit_cost`, row.querySelector('.rcv-cost').value);
+    });
+    saveBtn.disabled = true;   // one click, one delivery
+    try {
+      const res = await fetch(SAVE, { method: 'POST', body: fd, credentials: 'same-origin',
+                                      headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': CSRF } });
+      if (!res.ok) throw new Error('The server returned an error (' + res.status + '). Please try again.');
+      const data = await res.json();
+      if (data.success) { window.location.href = data.redirect; return; }
+      showErrors(data.errors);
+      saveBtn.disabled = false;
+    } catch (err) {
+      saveBtn.disabled = false;
+      window.showToast ? showToast(err.message, 'error') : alert(err.message);
+    }
+  });
+})();
+</script>
+{% endblock %}

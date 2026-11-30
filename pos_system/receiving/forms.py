@@ -1,5 +1,9 @@
-from django import forms
+from decimal import Decimal, InvalidOperation
 
+from django import forms
+from django.utils import timezone
+
+from products.models import Product
 from .models import Supplier
 
 
@@ -16,3 +20,83 @@ class SupplierForm(forms.ModelForm):
         if clash.exists():
             raise forms.ValidationError('A supplier with this name already exists.')
         return name
+
+
+class DeliveryForm(forms.Form):
+    """The delivery's header. Its lines are read by parse_lines."""
+    supplier       = forms.ModelChoiceField(queryset=Supplier.objects.none(),
+                                            error_messages={'invalid_choice': 'Choose a supplier from the list.',
+                                                            'required': 'Choose a supplier.'})
+    delivered_on   = forms.DateField(error_messages={'required': 'Enter the delivery date.'})
+    receipt_number = forms.CharField(max_length=60, required=False)
+    notes          = forms.CharField(required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Built per form so it is scoped to the current store, active suppliers only.
+        self.fields['supplier'].queryset = Supplier.objects.filter(is_active=True)
+        self.fields['delivered_on'].initial = timezone.localdate
+
+    def clean_delivered_on(self):
+        day = self.cleaned_data['delivered_on']
+        if day > timezone.localdate():
+            raise forms.ValidationError("The delivery date can't be in the future.")
+        return day
+
+
+MAX_LINES = 500
+QTY_ERROR = 'Enter a whole number of 1 or more.'
+COST_ERROR = 'Enter a cost of 0 or more, with at most 2 decimals.'
+
+
+def _quantity(raw):
+    try:
+        value = int((raw or '').strip())
+    except ValueError:
+        return None
+    return value if 1 <= value <= 2_147_483_647 else None
+
+
+def _unit_cost(raw):
+    try:
+        value = Decimal((raw or '').strip())
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value < 0 or value.as_tuple().exponent < -2 or value >= Decimal('100000000'):
+        return None
+    return value.quantize(Decimal('0.01'))
+
+
+def parse_lines(data):
+    """Read lines-<i>-product/quantity/unit_cost from the POST data.
+    Returns ([(product, quantity, unit_cost)], {field: [message]})."""
+    try:
+        total = int(data.get('lines-TOTAL_FORMS', '0'))
+    except ValueError:
+        total = 0
+    total = max(0, min(total, MAX_LINES))
+
+    raw = [(data.get(f'lines-{i}-product', ''), data.get(f'lines-{i}-quantity', ''),
+            data.get(f'lines-{i}-unit_cost', '')) for i in range(total)]
+    ids = {int(pid) for pid, _, _ in raw if pid.strip().isdigit()}
+    products = {p.pk: p for p in Product.objects.filter(is_active=True, pk__in=ids)}
+
+    lines, errors, seen = [], {}, set()
+    for i, (pid, qty_raw, cost_raw) in enumerate(raw):
+        product = products.get(int(pid)) if pid.strip().isdigit() else None
+        quantity, unit_cost = _quantity(qty_raw), _unit_cost(cost_raw)
+        if product is None:
+            errors[f'lines-{i}-product'] = ['Unknown product.']
+        elif product.pk in seen:
+            errors[f'lines-{i}-product'] = ['This product is already on the delivery.']
+        if quantity is None:
+            errors[f'lines-{i}-quantity'] = [QTY_ERROR]
+        if unit_cost is None:
+            errors[f'lines-{i}-unit_cost'] = [COST_ERROR]
+        if product is not None:
+            seen.add(product.pk)
+        lines.append((product, quantity, unit_cost))
+
+    if not raw:
+        errors['__all__'] = ['Add at least one item.']
+    return (lines if not errors else []), errors
