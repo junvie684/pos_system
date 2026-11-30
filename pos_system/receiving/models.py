@@ -3,7 +3,7 @@ Supplier deliveries. A delivery is the record of goods arriving with a supplier'
 delivery receipt; saving one adds stock and sets product costs (see services.py).
 Deliveries are never edited: a mistake is corrected by voiding and re-entering.
 """
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator
@@ -12,6 +12,11 @@ from django.db.models.functions import Lower
 
 from products.models import Product
 from tenants.base_model import TenantModel
+
+
+def cost_per_base(unit_cost, factor):
+    """What one base unit cost, when `factor` of them were bought at `unit_cost`."""
+    return (unit_cost / factor).quantize(Decimal('0.0001'), ROUND_HALF_UP)
 
 
 class Supplier(TenantModel):
@@ -78,6 +83,15 @@ class DeliveryLine(TenantModel):
 
     def __str__(self):
         return f'{self.quantity} × {self.product} @ {self.unit_cost}'
+
+    @property
+    def base_quantity(self):
+        return self.quantity * self.unit_factor
+
+    @property
+    def cost_per_base(self):
+        """unit_cost per base unit, at 4 places (what the product's cost was set to)."""
+        return cost_per_base(self.unit_cost, self.unit_factor)
 
     @property
     def line_total(self):

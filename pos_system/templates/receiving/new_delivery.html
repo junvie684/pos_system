@@ -13,6 +13,7 @@
   .rcv-results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--rule); text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
   .rcv-results button:hover, .rcv-results button:focus { background: var(--paper-2); outline: none; }
   .rcv-results .rx-muted, .rcv-muted { color: var(--ink-3); font-size: 13px; }
+  .rcv-lines select.rcv-unit { margin-top: 6px; min-width: 90px; max-width: 130px; }
   .rcv-lines input.form-control { min-width: 90px; max-width: 130px; }
   .rcv-lines tr.is-loss td { background: var(--red-tint); }
   .rcv-loss { color: var(--red-ink); font-size: 12px; font-weight: 600; }
@@ -106,6 +107,9 @@
   const lines = [];   // {product, row}
 
   const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Costs per base unit can have up to 4 decimals (10.4167), never fewer than 2.
+  const pesoBase = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const plural = (n, name) => n === 1 ? `${n} ${name}` : `${n} ${name}s`;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   async function lookup(params) {
@@ -135,9 +139,12 @@
     if (existing) { const q = existing.row.querySelector('.rcv-qty'); q.focus(); q.select(); return; }
     empty.hidden = true;
     const row = document.createElement('tr');
+    const unitSelect = p.units.length
+      ? `<select class="form-control rcv-unit" aria-label="Unit of ${esc(p.name)}"><option value="">${esc(p.base_unit)}</option>${p.units.map(u => `<option value="${u.id}">${esc(u.name)} (${u.factor})</option>`).join('')}</select>`
+      : '';
     row.innerHTML = `
       <td><strong>${esc(p.name)}</strong><div class="rcv-muted fig">${esc(p.barcode || 'No barcode')} · sells for ${peso(p.price)}</div><div class="rcv-err" data-line-err="product" role="alert"></div></td>
-      <td><input type="number" class="form-control fig rcv-qty" min="1" step="1" inputmode="numeric" value="1" aria-label="Quantity of ${esc(p.name)}"><div class="rcv-err" data-line-err="quantity" role="alert"></div></td>
+      <td><input type="number" class="form-control fig rcv-qty" min="1" step="1" inputmode="numeric" value="1" aria-label="Quantity of ${esc(p.name)}"><div class="rcv-err" data-line-err="quantity" role="alert"></div>${unitSelect}<div class="rcv-muted rcv-base"></div><div class="rcv-err" data-line-err="unit" role="alert"></div></td>
       <td><input type="number" class="form-control fig rcv-cost" min="0" step="0.01" inputmode="decimal" value="${esc(p.cost)}" placeholder="0.00" aria-label="Unit cost of ${esc(p.name)}"><div class="rcv-err" data-line-err="unit_cost" role="alert"></div></td>
       <td class="fig rcv-change"></td>
       <td class="fig rcv-line-total" style="text-align:right;"></td>
@@ -146,6 +153,13 @@
     lines.push(line);
     tbody.appendChild(row);
     row.querySelectorAll('input').forEach(i => i.addEventListener('input', () => refresh(line)));
+    const sel = row.querySelector('.rcv-unit');
+    if (sel) {
+      sel.value = p.receiving_unit === null || p.receiving_unit === undefined ? '' : String(p.receiving_unit);
+      // A new unit is a new price basis: start again from what the product costs now.
+      sel.addEventListener('change', () => { resetCost(line); refresh(line); });
+      resetCost(line);
+    }
     row.querySelector('button').addEventListener('click', () => {
       lines.splice(lines.indexOf(line), 1); row.remove();
       empty.hidden = lines.length > 0; updateTotal(); find.focus();
@@ -154,15 +168,29 @@
     const q = row.querySelector('.rcv-qty'); q.focus(); q.select();
   }
 
+  function unitOf(line) {
+    const id = line.row.querySelector('.rcv-unit')?.value;
+    return id ? line.product.units.find(u => String(u.id) === id) : null;
+  }
+
+  function resetCost(line) {
+    const u = unitOf(line), p = line.product;
+    line.row.querySelector('.rcv-cost').value = p.cost === '' ? '' : (Number(p.cost) * (u ? u.factor : 1)).toFixed(2);
+  }
+
   function refresh(line) {
     const { product: p, row } = line;
+    const u = unitOf(line), factor = u ? u.factor : 1;
     const raw = row.querySelector('.rcv-cost').value;
     const cost = raw === '' ? null : Number(raw);
+    const perBase = cost === null ? null : cost / factor;
     const qty = Number(row.querySelector('.rcv-qty').value) || 0;
-    const old = p.cost === '' ? '—' : peso(p.cost);
-    let change = cost === null ? `<span class="rcv-muted">${old} → ?</span>` : `${old} → ${peso(cost)}`;
-    const loss = cost !== null && cost >= Number(p.price);
-    if (loss) change += `<div class="rcv-loss">cost ${peso(cost)}, sells for ${peso(p.price)}</div>`;
+    row.querySelector('.rcv-base').textContent = u && qty ? `= ${plural(qty * factor, p.base_unit)}` : '';
+    const old = p.cost === '' ? '—' : pesoBase(p.cost);
+    let change = perBase === null ? `<span class="rcv-muted">${old} → ?</span>` : `${old} → ${pesoBase(perBase)}`;
+    if (u) change += `<div class="rcv-muted">per ${esc(p.base_unit)}</div>`;
+    const loss = perBase !== null && perBase >= Number(p.price);
+    if (loss) change += `<div class="rcv-loss">cost ${pesoBase(perBase)}, sells for ${peso(p.price)}</div>`;
     row.classList.toggle('is-loss', loss);
     row.querySelector('.rcv-change').innerHTML = change;
     row.querySelector('.rcv-line-total').textContent = cost === null ? '—' : peso(qty * cost);
@@ -221,6 +249,7 @@
     fd.append('lines-TOTAL_FORMS', String(lines.length));
     lines.forEach(({ product, row }, i) => {
       fd.append(`lines-${i}-product`, product.id);
+      fd.append(`lines-${i}-unit`, row.querySelector('.rcv-unit')?.value || '');
       fd.append(`lines-${i}-quantity`, row.querySelector('.rcv-qty').value);
       fd.append(`lines-${i}-unit_cost`, row.querySelector('.rcv-cost').value);
     });
@@ -246,6 +275,8 @@
     addProduct(p);
     const line = lines.find(l => l.product.id === p.id);
     line.row.querySelector('.rcv-qty').value = p.quantity;
+    const sel = line.row.querySelector('.rcv-unit');
+    if (sel && 'unit' in p) { sel.value = p.unit === null ? '' : String(p.unit); resetCost(line); }
     refresh(line);
   });
   if (initial.length) find.focus();

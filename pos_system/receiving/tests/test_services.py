@@ -29,7 +29,7 @@ class ServiceTests(TestCase):
 
     def receive(self, cost, qty=24, product=None, day=None):
         return receive_delivery(supplier=self.supplier, delivered_on=day or self.today, receipt_number='DR-1',
-                                notes='', lines=[(product or self.soap, qty, D(cost))], user=self.manager)
+                                notes='', lines=[(product or self.soap, None, qty, D(cost))], user=self.manager)
 
     def soap_now(self):
         return Product.all_objects.get(pk=self.soap.pk)
@@ -67,7 +67,7 @@ class ServiceTests(TestCase):
 
         with mock.patch.object(DeliveryLine, 'save', flaky_save), self.assertRaises(RuntimeError):
             receive_delivery(supplier=self.supplier, delivered_on=self.today, receipt_number='', notes='',
-                             lines=[(self.soap, 4, D('11.00')), (rice, 2, D('3.00'))], user=self.manager)
+                             lines=[(self.soap, None, 4, D('11.00')), (rice, None, 2, D('3.00'))], user=self.manager)
         self.assertFalse(Delivery.all_objects.exists())
         self.assertEqual(self.soap_now().stock, 10)
         self.assertEqual(self.soap_now().cost, D('10.00'))

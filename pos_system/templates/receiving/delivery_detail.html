@@ -46,7 +46,7 @@
       {% for line in cost_increases %}
       <li>
         {% if can_edit_products %}<a href="{% url 'products:product_list' %}?q={{ line.product.name|urlencode }}">{{ line.product.name }}</a>{% else %}{{ line.product.name }}{% endif %}:
-        <span class="fig">₱{{ line.previous_cost|floatformat:"2g" }} → ₱{{ line.unit_cost|floatformat:"2g" }}</span>,
+        <span class="fig">₱{{ line.previous_cost|floatformat:"2g" }} → ₱{{ line.cost_per_base|floatformat:"2g" }}</span>{% if line.unit_factor != 1 %} per {{ line.product.base_unit }}{% endif %},
         sells for <span class="fig">₱{{ line.product.price|floatformat:"2g" }}</span>
       </li>
       {% endfor %}
@@ -69,8 +69,8 @@
         {% for line in lines %}
         <tr>
           <td><a href="{% url 'receiving:delivery_list' %}?product={{ line.product_id }}" title="All deliveries of {{ line.product.name }}">{{ line.product.name }}</a></td>
-          <td class="fig" style="text-align:right;">{{ line.quantity }}</td>
-          <td class="fig" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}</td>
+          <td class="fig" style="text-align:right;">{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}<div class="rcv-muted">= {{ line.base_quantity }} {{ line.product.base_unit }}s</div>{% endif %}</td>
+          <td class="fig" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
           <td class="fig" style="text-align:right;">{% if line.previous_cost is None %}—{% else %}₱{{ line.previous_cost|floatformat:"2g" }}{% endif %}</td>
           <td class="fig" style="text-align:right;">₱{{ line.line_total|floatformat:"2g" }}</td>
         </tr>

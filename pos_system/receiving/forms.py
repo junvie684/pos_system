@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from django import forms
 from django.utils import timezone
 
-from products.models import Product
+from products.models import Product, ProductUnit
 from .models import Supplier
 
 
@@ -46,6 +46,7 @@ class DeliveryForm(forms.Form):
 
 MAX_LINES = 500
 QTY_ERROR = 'Enter a whole number of 1 or more.'
+UNIT_ERROR = 'Choose a unit from the list.'
 COST_ERROR = 'Enter a cost of 0 or more, with at most 2 decimals.'
 
 
@@ -81,22 +82,32 @@ def parse_pk(raw):
 
 
 def parse_lines(data):
-    """Read lines-<i>-product/quantity/unit_cost from the POST data.
-    Returns ([(product, quantity, unit_cost)], {field: [message]})."""
+    """Read lines-<i>-product/unit/quantity/unit_cost from the POST data. unit is a
+    ProductUnit id of the product, or blank for its base unit (then None).
+    Returns ([(product, unit, quantity, unit_cost)], {field: [message]})."""
     try:
         total = int(data.get('lines-TOTAL_FORMS', '0'))
     except ValueError:
         total = 0
     total = max(0, min(total, MAX_LINES))
 
-    raw = [(data.get(f'lines-{i}-product', ''), data.get(f'lines-{i}-quantity', ''),
-            data.get(f'lines-{i}-unit_cost', '')) for i in range(total)]
-    ids = {parse_pk(pid) for pid, _, _ in raw} - {None}
+    raw = [(data.get(f'lines-{i}-product', ''), data.get(f'lines-{i}-unit', ''),
+            data.get(f'lines-{i}-quantity', ''), data.get(f'lines-{i}-unit_cost', ''))
+           for i in range(total)]
+    ids = {parse_pk(pid) for pid, _, _, _ in raw} - {None}
     products = {p.pk: p for p in Product.objects.filter(is_active=True, pk__in=ids)}
+    units = {u.pk: u for u in ProductUnit.objects.filter(product__in=products.values(), is_active=True)}
 
     lines, errors, seen = [], {}, set()
-    for i, (pid, qty_raw, cost_raw) in enumerate(raw):
+    for i, (pid, unit_raw, qty_raw, cost_raw) in enumerate(raw):
         product = products.get(parse_pk(pid))
+        unit = None
+        if (unit_raw or '').strip():
+            unit = units.get(parse_pk(unit_raw))
+            if unit is not None and unit.product_id != getattr(product, 'pk', None):
+                unit = None
+            if unit is None and product is not None:
+                errors[f'lines-{i}-unit'] = [UNIT_ERROR]
         quantity, unit_cost = _quantity(qty_raw), _unit_cost(cost_raw)
         if product is None:
             errors[f'lines-{i}-product'] = ['Unknown product.']
@@ -108,7 +119,7 @@ def parse_lines(data):
             errors[f'lines-{i}-unit_cost'] = [COST_ERROR]
         if product is not None:
             seen.add(product.pk)
-        lines.append((product, quantity, unit_cost))
+        lines.append((product, unit, quantity, unit_cost))
 
     if not raw:
         errors['__all__'] = ['Add at least one item.']

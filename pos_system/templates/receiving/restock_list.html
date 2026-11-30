@@ -72,7 +72,7 @@
             <td><strong>{{ r.product.name }}</strong>{% if r.product.barcode %}<div class="rs-muted fig">{{ r.product.barcode }}</div>{% endif %}</td>
             <td class="fig" style="text-align:right;">{% if r.stock == 0 %}<span class="rs-out">Out</span>{% else %}{{ r.stock }}{% endif %}{% if r.product.base_unit != 'piece' or r.product.units.all %}<div class="rs-muted">{{ r.product|stock_text:r.stock }}</div>{% endif %}</td>
             <td class="fig" style="text-align:right;">{{ r.level }}{% if r.level_is_default %} <span class="rs-muted">(default)</span>{% endif %}</td>
-            <td class="fig" style="text-align:right;"><strong>{{ r.suggested }}</strong></td>
+            <td class="fig" style="text-align:right;"><strong>{{ r.suggested }}</strong>{% if r.order_unit %}<div class="rs-muted">order {{ r.order_quantity }} {{ r.order_unit.name }}</div>{% endif %}</td>
             <td class="fig" style="text-align:right;">{% if r.unit_cost is None %}—{% else %}₱{{ r.unit_cost|floatformat:"2g" }}{% endif %}</td>
             <td class="fig">{{ r.last_delivered_on|date:"M d, Y"|default:"—" }}</td>
           </tr>

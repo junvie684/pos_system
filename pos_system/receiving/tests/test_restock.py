@@ -70,10 +70,10 @@ class RestockQueryTests(TestCase):
         self.assertEqual(self.shape(restock_groups(out_only=True)), [(None, ['Salt'])])
 
     def test_query_count_flat(self):
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             restock_groups()
         for i in range(12):
             p = self.product(f'Extra {i}', stock=1)
             make_delivery(self.tenant, self.bolt if i % 2 else self.acme, [(p, 1, '1')])
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             restock_groups()

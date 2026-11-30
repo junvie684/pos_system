@@ -6,13 +6,18 @@ locked, so a sale at the same moment can't lose an update.
 Cost rule: a product's cost is the unit cost of its latest non-voided delivery
 line, "latest" meaning the latest delivery date, then the latest recorded.
 """
+from decimal import Decimal
+
 from django.db import transaction
 from django.utils import timezone
 
 from products.models import Product
-from .models import Delivery, DeliveryLine
+from .models import Delivery, DeliveryLine, cost_per_base
 
 LATEST_FIRST = ('-delivery__delivered_on', '-delivery__recorded_at', '-pk')
+
+
+FOUR_PLACES = Decimal('0.0001')
 
 
 class ReceivingError(Exception):
@@ -43,16 +48,22 @@ def _locked_products(tenant_id, product_ids):
 
 def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, user):
     """Record a delivery, add its quantities to stock and set product costs.
-    lines: [(product, quantity, unit_cost)], one per product. Returns the Delivery."""
+    lines: [(product, unit, quantity, unit_cost)], one per product; unit is a ProductUnit
+    of that product (quantity and unit_cost are per that unit) or None for the base unit.
+    Stock grows by quantity x factor; the product's cost is set per base unit.
+    Returns the Delivery."""
     tenant_id = supplier.tenant_id
     with transaction.atomic():
-        products = _locked_products(tenant_id, [p.pk for p, _, _ in lines])
+        products = _locked_products(tenant_id, [p.pk for p, _, _, _ in lines])
         delivery = Delivery.all_objects.create(
             tenant_id=tenant_id, supplier=supplier, delivered_on=delivered_on,
             receipt_number=receipt_number, notes=notes, recorded_by=user,
         )
-        for given, quantity, unit_cost in lines:
+        for given, unit, quantity, unit_cost in lines:
             product = products[given.pk]
+            if unit is not None and unit.product_id != product.pk:
+                raise ReceivingError({'__all__': ['A unit does not belong to its product.']})
+            factor = 1 if unit is None else unit.factor
             newer_exists = (DeliveryLine.all_objects
                             .filter(tenant_id=tenant_id, product=product,
                                     delivery__voided_at__isnull=True,
@@ -61,10 +72,11 @@ def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, us
             DeliveryLine.all_objects.create(
                 tenant_id=tenant_id, delivery=delivery, product=product,
                 quantity=quantity, unit_cost=unit_cost, previous_cost=product.cost,
+                unit=unit, unit_name='' if unit is None else unit.name, unit_factor=factor,
             )
-            product.stock += quantity
+            product.stock += quantity * factor
             if not newer_exists:
-                product.cost = unit_cost
+                product.cost = cost_per_base(unit_cost, factor)
             product.save(update_fields=['stock', 'cost'])
     return delivery
 
@@ -88,9 +100,10 @@ def void_delivery(delivery, *, user, reason):
         short = []
         for line in lines:
             product = products[line.product_id]
-            if product.stock < line.quantity:
+            taken = line.quantity * line.unit_factor
+            if product.stock < taken:
                 short.append(f"Can't void: {product.name}: "
-                             f"{line.quantity - product.stock} of {line.quantity} already sold.")
+                             f"{taken - product.stock} of {taken} already sold.")
         if short:
             raise VoidBlocked(short)
 
@@ -101,12 +114,12 @@ def void_delivery(delivery, *, user, reason):
 
         for line in lines:
             product = products[line.product_id]
-            product.stock -= line.quantity
+            product.stock -= line.quantity * line.unit_factor
             # Only undo the cost this delivery set; a hand edit since then stands.
-            if product.cost == line.unit_cost:
+            if product.cost is not None and product.cost.quantize(FOUR_PLACES) == line.cost_per_base:
                 remaining = latest_line(product)
                 if remaining is not None:
-                    product.cost = remaining.unit_cost
+                    product.cost = remaining.cost_per_base
                 else:
                     first = (DeliveryLine.all_objects.filter(tenant_id=product.tenant_id, product=product)
                              .order_by('pk').first())

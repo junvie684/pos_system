@@ -34,7 +34,7 @@ class HistoryTests(TestCase):
     def receive(self, product, qty, cost, supplier=None, receipt='DR-1', day=None):
         with tenant_context(self.tenant.id):
             return receive_delivery(supplier=supplier or self.acme, delivered_on=day or self.today,
-                                    receipt_number=receipt, notes='', lines=[(product, qty, D(cost))],
+                                    receipt_number=receipt, notes='', lines=[(product, None, qty, D(cost))],
                                     user=self.manager)
 
     def receipts(self, query=''):

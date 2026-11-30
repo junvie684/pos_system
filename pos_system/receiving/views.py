@@ -11,7 +11,9 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import feature_required, manager_or_admin_required
-from products.models import Product
+from products.models import Product, ProductUnit
+from products.units import unit_payloads
+from products.views import _cost_text
 from .forms import DeliveryForm, parse_lines, parse_pk
 from .models import Delivery, DeliveryLine, Supplier
 from .services import ReceivingError, VoidBlocked, receive_delivery, void_delivery
@@ -23,15 +25,35 @@ def _money(value):
     return '' if value is None else f'{value:.2f}'
 
 
-def _product_payload(product):
-    return {
-        'id': product.pk,
-        'name': product.name,
-        'barcode': product.barcode or '',
-        'price': _money(product.price),
-        'cost': _money(product.cost),
-        'stock': product.stock,
-    }
+def _active_units(products):
+    """{product id: [active ProductUnit]} for these products, in one query."""
+    units = {}
+    for unit in ProductUnit.objects.filter(product__in=products, is_active=True):
+        units.setdefault(unit.product_id, []).append(unit)
+    return units
+
+
+def _product_payloads(products):
+    """What the New delivery screen needs per product. cost is per base unit, kept at
+    its stored precision; receiving_unit is the unit id to default the line to."""
+    products = list(products)
+    by_product = _active_units(products)
+    payloads = []
+    for product in products:
+        units = by_product.get(product.pk, [])
+        receiving = next((u for u in units if u.for_receiving), None)
+        payloads.append({
+            'id': product.pk,
+            'name': product.name,
+            'barcode': product.barcode or '',
+            'price': _money(product.price),
+            'cost': '' if product.cost is None else _cost_text(product.cost),
+            'stock': product.stock,
+            'base_unit': product.base_unit,
+            'units': unit_payloads(product, units),
+            'receiving_unit': receiving.pk if receiving else None,
+        })
+    return payloads
 
 
 MAX_PREFILL_ITEMS = 200
@@ -48,14 +70,21 @@ def _prefill_lines(raw):
         if pid and qty and pid not in {p for p, _ in wanted}:
             wanted.append((pid, qty))
     products = Product.objects.filter(is_active=True).in_bulk([pid for pid, _ in wanted])
-    return [{**_product_payload(products[pid]), 'quantity': qty} for pid, qty in wanted if pid in products]
+    quantities = dict(wanted)
+    # The quantity is in base units, so the line starts on the base unit.
+    return [{**payload, 'quantity': quantities[payload['id']], 'unit': None}
+            for payload in _product_payloads(products[pid] for pid, _ in wanted if pid in products)]
 
 
 def _restock_lines(supplier_id):
-    """Every item on this supplier's restock list, at its suggested quantity."""
+    """Every item on this supplier's restock list, at its suggested quantity, in the
+    unit it is ordered in."""
     from .restock import restock_groups
-    return [{**_product_payload(row['product']), 'quantity': row['suggested']}
-            for group in restock_groups(supplier_id=supplier_id) for row in group['rows']]
+    rows = [row for group in restock_groups(supplier_id=supplier_id) for row in group['rows']]
+    payloads = _product_payloads(row['product'] for row in rows)
+    return [{**payload, 'quantity': row['order_quantity'],
+             'unit': row['order_unit'].pk if row['order_unit'] else None}
+            for payload, row in zip(payloads, rows)]
 
 
 @feature_required('can_access_receiving')
@@ -73,7 +102,7 @@ def product_lookup(request):
                     .order_by('name')[:PRODUCT_SEARCH_LIMIT])
     else:
         products = []
-    return JsonResponse({'products': [_product_payload(p) for p in products]})
+    return JsonResponse({'products': _product_payloads(products)})
 
 
 @feature_required('can_access_receiving')
@@ -167,7 +196,7 @@ def delivery_detail(request, pk):
         'lines': lines,
         'total': sum((line.line_total for line in lines), Decimal('0.00')),
         'cost_increases': [line for line in lines
-                           if line.previous_cost is not None and line.unit_cost > line.previous_cost],
+                           if line.previous_cost is not None and line.cost_per_base > line.previous_cost],
         'can_void': (request.user.is_staff or request.user.is_superuser) and not delivery.is_voided,
         'can_edit_products': getattr(getattr(request.user, 'profile', None), 'can_access_products', False),
     })
