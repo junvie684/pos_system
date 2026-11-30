@@ -72,6 +72,9 @@ def _copy(sales):
                 quantity=item.quantity,
                 unit_price=item.unit_price,
                 unit_cost=item.unit_cost,
+                unit_name=item.unit_name,
+                unit_factor=item.unit_factor,
+                base_quantity=item.base_quantity,
             ))
     return archived, lines
 
@@ -87,6 +90,7 @@ def _copy_refunds(sales):
                     product_id=ri.sale_item.product_id,
                     product_name=ri.sale_item.product.name,
                     quantity=ri.quantity,
+                    base_quantity=ri.base_quantity,
                     unit_price=ri.unit_price,
                     restocked=ri.restocked,
                 )

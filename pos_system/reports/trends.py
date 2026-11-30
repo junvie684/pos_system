@@ -80,11 +80,11 @@ def build_periods(cadence, today):
 def _bucket(lines, starts, ends):
     """Totals per period for lines falling in [starts[i], ends[i])."""
     totals = [Totals() for _ in starts]
-    for when, qty, price in lines:
+    for when, qty, base, price in lines:
         day = when.date()
         i = bisect_right(starts, day) - 1
         if 0 <= i < len(starts) and day < ends[i]:
-            totals[i].add(qty, price)
+            totals[i].add(qty, base, price)
     return totals
 
 
@@ -97,7 +97,7 @@ def collect(cadence, now):
     periods = build_periods(cadence, today)
 
     lines, ok_now = _lines(_at_midnight(periods[0].start), _at_midnight(periods[-1].end))
-    lines = [(timezone.localtime(w), q, p) for w, q, p in lines]
+    lines = [(timezone.localtime(w), q, b, p) for w, q, b, p in lines]
     current = _bucket(lines, [p.start for p in periods], [p.end for p in periods])
 
     have = [p for p in periods if p.ly_start]
@@ -105,7 +105,7 @@ def collect(cadence, now):
     ok_ly = True
     if have:
         ly_lines, ok_ly = _lines(_at_midnight(have[0].ly_start), _at_midnight(have[-1].ly_end))
-        ly_lines = [(timezone.localtime(w), q, p) for w, q, p in ly_lines]
+        ly_lines = [(timezone.localtime(w), q, b, p) for w, q, b, p in ly_lines]
         ly = _bucket(ly_lines, [p.ly_start for p in have], [p.ly_end for p in have])
         for p, t in zip(have, ly):
             last_year[periods.index(p)] = t

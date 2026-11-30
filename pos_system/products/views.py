@@ -315,7 +315,7 @@ def product_sales_history(request, product_id):
         history = items.annotate(
             period=TruncMonth('sale__created_at')
         ).values('period').annotate(
-            units_sold=Sum('quantity'),
+            units_sold=Sum('base_quantity'),
             revenue=Sum(F('quantity') * F('unit_price')),
             transactions=Count('sale', distinct=True)
         ).order_by('period')
@@ -326,7 +326,7 @@ def product_sales_history(request, product_id):
         history = items.annotate(
             period=TruncDate('sale__created_at')
         ).values('period').annotate(
-            units_sold=Sum('quantity'),
+            units_sold=Sum('base_quantity'),
             revenue=Sum(F('quantity') * F('unit_price')),
             transactions=Count('sale', distinct=True)
         ).order_by('period')
@@ -343,7 +343,7 @@ def product_sales_history(request, product_id):
 
     # Totals
     totals = items.aggregate(
-        total_units=Sum('quantity'),
+        total_units=Sum('base_quantity'),
         total_revenue=Sum(F('quantity') * F('unit_price')),
         total_transactions=Count('sale', distinct=True)
     )

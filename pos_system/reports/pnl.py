@@ -73,7 +73,7 @@ def _collect(today, first, trunc=TruncMonth, key=_month):
     for row in (SaleItem.objects.filter(sale__in=made.values('pk'))
                 .annotate(m=trunc('sale__created_at'))
                 .values('m', 'sale__payment_method').order_by()
-                .annotate(amount=Sum(F('quantity') * F('unit_price')), units=Sum('quantity'))):
+                .annotate(amount=Sum(F('quantity') * F('unit_price')), units=Sum('base_quantity'))):
         d = data[key(row['m'])]
         d['sales'] += row['amount'] or ZERO
         d['units'] += row['units'] or 0
@@ -97,7 +97,7 @@ def _collect(today, first, trunc=TruncMonth, key=_month):
         for row in (ArchivedSaleItem.objects.filter(sale__in=arch_made.values('pk'))
                     .annotate(m=trunc('sale__created_at'))
                     .values('m', 'sale__payment_method').order_by()
-                    .annotate(amount=Sum(F('quantity') * F('unit_price')), units=Sum('quantity'))):
+                    .annotate(amount=Sum(F('quantity') * F('unit_price')), units=Sum('base_quantity'))):
             d = data[key(row['m'])]
             d['sales'] += row['amount'] or ZERO
             d['units'] += row['units'] or 0

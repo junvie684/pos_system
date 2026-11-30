@@ -237,13 +237,13 @@ def product_rows(start, end):
 
     for r in (SaleItem.objects.filter(sale__in=made.values('pk'))
               .values('product_id', 'product__name').order_by()
-              .annotate(units=Sum('quantity'), sales=Sum(F('quantity') * F('unit_price')))):
+              .annotate(units=Sum('base_quantity'), sales=Sum(F('quantity') * F('unit_price')))):
         row = rows[key(r['product_id'], r['product__name'])]
         row['units'] += r['units'] or 0
         row['sales'] += r['sales'] or ZERO
     for r in (RefundItem.objects.filter(refund__in=refunds.values('pk'))
               .values('sale_item__product_id', 'sale_item__product__name').order_by()
-              .annotate(units=Sum('quantity'), amount=Sum(F('quantity') * F('unit_price')))):
+              .annotate(units=Sum('base_quantity'), amount=Sum(F('quantity') * F('unit_price')))):
         row = rows[key(r['sale_item__product_id'], r['sale_item__product__name'])]
         row['refund_units'] += r['units'] or 0
         row['refund_cost'] += r['amount'] or ZERO
@@ -259,7 +259,7 @@ def product_rows(start, end):
         ):
             for r in (model.objects.filter(**{link: qs.values('pk')})
                       .values('product_id', 'product_name').order_by()
-                      .annotate(units=Sum('quantity'), amount=Sum(F('quantity') * F('unit_price')))):
+                      .annotate(units=Sum('base_quantity'), amount=Sum(F('quantity') * F('unit_price')))):
                 row = rows[key(r['product_id'], r['product_name'])]
                 row[units_key] += r['units'] or 0
                 row[money_key] += r['amount'] or ZERO

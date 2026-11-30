@@ -86,12 +86,12 @@ class _Tally:
 
     def add(self, qs):
         row = qs.aggregate(
-            units=Sum('quantity'),
+            units=Sum('base_quantity'),
             revenue=Sum(F('quantity') * F('unit_price')),
             transactions=Count('sale', distinct=True),
             saved_cost=Sum(F('quantity') * F('unit_cost'), filter=Q(unit_cost__isnull=False)),
             saved_revenue=Sum(F('quantity') * F('unit_price'), filter=Q(unit_cost__isnull=False)),
-            saved_units=Sum('quantity', filter=Q(unit_cost__isnull=False)),
+            saved_units=Sum('base_quantity', filter=Q(unit_cost__isnull=False)),
         )
         self.units += row['units'] or 0
         self.revenue += row['revenue'] or ZERO
@@ -100,7 +100,7 @@ class _Tally:
         self.saved_revenue += row['saved_revenue'] or ZERO
         self.saved_units += row['saved_units'] or 0
         for r in (qs.filter(unit_cost__isnull=True).values('product_id')
-                  .annotate(u=Sum('quantity'), rev=Sum(F('quantity') * F('unit_price')))):
+                  .annotate(u=Sum('base_quantity'), rev=Sum(F('quantity') * F('unit_price')))):
             slot = self.unsaved.setdefault(r['product_id'], [0, ZERO])
             slot[0] += r['u'] or 0
             slot[1] += r['rev'] or ZERO
@@ -203,13 +203,13 @@ def figures_by_product(start, end, products, include_archive=False):
         if qs is None:
             continue
         for r in qs.values('product_id').annotate(
-            units=Sum('quantity'),
+            units=Sum('base_quantity'),
             revenue=Sum(F('quantity') * F('unit_price')),
             transactions=Count('sale', distinct=True),
             saved_cost=Sum(F('quantity') * F('unit_cost'), filter=Q(unit_cost__isnull=False)),
             saved_revenue=Sum(F('quantity') * F('unit_price'), filter=Q(unit_cost__isnull=False)),
-            saved_units=Sum('quantity', filter=Q(unit_cost__isnull=False)),
-            unsaved_units=Sum('quantity', filter=Q(unit_cost__isnull=True)),
+            saved_units=Sum('base_quantity', filter=Q(unit_cost__isnull=False)),
+            unsaved_units=Sum('base_quantity', filter=Q(unit_cost__isnull=True)),
             unsaved_revenue=Sum(F('quantity') * F('unit_price'), filter=Q(unit_cost__isnull=True)),
         ).order_by():
             t = tallies.get(r['product_id'])

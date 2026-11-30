@@ -74,8 +74,8 @@ class Totals:
     lines: int = 0
     revenue: Decimal = Decimal('0.00')
 
-    def add(self, qty, price):
-        self.units += qty
+    def add(self, qty, base, price):
+        self.units += base
         self.lines += 1
         self.revenue += qty * price
 
@@ -181,24 +181,24 @@ def bucket_of(step, series, when):
 
 # ── Data ────────────────────────────────────────────────────────
 def _lines(start, end):
-    """(created_at, quantity, unit_price) for every line sold in [start, end),
+    """(created_at, quantity, base_quantity, unit_price) for every line sold in [start, end),
     from the main database and, when reachable, the archive. Returns
     (lines, archive_ok)."""
     rows = list(SaleItem.objects.filter(
         sale__status__in=SOLD_STATUSES, sale__created_at__gte=start, sale__created_at__lt=end,
-    ).values_list('sale_id', 'sale__created_at', 'quantity', 'unit_price'))
+    ).values_list('sale_id', 'sale__created_at', 'quantity', 'base_quantity', 'unit_price'))
     try:
         from archive.models import ArchivedSaleItem
         in_main = {r[0] for r in rows}
         rows += [r for r in ArchivedSaleItem.objects.filter(
             sale__status__in=SOLD_STATUSES, sale__created_at__gte=start, sale__created_at__lt=end,
-        ).values_list('sale_id', 'sale__created_at', 'quantity', 'unit_price')
+        ).values_list('sale_id', 'sale__created_at', 'quantity', 'base_quantity', 'unit_price')
             if r[0] not in in_main]      # a run that stopped mid-move
         archive_ok = True
     except DatabaseError:
         logger.exception('Archive database unavailable for the performance tab')
         archive_ok = False
-    return [(when, qty, price) for _, when, qty, price in rows], archive_ok
+    return [(when, qty, base, price) for _, when, qty, base, price in rows], archive_ok
 
 
 def collect(period, now):
@@ -221,15 +221,15 @@ def collect(period, now):
         s.buckets = [Totals() for _ in range(n)]
         lines, ok = _lines(s.start, s.end)
         archive_ok &= ok
-        for when, qty, price in lines:
+        for when, qty, base, price in lines:
             local = timezone.localtime(when)
             i = bucket_of(step, s, local)
             if 0 <= i < n:
-                s.buckets[i].add(qty, price)
+                s.buckets[i].add(qty, base, price)
             if s is current and when <= now:
-                so_far.add(qty, price)
+                so_far.add(qty, base, price)
             elif s is prior and when < cut_at:
-                prior_so_far.add(qty, price)
+                prior_so_far.add(qty, base, price)
 
     # The current period stops at the bucket we're in; later ones aren't zero,
     # they haven't happened.
