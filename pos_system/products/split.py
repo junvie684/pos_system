@@ -81,11 +81,15 @@ def split_base_unit(product, *, new_base, factor, user):
     """Make `new_base` (1/factor of the old base) the product's base unit. Raises UnitError."""
     new_base = (new_base or '').strip()
     with transaction.atomic():
+        # Lock the product's sales (by pk), then the product: the same Sale -> Product order
+        # as refunds, held-sale completion and the archive job, so none of them deadlock with
+        # us, and the archive job can't copy unscaled lines between our archive-id read and
+        # our commit. of=('self',) leaves the SaleItem rows unlocked.
+        list(Sale.all_objects.select_for_update(of=('self',))
+             .filter(tenant_id=product.tenant_id,
+                     pk__in=SaleItem.all_objects.filter(product_id=product.pk).values('sale_id'))
+             .order_by('pk').values_list('pk', flat=True))
         product = Product.all_objects.select_for_update().get(pk=product.pk)
-        # Lock the product's sales too: the archive job locks the sales it copies, so it
-        # can't copy unscaled lines between our archive-id read and our commit.
-        list(Sale.all_objects.select_for_update()
-             .filter(tenant_id=product.tenant_id, items__product=product).values_list('pk', flat=True))
         errors = split_errors(product, new_base, factor)
         if errors:
             raise UnitError(errors)
