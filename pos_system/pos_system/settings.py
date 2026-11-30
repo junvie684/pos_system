@@ -101,6 +101,7 @@ INSTALLED_APPS = [
     'crispy_forms',
     'crispy_bootstrap5',
     'products',
+    'receiving',
     'sales',
     'customers',
     'reports',

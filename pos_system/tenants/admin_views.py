@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 from accounts.models import UserProfile
 from sales.models import Sale
 from products.models import Product
+from receiving.models import Delivery, Supplier
 
 
 # ─── Helper: build profile permissions from User flags ───────
@@ -359,6 +360,9 @@ def delete_store(request, tenant_id):
             UserProfile.all_objects.filter(tenant_id=tenant.id).delete()
             User.objects.filter(pk__in=user_pks).delete()
             Sale.all_objects.filter(tenant_id=tenant.id).delete()
+            # Deliveries protect their products and suppliers, so they go first.
+            Delivery.all_objects.filter(tenant_id=tenant.id).delete()
+            Supplier.all_objects.filter(tenant_id=tenant.id).delete()
             Product.all_objects.filter(tenant_id=tenant.id).delete()
             tenant.delete()
         messages.success(request, f'Store "{name}" and all its data deleted.')
