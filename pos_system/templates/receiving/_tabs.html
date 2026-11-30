@@ -7,6 +7,9 @@
   <a href="{% url 'receiving:new_delivery' %}" class="module-tab{% if url_name == 'new_delivery' %} is-on{% endif %}"{% if url_name == 'new_delivery' %} aria-current="page"{% endif %}>
     <i class="bi bi-plus-circle" aria-hidden="true"></i>New delivery
   </a>
+  <a href="{% url 'receiving:restock_list' %}" class="module-tab{% if url_name == 'restock_list' %} is-on{% endif %}"{% if url_name == 'restock_list' %} aria-current="page"{% endif %}>
+    <i class="bi bi-cart-plus" aria-hidden="true"></i>Restock list
+  </a>
   {% if user.is_staff or user.is_superuser %}
   <a href="{% url 'receiving:supplier_list' %}" class="module-tab{% if url_name == 'supplier_list' or url_name == 'add_supplier' or url_name == 'edit_supplier' %} is-on{% endif %}"{% if url_name == 'supplier_list' %} aria-current="page"{% endif %}>
     <i class="bi bi-building" aria-hidden="true"></i>Suppliers

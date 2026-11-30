@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% block title %}Restock list — POS{% endblock %}
+{% block page_title %}Receiving{% endblock %}
+
+{% block topbar_actions %}
+  <button type="button" class="btn btn-ghost rs-noprint" onclick="window.print()"><i class="bi bi-printer" aria-hidden="true"></i> <span class="btn-text">Print</span></button>
+  <a href="?{{ csv_query }}" class="btn btn-ghost rs-noprint"><i class="bi bi-download" aria-hidden="true"></i> <span class="btn-text">Download CSV</span></a>
+{% endblock %}
+
+{% block content %}
+<style>
+  .rs-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px 20px; }
+  .rs-filters .form-group { margin: 0; }
+  .rs-filters .form-control { min-height: 36px; height: 36px; font-size: 14px; }
+  .rs-group { border-top: 1px solid var(--rule); }
+  .rs-group-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 20px 8px; }
+  .rs-group-head h2 { font-size: 16px; font-weight: 700; }
+  .rs-muted { color: var(--ink-3); font-size: 13px; }
+  .rs-out { color: var(--red-ink); font-weight: 700; }
+  .rs-print-title { display: none; }
+  @media print {
+    .sidebar, .topbar, header, .rs-noprint, .module-tabs, .rs-filters { display: none !important; }
+    .rs-print-title { display: block; padding: 0 0 8px; font-size: 18px; font-weight: 800; }
+    .card { box-shadow: none !important; border: 0 !important; }
+    .rs-group { break-inside: avoid-page; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+
+<div class="card table-card">
+  {% include 'receiving/_tabs.html' %}
+  <div class="rs-print-title">Restock list — {% now "M d, Y" %}</div>
+
+  <form method="get" class="rs-filters" role="search" aria-label="Filter restock list">
+    <div class="form-group">
+      <label class="form-label" for="f-supplier">Supplier</label>
+      <select id="f-supplier" name="supplier" class="form-control">
+        <option value="">All suppliers</option>
+        {% for s in suppliers %}<option value="{{ s.pk }}"{% if filters.supplier == s.pk %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <label class="check"><input type="checkbox" name="out" value="1"{% if filters.out %} checked{% endif %}> Out of stock only</label>
+    <button type="submit" class="btn btn-ghost">Filter</button>
+    <span class="rs-muted">{{ item_count }} item{{ item_count|pluralize }} at or below the reorder level</span>
+  </form>
+
+  {% for g in groups %}
+  <section class="rs-group" aria-labelledby="rs-g{{ forloop.counter }}">
+    <div class="rs-group-head">
+      <div>
+        <h2 id="rs-g{{ forloop.counter }}">{% if g.supplier %}{{ g.supplier.name }}{% if not g.supplier.is_active %} <span class="badge badge-gray">Inactive</span>{% endif %}{% else %}No supplier yet{% endif %}</h2>
+        <p class="rs-muted fig">Estimated ₱{{ g.estimate|floatformat:"2g" }}{% if g.uncosted %} · {{ g.uncosted }} item{{ g.uncosted|pluralize }} without a cost not included{% endif %}{% if g.supplier.phone %} · {{ g.supplier.phone }}{% endif %}</p>
+      </div>
+      {% if g.start_url %}<a href="{{ g.start_url }}" class="btn btn-primary btn-sm rs-noprint"><i class="bi bi-truck" aria-hidden="true"></i> Start delivery</a>{% endif %}
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Product</th>
+            <th scope="col" style="text-align:right;">Stock</th>
+            <th scope="col" style="text-align:right;">Reorder level</th>
+            <th scope="col" style="text-align:right;">Suggested order</th>
+            <th scope="col" style="text-align:right;">Unit cost</th>
+            <th scope="col">Last delivery</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in g.rows %}
+          <tr>
+            <td><strong>{{ r.product.name }}</strong>{% if r.product.barcode %}<div class="rs-muted fig">{{ r.product.barcode }}</div>{% endif %}</td>
+            <td class="fig" style="text-align:right;">{% if r.stock == 0 %}<span class="rs-out">Out</span>{% else %}{{ r.stock }}{% endif %}</td>
+            <td class="fig" style="text-align:right;">{{ r.level }}{% if r.level_is_default %} <span class="rs-muted">(default)</span>{% endif %}</td>
+            <td class="fig" style="text-align:right;"><strong>{{ r.suggested }}</strong></td>
+            <td class="fig" style="text-align:right;">{% if r.unit_cost is None %}—{% else %}₱{{ r.unit_cost|floatformat:"2g" }}{% endif %}</td>
+            <td class="fig">{{ r.last_delivered_on|date:"M d, Y"|default:"—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% empty %}
+  <div class="empty-cell" style="padding:48px 16px; text-align:center;"><i class="bi bi-check2-circle" aria-hidden="true"></i>Nothing needs reordering{% if filters.supplier or filters.out %} with these filters{% endif %}.</div>
+  {% endfor %}
+</div>
+{% endblock %}
