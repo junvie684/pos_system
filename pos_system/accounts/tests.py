@@ -92,3 +92,33 @@ class StoreUserManagementTests(TestCase):
 
     def test_rail_shows_users_link_to_store_admins(self):
         self.assertContains(self.client.get('/'), 'href="/accounts/users/"')
+
+
+class ReceivingSwitchTests(TestCase):
+    """The Receiving access switch: on by default for managers and admins."""
+    AJAX = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.store = make_tenant('store-a')
+
+    def test_manager_and_admin_get_receiving_by_default(self):
+        self.assertTrue(make_user(self.store, 'm', role='manager').profile.can_access_receiving)
+        self.assertTrue(make_user(self.store, 'a', role='admin').profile.can_access_receiving)
+        self.assertFalse(make_user(self.store, 'c').profile.can_access_receiving)
+
+    def test_store_user_form_saves_the_switch(self):
+        admin = make_user(self.store, 'boss', role='admin', can_access_user_management=True)
+        pos_login(self.client, admin)
+        data = self.client.post('/accounts/users/add/', {
+            'username': 'stock1', 'password': PASSWORD, 'password2': PASSWORD,
+            'role': 'cashier', 'is_active': '1', 'can_access_receiving': '1',
+        }, **self.AJAX).json()
+        self.assertTrue(data['success'])
+        self.assertTrue(UserProfile.all_objects.get(user__username='stock1').can_access_receiving)
+        self.assertTrue(data['user']['can_access_receiving'])
+
+    def test_new_store_owner_gets_receiving(self):
+        from tenants.admin_views import _permissions_from_user
+        owner = User(username='owner', is_superuser=True, is_staff=True)
+        self.assertTrue(_permissions_from_user(owner, is_owner=True)['can_access_receiving'])

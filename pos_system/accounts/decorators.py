@@ -92,6 +92,7 @@ FEATURE_NAMES = {
     'can_access_categories': 'Categories',
     'can_access_reports': 'Reports',
     'can_access_shift_report': 'Cash closing',
+    'can_access_receiving': 'Receiving',
 }
 
 

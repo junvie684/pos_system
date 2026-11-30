@@ -88,11 +88,11 @@ function formatErrors(errors) {
 const ROLE_NAME = u => u.is_superuser ? 'Admin' : (u.is_staff ? 'Manager' : 'Cashier');
 const ACCESS = [
   ['can_access_dashboard', 'Dashboard'], ['can_access_products', 'Products'], ['can_access_categories', 'Categories'], ['can_access_reports', 'Reports'],
-  ['can_access_user_management', 'Users'], ['can_access_pending_sales', 'Held sales'], ['can_access_shift_report', 'Cash closing'],
+  ['can_access_user_management', 'Users'], ['can_access_pending_sales', 'Held sales'], ['can_access_shift_report', 'Cash closing'], ['can_access_receiving', 'Receiving'],
 ];
 function editCall(u) {
   const role = u.is_superuser ? 'admin' : (u.is_staff ? 'manager' : 'cashier');
-  return `openEditModal(${Number(u.pk)},${arg(u.username)},${arg(u.first_name)},${arg(u.last_name)},${arg(u.email === '—' ? '' : u.email)},${arg(role)},${!!u.can_access_products},${!!u.can_access_categories},${!!u.can_access_reports},${!!u.can_access_user_management},${!!u.can_access_pending_sales},${!!u.can_access_shift_report},${!!u.is_active},${!!u.can_access_dashboard})`;
+  return `openEditModal(${Number(u.pk)},${arg(u.username)},${arg(u.first_name)},${arg(u.last_name)},${arg(u.email === '—' ? '' : u.email)},${arg(role)},${!!u.can_access_products},${!!u.can_access_categories},${!!u.can_access_reports},${!!u.can_access_user_management},${!!u.can_access_pending_sales},${!!u.can_access_shift_report},${!!u.is_active},${!!u.can_access_dashboard},${!!u.can_access_receiving})`;
 }
 function userCells(u) {
   const name = u.full_name && u.full_name !== '—' ? u.full_name : u.username;
@@ -117,11 +117,11 @@ function updateCount() {
 /* ── Permissions sync from role ─────────────────── */
 function syncPermissions(prefix) {
   const role = document.getElementById(prefix + '-role').value;
-  const fields = ['dashboard', 'products', 'categories', 'reports', 'users', 'pending', 'shift'];
+  const fields = ['dashboard', 'products', 'categories', 'reports', 'users', 'pending', 'shift', 'receiving'];
   const matrix = {
-    admin:   [true,  true,  true,  true,  true,  true,  true],
-    manager: [true,  true,  true,  true,  false, true,  true],
-    cashier: [false, false, false, false, false, false, false],
+    admin:   [true,  true,  true,  true,  true,  true,  true,  true],
+    manager: [true,  true,  true,  true,  false, true,  true,  true],
+    cashier: [false, false, false, false, false, false, false, false],
   };
   const vals = matrix[role] || matrix.cashier;
   fields.forEach((f, i) => {
@@ -140,6 +140,7 @@ function getPermissions(prefix) {
     can_access_user_management: on('users'),
     can_access_pending_sales: on('pending'),
     can_access_shift_report: on('shift'),
+    can_access_receiving: on('receiving'),
   };
 }
 
@@ -197,7 +198,7 @@ function appendUserRow(u) {
 /* ── Edit user ─────────────────────────────────── */
 function openEditModal(pk, username, firstName, lastName, email, role,
                        permProducts, permCategories, permReports, permUsers,
-                       permPending, permShift, isActive, permDashboard) {
+                       permPending, permShift, isActive, permDashboard, permReceiving) {
   const row = document.getElementById(`user-row-${pk}`);
   document.getElementById('edit-pk').value = pk;
   document.getElementById('edit-url').value = row ? row.dataset.editUrl : '';
@@ -214,6 +215,7 @@ function openEditModal(pk, username, firstName, lastName, email, role,
   document.getElementById('edit-perm-users').checked = permUsers;
   document.getElementById('edit-perm-pending').checked = permPending;
   document.getElementById('edit-perm-shift').checked = permShift;
+  document.getElementById('edit-perm-receiving').checked = !!permReceiving;
   document.getElementById('edit-is-active').checked = isActive;
   clearModalAlert('edit');
   openModal('modal-edit');
