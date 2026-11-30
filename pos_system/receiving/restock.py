@@ -2,7 +2,7 @@
 The restock list: every active product at or below its reorder level, grouped by
 the supplier of its latest (non-voided) delivery. Unit cost is the product's own
 cost throughout, so the list, its estimates, the CSV and a pre-filled delivery
-agree. Two queries, however many products.
+agree. Three queries, however many products.
 """
 from decimal import Decimal
 from math import ceil

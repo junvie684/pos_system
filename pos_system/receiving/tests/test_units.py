@@ -152,3 +152,28 @@ class ReceivingUnitTests(TestCase):
         self.assertContains(resp, '= 72 bottles')
         self.assertContains(resp, 'per Case')
         self.assertContains(resp, '₱540.00')
+
+    def test_unitless_product_with_four_dp_cost_can_be_received_at_the_prefilled_cost(self):
+        self.receive(1, '250.00')                                   # cost 10.4167
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(is_active=False)
+        pos_login(self.client, self.user)
+        resp = self.client.get(f'/receiving/new/?supplier={self.supplier.pk}&items={self.cola.pk}:3')
+        [line] = resp.context['initial_lines']
+        self.assertEqual((line['cost'], line['units']), ('10.4167', []))
+        # the screen never copies the 4 dp cost into the input; it rounds to 2 dp
+        self.assertNotContains(resp, 'value="${esc(p.cost)}"')
+        self.assertContains(resp, "(Number(p.cost) * (u ? u.factor : 1)).toFixed(2)")
+        prefilled = f"{float(line['cost']):.2f}"
+        self.assertEqual(prefilled, '10.42')
+        data = delivery_post(self.supplier, [(self.cola, 3, prefilled)])
+        self.assertTrue(self.client.post('/receiving/new/', data, **AJAX).json()['success'])
+
+    def test_product_history_shows_the_unit(self):
+        pos_login(self.client, self.user)
+        self.receive(3, '540.00')
+        self.receive(5, '21.00', unit=None, product=self.cola, day=self.today - timedelta(days=1))
+        resp = self.client.get(f'/products/{self.cola.pk}/history/')
+        self.assertContains(resp, '3 Case')
+        self.assertContains(resp, '₱540.00 per Case')
+        self.assertNotContains(resp, '5 bottle')
+        self.assertNotContains(resp, '₱21.00 per')

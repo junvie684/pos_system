@@ -145,7 +145,7 @@
     row.innerHTML = `
       <td><strong>${esc(p.name)}</strong><div class="rcv-muted fig">${esc(p.barcode || 'No barcode')} · sells for ${peso(p.price)}</div><div class="rcv-err" data-line-err="product" role="alert"></div></td>
       <td><input type="number" class="form-control fig rcv-qty" min="1" step="1" inputmode="numeric" value="1" aria-label="Quantity of ${esc(p.name)}"><div class="rcv-err" data-line-err="quantity" role="alert"></div>${unitSelect}<div class="rcv-muted rcv-base"></div><div class="rcv-err" data-line-err="unit" role="alert"></div></td>
-      <td><input type="number" class="form-control fig rcv-cost" min="0" step="0.01" inputmode="decimal" value="${esc(p.cost)}" placeholder="0.00" aria-label="Unit cost of ${esc(p.name)}"><div class="rcv-err" data-line-err="unit_cost" role="alert"></div></td>
+      <td><input type="number" class="form-control fig rcv-cost" min="0" step="0.01" inputmode="decimal" value="" placeholder="0.00" aria-label="Unit cost of ${esc(p.name)}"><div class="rcv-err" data-line-err="unit_cost" role="alert"></div></td>
       <td class="fig rcv-change"></td>
       <td class="fig rcv-line-total" style="text-align:right;"></td>
       <td><button type="button" class="btn btn-ghost btn-sm" aria-label="Remove ${esc(p.name)}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></td>`;
@@ -158,8 +158,8 @@
       sel.value = p.receiving_unit === null || p.receiving_unit === undefined ? '' : String(p.receiving_unit);
       // A new unit is a new price basis: start again from what the product costs now.
       sel.addEventListener('change', () => { resetCost(line); refresh(line); });
-      resetCost(line);
     }
+    resetCost(line);   // the input takes 2 decimals; p.cost (up to 4) only feeds the "old →" text
     row.querySelector('button').addEventListener('click', () => {
       lines.splice(lines.indexOf(line), 1); row.remove();
       empty.hidden = lines.length > 0; updateTotal(); find.focus();

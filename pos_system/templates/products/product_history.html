@@ -111,8 +111,8 @@
         <tr>
           <td class="period fig">{% if user.profile.can_access_receiving %}<a href="{% url 'receiving:delivery_detail' line.delivery_id %}">{{ line.delivery.delivered_on|date:"M d, Y" }}</a>{% else %}{{ line.delivery.delivered_on|date:"M d, Y" }}{% endif %}</td>
           <td>{{ line.delivery.supplier.name }}</td>
-          <td class="num fig">{{ line.quantity }}</td>
-          <td class="num fig">₱{{ line.unit_cost|floatformat:"2g" }}</td>
+          <td class="num fig">{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</td>
+          <td class="num fig">₱{{ line.unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %} per {{ line.unit_name }}{% endif %}</td>
           <td>{% if line.delivery.is_voided %}<span class="badge badge-red">Voided</span>{% endif %}</td>
         </tr>
         {% empty %}
