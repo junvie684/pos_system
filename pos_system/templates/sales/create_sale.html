@@ -55,7 +55,7 @@
               data-price="{{ product.price }}"
               data-stock="{{ product.stock }}"
               data-category="{{ product.category|default:'' }}"
-              data-barcode="{{ product.barcode|default:'' }}"{% if product.units_json %} data-base-unit="{{ product.base_unit }}" data-units="{{ product.units_json }}"{% endif %}
+              data-barcode="{{ product.barcode|default:'' }}" data-base-unit="{{ product.base_unit }}"{% if product.units_json %} data-units="{{ product.units_json }}"{% endif %}
               onclick="tapCard(this)"
               {% if not product.is_in_stock %}disabled aria-disabled="true"{% endif %}>
         <span class="pc-top">
@@ -525,10 +525,9 @@ function makeCard(p) {
   card.className = 'product-card remote' + (stock <= 0 ? ' out' : p.band === 'low' ? ' low' : '');
   Object.assign(card.dataset, {
     id: String(p.id), name: p.name, price: p.price, stock: String(stock),
-    category: p.category || '', barcode: p.barcode || ''
+    category: p.category || '', barcode: p.barcode || '', baseUnit: p.base_unit || ''
   });
   if (p.units && p.units.length) {
-    card.dataset.baseUnit = p.base_unit;
     card.dataset.units = JSON.stringify(p.units);
   }
   card.addEventListener('click', () => tapCard(card));
@@ -714,7 +713,8 @@ document.addEventListener('DOMContentLoaded', () => scanInput.focus());
 // ── Cart ────────────────────────────────────────────────────────────────────
 // One line per product per unit, keyed "{product id}:{unit id or 'base'}". A line's
 // stock is its product's stock in base units, shared by all of that product's lines
-// (a case of 24 uses 24 of it). baseUnit is set only for products sold in units.
+// (a case of 24 uses 24 of it). baseUnit is set only for products sold in units;
+// baseName is every line's base unit as shown, posted so a split since is caught.
 let cart = {};
 let cartOrder = [];   // keys in the order they were added, so the receipt reads top to bottom
 let cartTotal = 0;
@@ -773,6 +773,7 @@ function addToCart(el, n, unit) {
     cart[key] = {
       key, id, name: el.dataset.name, qty: add, stock, baseUnit, factor,
       unit: unit ? unit.id : null, unitName: unit ? unit.name : baseUnit,
+      baseName: el.dataset.baseUnit || '',
       price: parseFloat(unit ? unit.price : el.dataset.price)
     };
     cartOrder.push(key);
@@ -1030,6 +1031,8 @@ function buildItemFields() {
           + '<input type="hidden" name="items-' + i + '-unit" value="' + esc(item.unit || '') + '">'
           // The size the cart showed: the server refuses the line if the unit changed since.
           + (item.unit ? '<input type="hidden" name="items-' + i + '-factor" value="' + item.factor + '">' : '')
+          // The base unit the cart showed: a base line is refused if the base changed since.
+          + '<input type="hidden" name="items-' + i + '-base" value="' + esc(item.baseName || '') + '">'
           + '<input type="hidden" name="items-' + i + '-unit_price" value="' + item.price + '">';
     i++;
   });
@@ -1150,7 +1153,7 @@ function serverLine(item, stock, hasError) {
     key, id: String(item.product_id), name: item.name, price: item.unit_price,
     qty: item.quantity, stock, hasError,
     unit: item.unit_id || null, unitName: item.unit_name || '',
-    factor: item.factor || 1, baseUnit: item.base_unit || ''
+    factor: item.factor || 1, baseUnit: item.base_unit || '', baseName: item.base_name || ''
   };
 }
 

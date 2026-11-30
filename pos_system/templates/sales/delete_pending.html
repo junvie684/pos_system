@@ -9,7 +9,7 @@
     <p class="meta"><span class="fig">{{ sale.created_at|date:"M d, Y H:i" }}</span> · {{ sale.cashier }}{% if sale.customer %} · {{ sale.customer }}{% endif %}</p>
     <div class="lines">
       {% for item in sale.items.all %}
-      <div class="line"><span>{{ item.product.name }}</span><span class="fig">×{{ item.quantity }}</span></div>
+      <div class="line"><span>{{ item.product.name }}</span><span class="fig">×{{ item.quantity }}{% if item.unit_factor > 1 %} {{ item.unit_name }}{% endif %}</span></div>
       {% endfor %}
     </div>
     <p class="modal-text note">The held sale and its items are removed. No stock changes, because a held sale never deducted any.</p>

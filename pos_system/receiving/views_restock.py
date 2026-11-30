@@ -12,8 +12,8 @@ from .forms import parse_pk
 from .models import Supplier
 from .restock import restock_groups
 
-CSV_HEADER = ['Supplier', 'Product', 'Barcode', 'Stock', 'Reorder level', 'Suggested order', 'Unit cost',
-              'Last delivery']
+CSV_HEADER = ['Supplier', 'Product', 'Barcode', 'Stock', 'Reorder level', 'Suggested order', 'Order quantity',
+              'Order unit', 'Unit cost', 'Last delivery']
 
 
 def _start_delivery_url(group):
@@ -57,6 +57,7 @@ def _csv(groups):
             product = row['product']
             writer.writerow([
                 name, product.name, product.barcode or '', row['stock'], row['level'], row['suggested'],
+                row['order_quantity'], row['order_unit'].name if row['order_unit'] else product.base_unit,
                 '' if row['unit_cost'] is None else f"{row['unit_cost']:.2f}",
                 row['last_delivered_on'].isoformat() if row['last_delivered_on'] else '',
             ])

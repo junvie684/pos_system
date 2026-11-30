@@ -12,6 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from products.models import Product
+from .forms import BASE_CHANGED
 from .models import Delivery, DeliveryLine, cost_per_base
 
 LATEST_FIRST = ('-delivery__delivered_on', '-delivery__recorded_at', '-pk')
@@ -59,10 +60,13 @@ def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, us
             tenant_id=tenant_id, supplier=supplier, delivered_on=delivered_on,
             receipt_number=receipt_number, notes=notes, recorded_by=user,
         )
-        for given, unit, quantity, unit_cost in lines:
+        for i, (given, unit, quantity, unit_cost) in enumerate(lines):
             product = products[given.pk]
             if unit is not None and unit.product_id != product.pk:
                 raise ReceivingError({'__all__': ['A unit does not belong to its product.']})
+            # Split since the line was read (kilo -> ½ kilo): its quantity is in the old base.
+            if unit is None and given.base_unit != product.base_unit:
+                raise ReceivingError({f'lines-{i}-unit': [BASE_CHANGED]})
             factor = 1 if unit is None else unit.factor
             newer_exists = (DeliveryLine.all_objects
                             .filter(tenant_id=tenant_id, product=product,

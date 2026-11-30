@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import feature_required, manager_or_admin_required
-from products.models import Product
+from products.models import Product, ProductUnit
 from receiving.forms import parse_pk
 from .forms import parse_loss_lines
 from .models import LOSS_REASONS, REASONS, StockAdjustment
@@ -34,12 +34,20 @@ def _parse_date(raw):
 @require_GET
 def product_lookup(request):
     """`?barcode=` exact, `?q=` name/barcode. Active products plus inactive ones
-    that still have stock, so discontinued items can be written off and counted."""
+    that still have stock, so discontinued items can be written off and counted.
+    An active unit's barcode (a case) finds its active product; the loss is still
+    entered in base units."""
     barcode = request.GET.get('barcode', '').strip()
     query = request.GET.get('q', '').strip()
     products = countable_products()
     if barcode:
-        products = products.filter(barcode=barcode)[:1]
+        hits = list(products.filter(barcode=barcode)[:1])
+        if not hits:
+            unit = (ProductUnit.objects.filter(barcode=barcode, is_active=True,
+                                               product__in=products.filter(is_active=True))
+                    .select_related('product').first())
+            hits = [unit.product] if unit else []
+        products = hits
     elif query:
         products = (products.filter(Q(name__icontains=query) | Q(barcode__icontains=query))
                     .order_by('name')[:PRODUCT_SEARCH_LIMIT])

@@ -1,6 +1,6 @@
 """Receiving pages: record a delivery, list and view deliveries, void one."""
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib import messages
 from django.core.paginator import Paginator
@@ -23,6 +23,10 @@ PRODUCT_SEARCH_LIMIT = 20
 
 def _money(value):
     return '' if value is None else f'{value:.2f}'
+
+
+def _cents(value):
+    return value.quantize(Decimal('0.01'), ROUND_HALF_UP)
 
 
 def _active_units(products):
@@ -91,18 +95,30 @@ def _restock_lines(supplier_id):
 @require_GET
 def product_lookup(request):
     """`?barcode=` is an exact match; `?q=` searches name and barcode. Active products only.
-    Unlike the sale screen's lookup this returns cost, so it sits behind Receiving."""
+    A unit's barcode (a case) finds its product, with scan_unit set to that unit's id so the
+    screen starts the line on it. Unlike the sale screen's lookup this returns cost, so it
+    sits behind Receiving."""
     barcode = request.GET.get('barcode', '').strip()
     query = request.GET.get('q', '').strip()
     products = Product.objects.filter(is_active=True)
+    scan_unit = None
     if barcode:
-        products = products.filter(barcode=barcode)[:1]
+        hits = list(products.filter(barcode=barcode)[:1])
+        if not hits:
+            unit = (ProductUnit.objects.filter(barcode=barcode, is_active=True, product__in=products)
+                    .select_related('product').first())
+            if unit:
+                hits, scan_unit = [unit.product], unit.pk
+        products = hits
     elif query:
         products = (products.filter(Q(name__icontains=query) | Q(barcode__icontains=query))
                     .order_by('name')[:PRODUCT_SEARCH_LIMIT])
     else:
         products = []
-    return JsonResponse({'products': _product_payloads(products)})
+    payloads = _product_payloads(products)
+    if scan_unit:
+        payloads[0]['scan_unit'] = scan_unit
+    return JsonResponse({'products': payloads})
 
 
 @feature_required('can_access_receiving')
@@ -195,8 +211,9 @@ def delivery_detail(request, pk):
         'delivery': delivery,
         'lines': lines,
         'total': sum((line.line_total for line in lines), Decimal('0.00')),
-        'cost_increases': [line for line in lines
-                           if line.previous_cost is not None and line.cost_per_base > line.previous_cost],
+        # Compared as shown (2 dp): 10.4167 -> 10.42 is no visible rise.
+        'cost_increases': [line for line in lines if line.previous_cost is not None
+                           and _cents(line.cost_per_base) > _cents(line.previous_cost)],
         'can_void': (request.user.is_staff or request.user.is_superuser) and not delivery.is_voided,
         'can_edit_products': getattr(getattr(request.user, 'profile', None), 'can_access_products', False),
     })

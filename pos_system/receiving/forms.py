@@ -47,6 +47,7 @@ class DeliveryForm(forms.Form):
 MAX_LINES = 500
 QTY_ERROR = 'Enter a whole number of 1 or more.'
 UNIT_ERROR = 'Choose a unit from the list.'
+BASE_CHANGED = "This product's base unit changed; re-add it."
 COST_ERROR = 'Enter a cost of 0 or more, with at most 2 decimals.'
 
 
@@ -83,7 +84,9 @@ def parse_pk(raw):
 
 def parse_lines(data):
     """Read lines-<i>-product/unit/quantity/unit_cost from the POST data. unit is a
-    ProductUnit id of the product, or blank for its base unit (then None).
+    ProductUnit id of the product, or blank for its base unit (then None). lines-<i>-base
+    is the base unit the screen showed; a base line whose base changed since (a split,
+    kilo -> ½ kilo) is refused, so 2 kilos aren't received as 2 half kilos.
     Returns ([(product, unit, quantity, unit_cost)], {field: [message]})."""
     try:
         total = int(data.get('lines-TOTAL_FORMS', '0'))
@@ -92,14 +95,15 @@ def parse_lines(data):
     total = max(0, min(total, MAX_LINES))
 
     raw = [(data.get(f'lines-{i}-product', ''), data.get(f'lines-{i}-unit', ''),
-            data.get(f'lines-{i}-quantity', ''), data.get(f'lines-{i}-unit_cost', ''))
+            data.get(f'lines-{i}-quantity', ''), data.get(f'lines-{i}-unit_cost', ''),
+            (data.get(f'lines-{i}-base') or '').strip())
            for i in range(total)]
-    ids = {parse_pk(pid) for pid, _, _, _ in raw} - {None}
+    ids = {parse_pk(line[0]) for line in raw} - {None}
     products = {p.pk: p for p in Product.objects.filter(is_active=True, pk__in=ids)}
     units = {u.pk: u for u in ProductUnit.objects.filter(product__in=products.values(), is_active=True)}
 
     lines, errors, seen = [], {}, set()
-    for i, (pid, unit_raw, qty_raw, cost_raw) in enumerate(raw):
+    for i, (pid, unit_raw, qty_raw, cost_raw, base) in enumerate(raw):
         product = products.get(parse_pk(pid))
         unit = None
         if (unit_raw or '').strip():
@@ -108,6 +112,8 @@ def parse_lines(data):
                 unit = None
             if unit is None and product is not None:
                 errors[f'lines-{i}-unit'] = [UNIT_ERROR]
+        elif product is not None and base and base != product.base_unit:
+            errors[f'lines-{i}-unit'] = [BASE_CHANGED]
         quantity, unit_cost = _quantity(qty_raw), _unit_cost(cost_raw)
         if product is None:
             errors[f'lines-{i}-product'] = ['Unknown product.']

@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.test import TestCase
 from django.utils import timezone
 
-from products.models import Product
+from products.models import Product, ProductUnit
 from stock.models import StockAdjustment
 from stock.tests.helpers import make_adjustment
 from tenants.test_utils import make_product, make_tenant, make_user, pos_login
@@ -101,6 +101,14 @@ class LossViewTests(TestCase):
         self.assertEqual(names, ['Old Soap', 'Soap'])
         [hit] = self.client.get('/stock/api/products/?barcode=4801').json()['products']
         self.assertEqual((hit['cost'], hit['stock'], hit['is_active']), ('12.50', 10, True))
+
+    def test_lookup_finds_a_unit_barcode(self):
+        case = ProductUnit.all_objects.create(tenant_id=self.tenant.id, product=self.soap, name='Case',
+                                              factor=24, price=D('500.00'), barcode='CASE-24')
+        [hit] = self.client.get('/stock/api/products/?barcode=CASE-24').json()['products']
+        self.assertEqual(hit['id'], self.soap.pk)
+        ProductUnit.all_objects.filter(pk=case.pk).update(is_active=False)
+        self.assertEqual(self.client.get('/stock/api/products/?barcode=CASE-24').json()['products'], [])
 
     def test_list_totals_and_filters(self):
         today = timezone.localdate()

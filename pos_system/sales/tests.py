@@ -308,7 +308,7 @@ class ResumeShowsCurrentPriceTests(SaleTestBase):
         cart = self.client.get(f'/pending/{pending.pk}/resume/').context['pending_cart']
         self.assertEqual(cart, [{
             'product_id': str(self.product.pk), 'name': 'Soap', 'unit_price': 65.0,
-            'quantity': 2, 'stock': 10, 'price_changed': True,
+            'quantity': 2, 'stock': 10, 'price_changed': True, 'base_name': 'piece',
         }])
 
     def test_inactive_product_is_left_out_of_resumed_cart(self):

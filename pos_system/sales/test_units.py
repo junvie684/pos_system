@@ -235,3 +235,80 @@ class RefundUnitsTests(UnitSaleTestBase):
     def test_refund_page_shows_unit(self):
         resp = self.client.get(self.url)
         self.assertContains(resp, '2 Case')
+
+
+class BaseChangedTests(UnitSaleTestBase):
+    """A base-unit line built before the base changed (split kilo -> ½ kilo) is refused."""
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        super().setUp()
+        self.manager = make_user(self.tenant, 'manager1', role='manager')
+        rice = make_product(self.tenant, name='Rice', price='50.00', stock=10)
+        Product.all_objects.filter(pk=rice.pk).update(base_unit='kilo')
+        self.rice = Product.all_objects.get(pk=rice.pk)
+
+    def cart(self, **kwargs):
+        """A till cart of 2 kilos of rice, as the cart posts it (with the base it showed)."""
+        data = unit_post([(self.rice, 2, None)], cash_tendered='100.00', **kwargs)
+        data['items-0-base'] = 'kilo'
+        return data
+
+    def split(self):
+        from products.split import split_base_unit
+        split_base_unit(self.rice, new_base='½ kilo', factor=2, user=self.manager)
+
+    def test_base_line_built_before_a_split_is_refused(self):
+        data = self.cart()
+        self.split()
+        resp = self.client.post('/new/', data, follow=True)
+        self.assertContains(resp, UNAVAILABLE)
+        self.assertFalse(Sale.all_objects.exists())
+        self.assertFalse(SaleItem.all_objects.exists())
+        self.assertEqual(self.stock(self.rice), 20)
+
+    def test_base_line_with_the_current_base_sells(self):
+        self.client.post('/new/', self.cart())
+        self.assertEqual(self.stock(self.rice), 8)
+
+    def test_completing_a_held_sale_after_a_split_is_refused(self):
+        self.client.post('/new/', self.cart(status='pending'))
+        held = Sale.all_objects.get(status='pending')
+        data = self.cart()   # the resumed cart, built before the split
+        self.split()
+        resp = self.client.post(f'/pending/{held.pk}/resume/', data, follow=True)
+        self.assertContains(resp, UNAVAILABLE)
+        held.refresh_from_db()
+        self.assertEqual(held.status, 'pending')
+        self.assertEqual(self.stock(self.rice), 20)
+
+    def test_held_base_line_whose_base_changed_is_removed(self):
+        self.client.post('/new/', self.cart(status='pending'))
+        held = Sale.all_objects.get(status='pending')
+        [line] = self.client.get(f'/pending/{held.pk}/resume/').context['pending_cart']
+        self.assertEqual(line['base_name'], 'kilo')
+
+        Product.all_objects.filter(pk=self.rice.pk).update(base_unit='gram')
+        ctx = self.client.get(f'/pending/{held.pk}/resume/').context
+        self.assertEqual(ctx['pending_cart'], [])
+        self.assertEqual(ctx['pending_removed'], ['Rice (kilo)'])
+
+
+class HistoryUnitsTests(UnitSaleTestBase):
+    databases = {'default', 'archive'}
+
+    def test_lists_name_the_unit_of_a_case(self):
+        self.client.post('/new/', unit_post([(self.soap, 1, self.case), (self.soap, 2, None)], status='pending'))
+        held = Sale.all_objects.get()
+        for url in ('/pending/', f'/pending/{held.pk}/delete/'):
+            page = self.client.get(url).content.decode()
+            self.assertIn('×1 Case', page, url)
+            self.assertIn('×2<', page.replace(' ', '').replace('\n', '').replace('\r', ''), url)
+            self.assertNotIn('×2 piece', page, url)
+
+    def test_history_names_the_unit_of_a_case(self):
+        self.client.post('/new/', unit_post([(self.soap, 1, self.case)], cash_tendered='500.00'))
+        manager = make_user(self.tenant, 'manager1', role='manager')
+        self.client.logout()
+        pos_login(self.client, manager)
+        self.assertContains(self.client.get('/history/'), '×1 Case')

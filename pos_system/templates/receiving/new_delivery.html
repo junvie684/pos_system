@@ -155,7 +155,9 @@
     row.querySelectorAll('input').forEach(i => i.addEventListener('input', () => refresh(line)));
     const sel = row.querySelector('.rcv-unit');
     if (sel) {
-      sel.value = p.receiving_unit === null || p.receiving_unit === undefined ? '' : String(p.receiving_unit);
+      // A scanned case barcode starts the line on that unit, else on the receiving unit.
+      const start = p.scan_unit || p.receiving_unit;
+      sel.value = start === null || start === undefined ? '' : String(start);
       // A new unit is a new price basis: start again from what the product costs now.
       sel.addEventListener('change', () => { resetCost(line); refresh(line); });
     }
@@ -250,6 +252,8 @@
     lines.forEach(({ product, row }, i) => {
       fd.append(`lines-${i}-product`, product.id);
       fd.append(`lines-${i}-unit`, row.querySelector('.rcv-unit')?.value || '');
+      // The base unit the line was built in: refused if the product's base changed since.
+      fd.append(`lines-${i}-base`, product.base_unit);
       fd.append(`lines-${i}-quantity`, row.querySelector('.rcv-qty').value);
       fd.append(`lines-${i}-unit_cost`, row.querySelector('.rcv-cost').value);
     });

@@ -6,7 +6,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import feature_required, manager_or_admin_required
-from products.models import Category, Product
+from products.models import Category, Product, ProductUnit
 from receiving.forms import parse_pk
 from .models import StockCount, StockCountLine
 from .services import (
@@ -63,6 +63,14 @@ def start(request):
 def count_detail(request, pk):
     count = get_object_or_404(StockCount.objects.select_related('created_by', 'applied_by', 'cancelled_by'), pk=pk)
     lines = list(count.lines.select_related('product', 'counted_by'))
+    # A case's barcode jumps to its product's line too.
+    codes = {}
+    for product_id, code in (ProductUnit.objects.filter(product__in=[line.product_id for line in lines],
+                                                        is_active=True).exclude(barcode=None)
+                             .exclude(barcode='').values_list('product_id', 'barcode')):
+        codes.setdefault(product_id, []).append(code)
+    for line in lines:
+        line.unit_barcodes = ' '.join(codes.get(line.product_id, []))
     return render(request, 'stock/count_detail.html', {
         'count': count,
         'lines': lines,

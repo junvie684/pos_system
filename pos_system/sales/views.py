@@ -344,9 +344,11 @@ def _pop_preserved(session):
 
 def _parse_lines(post):
     """
-    [(product_id, unit_id, qty, factor)] from the cart's items-N-* fields; unit_id None
-    is the product's base unit. `factor` is how many base units the cart showed the unit
-    as (items-N-factor; None if not sent), so a unit edited since then is caught.
+    [(product_id, unit_id, qty, factor, base)] from the cart's items-N-* fields; unit_id
+    None is the product's base unit. `factor` is how many base units the cart showed the
+    unit as (items-N-factor; None if not sent), so a unit edited since then is caught;
+    `base` is the base unit the cart showed (items-N-base; '' if not sent), so a base line
+    built before a split (kilo -> ½ kilo) is caught.
     Client prices are ignored. Repeats of a product in the same unit are merged into
     one line (in first-seen order).
     """
@@ -370,15 +372,20 @@ def _parse_lines(post):
             factor = int(post.get(f'items-{i}-factor', ''))
         except ValueError:
             factor = None
+        base = (post.get(f'items-{i}-base') or '').strip()
         if qty > 0:
             key = (product_id, unit_id)
             if key in merged:
-                seen_qty, seen_factor = merged[key]
-                # Two lines of one unit showing different sizes: no factor matches.
-                merged[key] = (seen_qty + qty, seen_factor if seen_factor == factor else 0)
+                seen_qty, seen_factor, seen_base = merged[key]
+                # Two lines of one unit showing different sizes: no factor or base matches.
+                merged[key] = (seen_qty + qty, seen_factor if seen_factor == factor else 0,
+                               seen_base if seen_base == base else MISMATCH)
             else:
-                merged[key] = (qty, factor)
-    return [(pid, unit_id, qty, factor) for (pid, unit_id), (qty, factor) in merged.items()]
+                merged[key] = (qty, factor, base)
+    return [(pid, unit_id, *rest) for (pid, unit_id), rest in merged.items()]
+
+
+MISMATCH = '\x00'   # a base no product has
 
 
 def _resolve_lines(lines, products):
@@ -386,10 +393,11 @@ def _resolve_lines(lines, products):
     ([(product, unit, qty)], {product_id: base quantity}, bad) for lines whose product is
     in `products`; unit None is the base unit. `bad` counts lines whose unit isn't one of
     the product's active units, or whose size changed since the cart showed it (a cart's
-    "Case (24)" must not be charged as a case of 12): those are left out.
+    "Case (24)" must not be charged as a case of 12), or a base line whose base unit
+    changed since (2 kilos must not be sold as 2 half kilos): those are left out.
     """
     resolved, base_totals, bad = [], {}, 0
-    for pid, unit_id, qty, factor in lines:
+    for pid, unit_id, qty, factor, base in lines:
         product = products.get(pid)
         if product is None:
             continue
@@ -399,6 +407,9 @@ def _resolve_lines(lines, products):
             bad += 1
             continue
         if unit is not None and factor != unit.factor:
+            bad += 1
+            continue
+        if unit is None and base and base != product.base_unit:
             bad += 1
             continue
         resolved.append((product, unit, qty))
@@ -554,6 +565,7 @@ def _checkout(request, pending_sale=None):
             'unit_price': float(unit.price if unit else product.price),  # display only
             'stock': product.stock,
             'has_error': product.pk in short,
+            'base_name': product.base_unit,
         }
         if product.pk in with_units:
             line.update(_cart_unit_fields(product, unit))
@@ -770,8 +782,9 @@ def resume_sale(request, pk):
             continue
         # Its unit was deactivated, removed (the line still has the unit's factor), or
         # resized: the held "1 Case" meant 24, so it can't quietly become 12.
+        # A base line whose base unit changed since it was held is gone too.
         if unit is None:
-            unit_gone = item.unit_factor > 1
+            unit_gone = item.unit_factor > 1 or bool(item.unit_name) and item.unit_name != product.base_unit
         else:
             unit_gone = not unit.is_active or unit.factor != item.unit_factor
         if unit_gone:
@@ -785,6 +798,7 @@ def resume_sale(request, pk):
             'quantity': item.quantity,
             'stock': product.stock,
             'price_changed': price != item.unit_price,
+            'base_name': product.base_unit,
         }
         if product.pk in with_units:
             line.update(_cart_unit_fields(product, unit))

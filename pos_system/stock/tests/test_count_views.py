@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.test import TestCase
 
-from products.models import Product
+from products.models import Product, ProductUnit
 from stock.models import StockAdjustment, StockCount, StockCountLine
 from stock.tests.helpers import make_count
 from tenants.test_utils import make_category, make_product, make_tenant, make_user, pos_login
@@ -50,6 +50,19 @@ class CountViewTests(TestCase):
         self.assertEqual(data['progress'], {'counted': 1, 'total': 2})
         data = self.record(count, self.soap, '').json()
         self.assertEqual((data['line']['counted'], data['progress']['counted']), (None, 0))
+
+    def test_rows_carry_active_unit_barcodes_for_scan_to_jump(self):
+        ProductUnit.all_objects.create(tenant_id=self.tenant.id, product=self.soap, name='Case',
+                                       factor=24, price=Decimal('500.00'), barcode='CASE-24')
+        ProductUnit.all_objects.create(tenant_id=self.tenant.id, product=self.soap, name='Box',
+                                       factor=6, price=Decimal('130.00'), barcode='BOX-6', is_active=False)
+        count = make_count(self.tenant, [self.soap, self.bar])
+        page = self.client.get(f'/stock/counts/{count.pk}/').content.decode()
+        soap_row = page[page.index(f'data-line="{self.line(count, self.soap).pk}"'):].split('>')[0]
+        bar_row = page[page.index(f'data-line="{self.line(count, self.bar).pk}"'):].split('>')[0]
+        self.assertIn('data-unit-barcodes="CASE-24"', soap_row)
+        self.assertNotIn('BOX-6', page)
+        self.assertIn('data-unit-barcodes=""', bar_row)
 
     def test_start_errors_shown(self):
         self.assertContains(self.start(), 'Choose at least one category or product.')

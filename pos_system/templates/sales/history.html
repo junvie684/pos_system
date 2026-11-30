@@ -64,8 +64,8 @@
           <td class="hx-date fig">{{ sale.created_at|date:"M d, Y" }} <span>{{ sale.created_at|date:"H:i" }}</span></td>
           <td class="hx-who">{{ sale.customer|default:"Walk-in" }}</td>
           <td class="hx-who">{{ sale.cashier_display }}</td>
-          <td class="hx-items" title="{% for item in sale.items.all %}{{ item.product.name }} ×{{ item.quantity }}{% if not forloop.last %}, {% endif %}{% endfor %}">
-            <span class="hx-count fig">{{ sale.items.all|length }}</span>{% for item in sale.items.all %}{{ item.product.name }} <span class="fig hx-qty">×{{ item.quantity }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+          <td class="hx-items" title="{% for item in sale.items.all %}{{ item.product.name }} ×{{ item.quantity }}{% if item.unit_factor > 1 %} {{ item.unit_name }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}">
+            <span class="hx-count fig">{{ sale.items.all|length }}</span>{% for item in sale.items.all %}{{ item.product.name }} <span class="fig hx-qty">×{{ item.quantity }}{% if item.unit_factor > 1 %} {{ item.unit_name }}{% endif %}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
           </td>
           <td class="hx-pay">{{ sale.get_payment_method_display }}</td>
           <td class="hx-total fig num">₱{{ sale.total|floatformat:"2g" }}{% if sale.is_partly_refunded %}<span class="hx-refunded">− ₱{{ sale.refunded_amount|floatformat:"2g" }} refunded</span>{% endif %}</td>

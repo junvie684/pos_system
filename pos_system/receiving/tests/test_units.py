@@ -1,3 +1,5 @@
+import csv
+import io
 from datetime import timedelta
 from decimal import Decimal
 
@@ -177,3 +179,61 @@ class ReceivingUnitTests(TestCase):
         self.assertContains(resp, '₱540.00 per Case')
         self.assertNotContains(resp, '5 bottle')
         self.assertNotContains(resp, '₱21.00 per')
+
+    def test_base_line_built_before_a_split_is_refused(self):
+        from products.split import split_base_unit
+        pos_login(self.client, self.user)
+        data = delivery_post(self.supplier, [(self.cola, 2, '20.00')])
+        data['lines-0-unit'] = ''
+        data['lines-0-base'] = 'bottle'   # what the New delivery screen showed
+        split_base_unit(self.cola, new_base='half bottle', factor=2, user=self.user)
+        errors = self.client.post('/receiving/new/', data, **AJAX).json()['errors']
+        self.assertEqual(errors['lines-0-unit'], ["This product's base unit changed; re-add it."])
+        self.assertFalse(Delivery.all_objects.exists())
+        self.assertEqual(self.cola_now().stock, 10)
+
+    def test_base_line_with_the_current_base_is_received(self):
+        pos_login(self.client, self.user)
+        data = delivery_post(self.supplier, [(self.cola, 2, '20.00')])
+        data['lines-0-base'] = 'bottle'
+        self.assertTrue(self.client.post('/receiving/new/', data, **AJAX).json()['success'])
+        self.assertEqual(self.cola_now().stock, 7)
+
+    def test_base_changed_under_the_lock_is_refused(self):
+        from receiving.services import ReceivingError
+        stale = Product.all_objects.get(pk=self.cola.pk)
+        Product.all_objects.filter(pk=self.cola.pk).update(base_unit='half bottle')
+        with self.assertRaises(ReceivingError):
+            self.receive(2, '20.00', unit=None, product=stale)
+        self.assertFalse(Delivery.all_objects.exists())
+
+    def test_lookup_finds_a_unit_barcode_and_preselects_it(self):
+        pos_login(self.client, self.user)
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(barcode='CASE-24')
+        [hit] = self.client.get('/receiving/api/products/', {'barcode': 'CASE-24'}).json()['products']
+        self.assertEqual((hit['id'], hit['scan_unit']), (self.cola.pk, self.case.pk))
+        self.assertContains(self.client.get('/receiving/new/'), 'p.scan_unit')
+
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(is_active=False)
+        self.assertEqual(self.client.get('/receiving/api/products/', {'barcode': 'CASE-24'}).json()['products'], [])
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(is_active=True)
+        Product.all_objects.filter(pk=self.cola.pk).update(is_active=False)
+        self.assertEqual(self.client.get('/receiving/api/products/', {'barcode': 'CASE-24'}).json()['products'], [])
+
+    def test_restock_csv_has_the_order_unit(self):
+        make_delivery(self.tenant, self.supplier, [(self.cola, 1, '1')])
+        pos_login(self.client, self.user)
+        resp = self.client.get('/receiving/restock/?format=csv')
+        rows = list(csv.reader(io.StringIO(resp.content.decode('utf-8-sig'))))
+        header = rows[0]
+        cola = next(row for row in rows if row[1] == 'Cola')
+        self.assertEqual(header[5:8], ['Suggested order', 'Order quantity', 'Order unit'])
+        self.assertEqual(cola[5:8], ['30', '2', 'Case'])
+
+    def test_cost_went_up_ignores_a_change_hidden_by_rounding(self):
+        Product.all_objects.filter(pk=self.cola.pk).update(cost=D('10.4167'))
+        pos_login(self.client, self.user)
+        d = self.receive(1, '10.42', unit=None)
+        self.assertNotContains(self.client.get(f'/receiving/{d.pk}/'), 'Cost went up')
+        d = self.receive(1, '10.43', unit=None)
+        self.assertContains(self.client.get(f'/receiving/{d.pk}/'), 'Cost went up')

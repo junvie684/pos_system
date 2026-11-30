@@ -63,8 +63,9 @@ class RestockViewTests(TestCase):
         self.assertIn(f'restock-{self.today:%Y-%m-%d}.csv', resp['Content-Disposition'])
         rows = list(csv.reader(io.StringIO(resp.content.decode('utf-8-sig'))))
         self.assertEqual(rows[0], ['Supplier', 'Product', 'Barcode', 'Stock', 'Reorder level',
-                                   'Suggested order', 'Unit cost', 'Last delivery'])
-        self.assertEqual(rows[1], ['Acme', 'Soap', '4801', '3', '10', '17', '12.50',
+                                   'Suggested order', 'Order quantity', 'Order unit', 'Unit cost',
+                                   'Last delivery'])
+        self.assertEqual(rows[1], ['Acme', 'Soap', '4801', '3', '10', '17', '17', 'piece', '12.50',
                                    (self.today - timedelta(days=2)).isoformat()])
         self.assertEqual(rows[3][:2], ['', 'Salt'])
         self.assertEqual(len(rows), 4)
