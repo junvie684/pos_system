@@ -1028,6 +1028,8 @@ function buildItemFields() {
     html += '<input type="hidden" name="items-' + i + '-product" value="' + esc(item.id) + '">'
           + '<input type="hidden" name="items-' + i + '-quantity" value="' + item.qty + '">'
           + '<input type="hidden" name="items-' + i + '-unit" value="' + esc(item.unit || '') + '">'
+          // The size the cart showed: the server refuses the line if the unit changed since.
+          + (item.unit ? '<input type="hidden" name="items-' + i + '-factor" value="' + item.factor + '">' : '')
           + '<input type="hidden" name="items-' + i + '-unit_price" value="' + item.price + '">';
     i++;
   });

@@ -344,9 +344,11 @@ def _pop_preserved(session):
 
 def _parse_lines(post):
     """
-    [(product_id, unit_id, qty)] from the cart's items-N-* fields; unit_id None is the
-    product's base unit. Client prices are ignored. Repeats of a product in the same
-    unit are merged into one line (in first-seen order).
+    [(product_id, unit_id, qty, factor)] from the cart's items-N-* fields; unit_id None
+    is the product's base unit. `factor` is how many base units the cart showed the unit
+    as (items-N-factor; None if not sent), so a unit edited since then is caught.
+    Client prices are ignored. Repeats of a product in the same unit are merged into
+    one line (in first-seen order).
     """
     try:
         total_forms = min(int(post.get('items-TOTAL_FORMS', 0)), 1000)
@@ -364,26 +366,39 @@ def _parse_lines(post):
             unit_id = int(unit_raw) if unit_raw else None
         except ValueError:
             unit_id = 0  # matches no unit, so checkout refuses the line
+        try:
+            factor = int(post.get(f'items-{i}-factor', ''))
+        except ValueError:
+            factor = None
         if qty > 0:
             key = (product_id, unit_id)
-            merged[key] = merged.get(key, 0) + qty
-    return [(pid, unit_id, qty) for (pid, unit_id), qty in merged.items()]
+            if key in merged:
+                seen_qty, seen_factor = merged[key]
+                # Two lines of one unit showing different sizes: no factor matches.
+                merged[key] = (seen_qty + qty, seen_factor if seen_factor == factor else 0)
+            else:
+                merged[key] = (qty, factor)
+    return [(pid, unit_id, qty, factor) for (pid, unit_id), (qty, factor) in merged.items()]
 
 
 def _resolve_lines(lines, products):
     """
     ([(product, unit, qty)], {product_id: base quantity}, bad) for lines whose product is
     in `products`; unit None is the base unit. `bad` counts lines whose unit isn't one of
-    the product's active units: those are left out.
+    the product's active units, or whose size changed since the cart showed it (a cart's
+    "Case (24)" must not be charged as a case of 12): those are left out.
     """
     resolved, base_totals, bad = [], {}, 0
-    for pid, unit_id, qty in lines:
+    for pid, unit_id, qty, factor in lines:
         product = products.get(pid)
         if product is None:
             continue
         try:
             unit = resolve_unit(product, unit_id)
         except UnitError:
+            bad += 1
+            continue
+        if unit is not None and factor != unit.factor:
             bad += 1
             continue
         resolved.append((product, unit, qty))
@@ -524,7 +539,7 @@ def _checkout(request, pending_sale=None):
     # Pre-check stock so the cashier sees every shortfall at once, in base units summed
     # over every line of a product (a case and loose pieces share one stock).
     # (Re-enforced under row locks + the stock >= 0 DB constraint below.)
-    product_ids = {pid for pid, _, _ in lines}
+    product_ids = {line[0] for line in lines}
     products = Product.objects.filter(pk__in=product_ids, is_active=True).in_bulk()
     resolved, base_totals, bad_units = _resolve_lines(lines, products)
     with_units = _with_units(products)
@@ -753,8 +768,13 @@ def resume_sale(request, pk):
         if not product.is_active:
             pending_removed.append(product.name)
             continue
-        # Its unit was deactivated, or removed (the line still has the unit's factor).
-        if (unit is not None and not unit.is_active) or (unit is None and item.unit_factor > 1):
+        # Its unit was deactivated, removed (the line still has the unit's factor), or
+        # resized: the held "1 Case" meant 24, so it can't quietly become 12.
+        if unit is None:
+            unit_gone = item.unit_factor > 1
+        else:
+            unit_gone = not unit.is_active or unit.factor != item.unit_factor
+        if unit_gone:
             pending_removed.append(f'{product.name} ({item.unit_name})')
             continue
         price = unit.price if unit else product.price

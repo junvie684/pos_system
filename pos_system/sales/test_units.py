@@ -13,10 +13,13 @@ CASE_BARCODE = '4800000000999'
 
 
 def unit_post(lines, **kwargs):
-    """lines: (product, qty, unit or None); sale_post plus each line's items-N-unit."""
+    """lines: (product, qty, unit or None); sale_post plus each line's items-N-unit and,
+    for unit lines, the items-N-factor the cart showed (the unit's factor as passed)."""
     data = sale_post([(product, qty, '0') for product, qty, _ in lines], **kwargs)
     for i, (_, _, unit) in enumerate(lines):
         data[f'items-{i}-unit'] = str(unit.pk) if unit else ''
+        if unit:
+            data[f'items-{i}-factor'] = str(unit.factor)
     return data
 
 
@@ -92,6 +95,22 @@ class SellInUnitsTests(UnitSaleTestBase):
         self.assertFalse(Sale.all_objects.exists())
         self.assertEqual((self.stock(), self.stock(rice)), (50, 500))
 
+    def test_factor_edited_after_the_cart_was_built_is_refused(self):
+        data = unit_post([(self.soap, 1, self.case)], cash_tendered='500.00')   # cart showed 24
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(factor=12)
+        resp = self.client.post('/new/', data, follow=True)
+        self.assertContains(resp, UNAVAILABLE)
+        self.assertFalse(Sale.all_objects.exists())
+        self.assertEqual(self.stock(), 50)
+
+    def test_unit_line_without_its_factor_is_refused(self):
+        data = unit_post([(self.soap, 1, self.case)], cash_tendered='500.00')
+        del data['items-0-factor']
+        resp = self.client.post('/new/', data, follow=True)
+        self.assertContains(resp, UNAVAILABLE)
+        self.assertFalse(Sale.all_objects.exists())
+        self.assertEqual(self.stock(), 50)
+
 
 class TillUnitsTests(UnitSaleTestBase):
     def test_unit_barcode_in_payload_and_lookup(self):
@@ -134,6 +153,14 @@ class TillUnitsTests(UnitSaleTestBase):
         self.assertEqual(ctx['pending_cart'], [])
         self.assertEqual(ctx['pending_removed'], ['Soap (Case)'])
 
+    def test_factor_edited_while_held_removes_the_line(self):
+        self.client.post('/new/', unit_post([(self.soap, 1, self.case), (self.soap, 2, None)], status='pending'))
+        held = Sale.all_objects.get(status='pending')
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(factor=12)
+        ctx = self.client.get(f'/pending/{held.pk}/resume/').context
+        self.assertEqual([(line['unit_name'], line['quantity']) for line in ctx['pending_cart']], [('piece', 2)])
+        self.assertEqual(ctx['pending_removed'], ['Soap (Case)'])
+
     def test_completing_a_held_case_deducts_its_base_quantity(self):
         self.client.post('/new/', unit_post([(self.soap, 1, self.case)], status='pending'))
         held = Sale.all_objects.get(status='pending')
@@ -147,6 +174,12 @@ class TillUnitsTests(UnitSaleTestBase):
         receipt = self.client.get(f'/receipt/{Sale.all_objects.get().pk}/').content.decode()
         self.assertIn('1 Case × ₱500.00', receipt)
         self.assertIn('2 piece × ₱25.00', receipt)
+
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(factor=12)   # history keeps 24
+        receipt = self.client.get(f'/receipt/{Sale.all_objects.get().pk}/').content.decode()
+        self.assertIn('1 Case × ₱500.00', receipt)
+        item = SaleItem.all_objects.get(unit_name='Case')
+        self.assertEqual((item.unit_factor, item.base_quantity), (24, 24))
 
         candle = make_product(self.tenant, name='Candle', price='15.00', stock=5)
         sale = make_sale(self.tenant, self.cashier, candle, qty=2)
