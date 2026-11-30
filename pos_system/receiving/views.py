@@ -1,15 +1,20 @@
-"""Receiving pages: record a delivery, look up products for it."""
-from django.db.models import Q
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
-from django.urls import reverse
-from django.views.decorators.http import require_GET
+"""Receiving pages: record a delivery, list and view deliveries, void one."""
+from datetime import datetime
+from decimal import Decimal
 
-from accounts.decorators import feature_required
+from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db.models import Count, DecimalField, F, Q, Sum
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_GET, require_POST
+
+from accounts.decorators import feature_required, manager_or_admin_required
 from products.models import Product
 from .forms import DeliveryForm, parse_lines
-from .models import Delivery, Supplier
-from .services import ReceivingError, receive_delivery
+from .models import Delivery, DeliveryLine, Supplier
+from .services import ReceivingError, VoidBlocked, receive_delivery, void_delivery
 
 PRODUCT_SEARCH_LIMIT = 20
 
@@ -76,11 +81,81 @@ def new_delivery(request):
                          'redirect': reverse('receiving:delivery_detail', args=[delivery.pk])})
 
 
+def _parse_date(raw):
+    try:
+        return datetime.strptime(raw, '%Y-%m-%d').date() if raw else None
+    except ValueError:
+        return None
+
+
+def _int(raw):
+    return int(raw) if raw and raw.isdigit() else None
+
+
 @feature_required('can_access_receiving')
 def delivery_list(request):
-    return render(request, 'receiving/delivery_list.html', {'deliveries': Delivery.objects.all()[:25]})
+    filters = {
+        'supplier': _int(request.GET.get('supplier', '')),
+        'product': _int(request.GET.get('product', '')),
+        'date_from': _parse_date(request.GET.get('date_from', '')),
+        'date_to': _parse_date(request.GET.get('date_to', '')),
+    }
+    deliveries = Delivery.objects.select_related('supplier', 'recorded_by')
+    if filters['supplier']:
+        deliveries = deliveries.filter(supplier_id=filters['supplier'])
+    if filters['product']:
+        # A subquery, so the totals below still count every line of the delivery.
+        deliveries = deliveries.filter(pk__in=DeliveryLine.objects.filter(product_id=filters['product'])
+                                       .values('delivery_id'))
+    if filters['date_from']:
+        deliveries = deliveries.filter(delivered_on__gte=filters['date_from'])
+    if filters['date_to']:
+        deliveries = deliveries.filter(delivered_on__lte=filters['date_to'])
+    deliveries = deliveries.annotate(
+        item_count=Count('lines'),
+        total=Sum(F('lines__quantity') * F('lines__unit_cost'),
+                  output_field=DecimalField(max_digits=14, decimal_places=2)),
+    ).order_by(*Delivery._meta.ordering)   # Meta ordering is dropped once a query aggregates
+
+    page_obj = Paginator(deliveries, 25).get_page(request.GET.get('page'))
+    query = request.GET.copy()
+    query.pop('page', None)
+    return render(request, 'receiving/delivery_list.html', {
+        'deliveries': page_obj.object_list,
+        'page_obj': page_obj,
+        'page_query': query.urlencode(),
+        'filters': filters,
+        'raw': request.GET,
+        'suppliers': Supplier.objects.all(),
+        'filter_product': Product.objects.filter(pk=filters['product']).first() if filters['product'] else None,
+    })
 
 
 @feature_required('can_access_receiving')
 def delivery_detail(request, pk):
-    return render(request, 'receiving/delivery_detail.html', {'delivery': get_object_or_404(Delivery, pk=pk)})
+    delivery = get_object_or_404(Delivery.objects.select_related('supplier', 'recorded_by', 'voided_by'), pk=pk)
+    lines = list(delivery.lines.select_related('product'))
+    return render(request, 'receiving/delivery_detail.html', {
+        'delivery': delivery,
+        'lines': lines,
+        'total': sum((line.line_total for line in lines), Decimal('0.00')),
+        'cost_increases': [line for line in lines
+                           if line.previous_cost is not None and line.unit_cost > line.previous_cost],
+        'can_void': (request.user.is_staff or request.user.is_superuser) and not delivery.is_voided,
+        'can_edit_products': getattr(getattr(request.user, 'profile', None), 'can_access_products', False),
+    })
+
+
+@manager_or_admin_required
+@require_POST
+def void(request, pk):
+    delivery = get_object_or_404(Delivery, pk=pk)
+    try:
+        void_delivery(delivery, user=request.user, reason=request.POST.get('reason', ''))
+    except VoidBlocked as exc:
+        messages.error(request, ' '.join(exc.messages + ['Fix the stock by hand instead.']))
+    except ReceivingError as exc:
+        messages.error(request, ' '.join(m for msgs in exc.errors.values() for m in msgs))
+    else:
+        messages.success(request, 'Delivery voided. Its items were taken back off stock.')
+    return redirect('receiving:delivery_detail', pk=delivery.pk)

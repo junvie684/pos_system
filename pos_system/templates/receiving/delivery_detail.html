@@ -1,3 +1,102 @@
 {% extends 'base.html' %}
+{% block title %}Delivery from {{ delivery.supplier.name }} — POS{% endblock %}
 {% block page_title %}Receiving{% endblock %}
-{% block content %}<div class="card table-card">{% include 'receiving/_tabs.html' %}</div>{% endblock %}
+
+{% block content %}
+<style>
+  .rcv-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 20px; padding: 16px 20px; }
+  .rcv-head dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .rcv-head dd { margin: 2px 0 0; font-weight: 600; }
+  .rcv-box { margin: 0 20px 16px; padding: 12px 16px; border: 1px solid var(--rule-strong); }
+  .rcv-box.is-voided { border-color: var(--red); background: var(--red-tint); color: var(--red-ink); }
+  .rcv-box h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  .rcv-box ul { margin: 0; padding-left: 18px; }
+  .rcv-void { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .rcv-void .form-group { margin: 0; flex: 1 1 260px; }
+  .rcv-muted { color: var(--ink-3); }
+</style>
+
+<div class="card table-card">
+  {% include 'receiving/_tabs.html' %}
+
+  <dl class="rcv-head">
+    <div><dt>Supplier</dt><dd>{{ delivery.supplier.name }}</dd></div>
+    <div><dt>Delivery date</dt><dd class="fig">{{ delivery.delivered_on|date:"M d, Y" }}</dd></div>
+    <div><dt>Receipt number</dt><dd class="fig">{{ delivery.receipt_number|default:"—" }}</dd></div>
+    <div><dt>Received by</dt><dd>{% if delivery.recorded_by %}{{ delivery.recorded_by.get_full_name|default:delivery.recorded_by.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ delivery.recorded_at|date:"M d, Y g:i A" }}</span></dd></div>
+  </dl>
+
+  {% if delivery.is_voided %}
+  <div class="rcv-box is-voided" role="status">
+    <h2><span class="badge badge-red">Voided</span> by {% if delivery.voided_by %}{{ delivery.voided_by.get_full_name|default:delivery.voided_by.username }}{% else %}—{% endif %} on {{ delivery.voided_at|date:"M d, Y g:i A" }}</h2>
+    <p>Reason: {{ delivery.void_reason }}</p>
+    <p class="rcv-muted">Its items were taken back off stock.</p>
+  </div>
+  {% endif %}
+
+  {% if delivery.notes %}
+  <div class="rcv-box"><h2>Notes</h2><p style="white-space:pre-line;">{{ delivery.notes }}</p></div>
+  {% endif %}
+
+  {% if cost_increases and not delivery.is_voided %}
+  <div class="rcv-box">
+    <h2><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> Cost went up</h2>
+    <p class="rcv-muted" style="margin-bottom:6px;">Check whether these selling prices need to change.</p>
+    <ul>
+      {% for line in cost_increases %}
+      <li>
+        {% if can_edit_products %}<a href="{% url 'products:product_list' %}?q={{ line.product.name|urlencode }}">{{ line.product.name }}</a>{% else %}{{ line.product.name }}{% endif %}:
+        <span class="fig">₱{{ line.previous_cost|floatformat:"2g" }} → ₱{{ line.unit_cost|floatformat:"2g" }}</span>,
+        sells for <span class="fig">₱{{ line.product.price|floatformat:"2g" }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col" style="text-align:right;">Quantity</th>
+          <th scope="col" style="text-align:right;">Unit cost</th>
+          <th scope="col" style="text-align:right;">Previous cost</th>
+          <th scope="col" style="text-align:right;">Line total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in lines %}
+        <tr>
+          <td>{{ line.product.name }}</td>
+          <td class="fig" style="text-align:right;">{{ line.quantity }}</td>
+          <td class="fig" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}</td>
+          <td class="fig" style="text-align:right;">{% if line.previous_cost is None %}—{% else %}₱{{ line.previous_cost|floatformat:"2g" }}{% endif %}</td>
+          <td class="fig" style="text-align:right;">₱{{ line.line_total|floatformat:"2g" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr><td colspan="4"><strong>Total</strong></td><td class="fig" style="text-align:right;"><strong>₱{{ total|floatformat:"2g" }}</strong></td></tr>
+      </tfoot>
+    </table>
+  </div>
+
+  {% if can_void %}
+  <div class="rcv-box" style="margin-top:16px;">
+    <h2>Void this delivery</h2>
+    <p class="rcv-muted" style="margin-bottom:8px;">Takes its items back off stock and keeps the record, marked voided. Re-enter the delivery afterwards if it was a typo.</p>
+    <form method="post" action="{% url 'receiving:void_delivery' delivery.pk %}" class="rcv-void" onsubmit="return confirm('Void this delivery and take its items back off stock?');">
+      {% csrf_token %}
+      <div class="form-group">
+        <label class="form-label" for="void-reason">Reason <span class="req">required</span></label>
+        <input type="text" id="void-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Entered twice, wrong quantity">
+      </div>
+      <button type="submit" class="btn btn-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> Void delivery</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <div style="padding: 0 20px 16px;"><a href="{% url 'receiving:delivery_list' %}" class="btn btn-ghost"><i class="bi bi-arrow-left" aria-hidden="true"></i> All deliveries</a></div>
+</div>
+{% endblock %}

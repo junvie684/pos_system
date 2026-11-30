@@ -7,6 +7,7 @@ urlpatterns = [
     path('',                            views.delivery_list,             name='delivery_list'),
     path('new/',                        views.new_delivery,              name='new_delivery'),
     path('<int:pk>/',                   views.delivery_detail,           name='delivery_detail'),
+    path('<int:pk>/void/',              views.void,                      name='void_delivery'),
     path('api/products/',               views.product_lookup,            name='product_lookup'),
     path('suppliers/',                  views_suppliers.supplier_list,   name='supplier_list'),
     path('suppliers/add/',              views_suppliers.add_supplier,    name='add_supplier'),
