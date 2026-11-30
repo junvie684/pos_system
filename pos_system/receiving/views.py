@@ -34,6 +34,23 @@ def _product_payload(product):
     }
 
 
+MAX_PREFILL_ITEMS = 200
+
+
+def _prefill_lines(raw):
+    """Lines handed over by the restock list as 'pid:qty,pid:qty'. Anything that isn't
+    an active product of this store with a quantity of 1 or more is dropped, and so
+    is a repeat of a product already listed. Nothing is saved here."""
+    wanted = []
+    for item in raw.split(',')[:MAX_PREFILL_ITEMS]:
+        pid, _, qty = item.partition(':')
+        pid, qty = parse_pk(pid), parse_pk(qty)
+        if pid and qty and pid not in {p for p, _ in wanted}:
+            wanted.append((pid, qty))
+    products = Product.objects.filter(is_active=True).in_bulk([pid for pid, _ in wanted])
+    return [{**_product_payload(products[pid]), 'quantity': qty} for pid, qty in wanted if pid in products]
+
+
 @feature_required('can_access_receiving')
 @require_GET
 def product_lookup(request):
@@ -55,9 +72,13 @@ def product_lookup(request):
 @feature_required('can_access_receiving')
 def new_delivery(request):
     if request.method != 'POST':
+        suppliers = Supplier.objects.filter(is_active=True)
+        supplier_id = parse_pk(request.GET.get('supplier', ''))
         return render(request, 'receiving/new_delivery.html', {
             'form': DeliveryForm(),
-            'suppliers': Supplier.objects.filter(is_active=True),
+            'suppliers': suppliers,
+            'selected_supplier': supplier_id if supplier_id and suppliers.filter(pk=supplier_id).exists() else None,
+            'initial_lines': _prefill_lines(request.GET.get('items', '')),
             'is_manager': request.user.is_staff or request.user.is_superuser,
         })
 

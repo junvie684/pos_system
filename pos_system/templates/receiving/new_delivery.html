@@ -29,7 +29,7 @@
         <label class="form-label" for="rcv-supplier">Supplier <span class="req">required</span></label>
         <select id="rcv-supplier" name="supplier" class="form-control">
           <option value="">Choose a supplier…</option>
-          {% for s in suppliers %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+          {% for s in suppliers %}<option value="{{ s.pk }}"{% if s.pk == selected_supplier %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
         </select>
         {% if not suppliers %}<div class="rcv-muted">No suppliers yet.{% if is_manager %} <a href="{% url 'receiving:add_supplier' %}">Add one</a> first.{% else %} Ask a manager to add one.{% endif %}</div>{% endif %}
         <div class="rcv-err" data-err="supplier" role="alert"></div>
@@ -92,6 +92,7 @@
   </div>
 </div>
 
+{{ initial_lines|json_script:"rcv-initial" }}
 <script>
 (() => {
   const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -237,6 +238,17 @@
       window.showToast ? showToast(err.message, 'error') : alert(err.message);
     }
   });
+
+  // Lines handed over by the restock list's "Start delivery". Nothing is saved
+  // until Save is pressed, so the receiver adjusts them to what actually arrived.
+  const initial = JSON.parse(document.getElementById('rcv-initial').textContent);
+  initial.forEach(p => {
+    addProduct(p);
+    const line = lines.find(l => l.product.id === p.id);
+    line.row.querySelector('.rcv-qty').value = p.quantity;
+    refresh(line);
+  });
+  if (initial.length) find.focus();
 })();
 </script>
 {% endblock %}

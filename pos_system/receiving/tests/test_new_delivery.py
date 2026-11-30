@@ -133,3 +133,26 @@ class NewDeliveryTests(TestCase):
         data = self.post(delivery_post(self.supplier, [(self.rice, 1, '1.00')])).json()
         self.assertEqual(data['errors']['lines-0-product'], ['Unknown product.'])
         self.assertNothingSaved()
+
+    def test_prefill_from_restock_list(self):
+        resp = self.client.get(f'/receiving/new/?supplier={self.supplier.pk}&items={self.soap.pk}:17,{self.rice.pk}:4')
+        self.assertEqual(resp.status_code, 200)
+        lines = resp.context['initial_lines']
+        self.assertEqual([(l['id'], l['quantity']) for l in lines], [(self.soap.pk, 17), (self.rice.pk, 4)])
+        self.assertEqual(lines[0]['cost'], '10.00')
+        self.assertContains(resp, f'<option value="{self.supplier.pk}" selected>')
+        self.assertContains(resp, 'id="rcv-initial"')
+        self.assertFalse(Delivery.all_objects.exists())
+
+    def test_prefill_ignores_bad_items(self):
+        theirs = make_product(make_tenant('store-b'), 'Theirs')
+        gone = make_product(self.tenant, 'Gone')
+        Product.all_objects.filter(pk=gone.pk).update(is_active=False)
+        gone_supplier = make_supplier(self.tenant, 'Gone Co', is_active=False)
+        items = ','.join([f'{theirs.pk}:1', f'{gone.pk}:1', '²:1', f'{self.rice.pk}:0',
+                          f'{self.rice.pk}:99999999999', 'garbage', f'{self.soap.pk}:3', f'{self.soap.pk}:9'])
+        resp = self.client.get(f'/receiving/new/?supplier={gone_supplier.pk}&items={items}')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual([(l['id'], l['quantity']) for l in resp.context['initial_lines']], [(self.soap.pk, 3)])
+        self.assertNotContains(resp, ' selected>')
+        self.assertFalse(Delivery.all_objects.exists())
