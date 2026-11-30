@@ -1,3 +1,5 @@
+from decimal import Decimal, InvalidOperation
+
 from django.db.models import Max
 from django.db.models import Q, Count
 from django.shortcuts import render, redirect, get_object_or_404
@@ -108,10 +110,34 @@ def add_product(request):
     return redirect('products:product_list')
 
 
+STALE_EDIT_MESSAGE = ("This product's stock or cost changed since you opened it (a delivery or sale). "
+                      "Reload and try again.")
+
+
+def _changed_since_opened(product, data):
+    """True when the edit form says it was opened with a different stock or cost
+    than the product has now, e.g. a delivery was saved meanwhile. Saving would
+    write the old numbers back over it. Forms that don't send the originals skip this."""
+    if 'original_stock' in data and data['original_stock'].strip() != str(product.stock):
+        return True
+    if 'original_cost' in data:
+        raw = data['original_cost'].strip()
+        try:
+            opened_with = Decimal(raw) if raw else None
+        except InvalidOperation:
+            return True
+        if opened_with != product.cost:
+            return True
+    return False
+
+
 @feature_required('can_access_products')
 def edit_product(request, pk):
     product = get_object_or_404(Product, pk=pk)
     if request.method == 'POST':
+        if _changed_since_opened(product, request.POST):
+            return JsonResponse({'success': False, 'errors': {'__all__': [
+                {'message': STALE_EDIT_MESSAGE, 'code': 'stale'}]}})
         form = ProductForm(request.POST, request.FILES, instance=product)
         if form.is_valid():
             form.save()

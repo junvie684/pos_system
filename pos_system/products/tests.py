@@ -226,3 +226,42 @@ class ProductTableProfitTests(TestCase):
         self.assertNotContains(resp, '>Gross profit</th>')
         self.assertNotContains(resp, 'data-profit="1"')
         self.assertFalse(any(hasattr(p, 'fig') for p in resp.context['products']))
+
+
+class StaleEditTests(TestCase):
+    """An edit window opened before a delivery or sale can't silently undo it."""
+    databases = {'default', 'archive'}
+    STALE = ("This product's stock or cost changed since you opened it (a delivery or sale). "
+             "Reload and try again.")
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.manager = make_user(self.tenant, 'manager1', role='manager')
+        pos_login(self.client, self.manager)
+        self.product = make_product(self.tenant, name='Soap', stock=10)
+
+    def post(self, **fields):
+        data = {'name': 'Soap', 'category': '', 'price': '55.00', 'cost': '', 'stock': '10', 'barcode': '', **fields}
+        return self.client.post(f'/products/edit/{self.product.pk}/', data, **AJAX).json()
+
+    def test_edit_refused_when_stock_changed_since_opened(self):
+        data = self.post(original_stock='8', original_cost='')
+        self.assertFalse(data['success'])
+        self.assertEqual(data['errors']['__all__'][0]['message'], self.STALE)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.price, Decimal('50.00'))
+
+    def test_edit_refused_when_cost_changed_since_opened(self):
+        Product.all_objects.filter(pk=self.product.pk).update(cost=Decimal('12.00'))
+        data = self.post(cost='12.00', original_stock='10', original_cost='10.00')
+        self.assertFalse(data['success'])
+        self.assertEqual(data['errors']['__all__'][0]['message'], self.STALE)
+
+    def test_edit_allowed_when_unchanged(self):
+        data = self.post(original_stock='10', original_cost='')
+        self.assertTrue(data['success'])
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.price, Decimal('55.00'))
+
+    def test_edit_without_originals_still_works(self):
+        self.assertTrue(self.post()['success'])
