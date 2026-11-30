@@ -1,0 +1,23 @@
+{# Dashboard: items at or below their reorder level (Receiving users only). #}
+{% if reorder_items %}
+<section class="card table-card" aria-labelledby="reorder-h" style="margin-bottom:16px;">
+  <div class="sec-head">
+    <div><h2 id="reorder-h"><i class="bi bi-cart-plus" aria-hidden="true"></i> Needs reordering</h2></div>
+    <a href="{% url 'receiving:restock_list' %}" class="btn btn-ghost btn-sm">See restock list ({{ reorder_total }})</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Product</th><th scope="col" style="text-align:right;">Stock</th><th scope="col" style="text-align:right;">Reorder level</th></tr></thead>
+      <tbody>
+        {% for p in reorder_items %}
+        <tr>
+          <td>{{ p.name }}</td>
+          <td class="fig" style="text-align:right;">{% if p.stock == 0 %}<span class="dt-out" style="color:var(--red-ink); font-weight:700;">Out</span>{% else %}{{ p.stock }}{% endif %}</td>
+          <td class="fig" style="text-align:right;">{{ p.effective_reorder_level }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}

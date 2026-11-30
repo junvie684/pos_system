@@ -195,6 +195,7 @@
     .nav-item:hover i { color: var(--rail-ink); }
     .nav-item.active { background: var(--paper); color: var(--ink); font-weight: 700; box-shadow: inset 4px 0 0 var(--brand-cyan); }
     .nav-item.active i { color: var(--brand-blue); }
+    .nav-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--brand-cyan); color: var(--brand-navy); font-size: 12px; font-weight: 700; text-align: center; line-height: 18px; }
     .sidebar-footer { padding: 12px 12px 14px; border-top: 1px solid var(--rail-line); }
     .user-menu { position: relative; }
     .user-pill {
@@ -726,6 +727,7 @@
     {% if user.profile.can_access_receiving %}
     <a href="{% url 'receiving:delivery_list' %}" class="nav-item {% if request.resolver_match.app_name == 'receiving' %}active{% endif %}">
       <i class="bi bi-truck"></i><span class="nav-text">Receiving</span>
+      {% if reorder_count %}<span class="nav-badge fig" aria-label="{{ reorder_count }} item{{ reorder_count|pluralize }} need{{ reorder_count|pluralize:'s,' }} reordering" title="Items at or below their reorder level">{{ reorder_count }}</span>{% endif %}
     </a>
     {% endif %}
     {% if user.profile.can_access_stock %}

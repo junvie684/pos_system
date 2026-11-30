@@ -143,7 +143,19 @@ def dashboard(request):
     ctx['qs_tile'] = urlencode({**base, 'view': view, 'group': group})
     ctx['qs_view'] = urlencode({**base, 'tile': selected, 'group': group})
     ctx['qs_group'] = urlencode({**base, 'tile': selected, 'view': view})
+    ctx.update(_reorder_panel(request.user))
     return render(request, 'sales/dashboard.html', ctx)
+
+
+def _reorder_panel(user):
+    """Up to 5 products needing reorder for the Dashboard panel: out of stock first,
+    then the lowest stock for their level. Only for users with the Receiving switch."""
+    if not getattr(getattr(user, 'profile', None), 'can_access_receiving', False):
+        return {'reorder_items': [], 'reorder_total': 0}
+    from products.stock_levels import needs_reorder_filter
+    products = list(Product.objects.filter(needs_reorder_filter()))
+    products.sort(key=lambda p: (p.stock > 0, p.stock / max(p.effective_reorder_level, 1), p.name.lower()))
+    return {'reorder_items': products[:5], 'reorder_total': len(products)}
 
 
 # ─── Dashboard: Chart tab ────────────────────────────────────
