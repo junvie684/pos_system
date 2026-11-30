@@ -2,6 +2,7 @@
 from decimal import Decimal
 from unittest import mock
 
+from django.db import DatabaseError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -10,7 +11,8 @@ from archive.models import ArchivedRefund, ArchivedRefundItem, ArchivedSale, Arc
 from products.models import BaseUnitChange, Product, ProductUnit
 from products.split import apply_split_to_archive, split_base_unit
 from products.units import UnitError
-from receiving.models import DeliveryLine
+from receiving.models import Delivery, DeliveryLine
+from receiving.services import void_delivery
 from receiving.tests.helpers import make_delivery, make_supplier
 from sales.models import RefundItem, SaleItem
 from stock.models import StockAdjustment, StockCount, StockCountLine
@@ -35,8 +37,9 @@ class SplitTestBase(TestCase):
             tenant_id=self.tenant.id, product=self.rice, name='Sack', factor=25, price=Decimal('1300.00'))
         self.sale = make_sale(self.tenant, self.manager, self.rice, qty=3)
         make_refund(self.sale, qty=1)
-        make_delivery(self.tenant, make_supplier(self.tenant), [(self.rice, 2, '50.00')])
-        make_adjustment(self.tenant, self.rice, -2)
+        self.delivery = make_delivery(self.tenant, make_supplier(self.tenant), [(self.rice, 2, '50.00')])
+        DeliveryLine.all_objects.update(previous_cost=Decimal('48.0000'))
+        make_adjustment(self.tenant, self.rice, -2, cost='50.0000')
         archived = ArchivedSale.all_objects.create(
             id=99999, tenant_id=self.tenant.id, status='completed', payment_method='cash',
             total=Decimal('220.00'), created_at=timezone.now())
@@ -80,10 +83,13 @@ class SplitTests(SplitTestBase):
         self.assertEqual(item.unit_price, Decimal('55.00'))
         refund_item = RefundItem.all_objects.get()
         self.assertEqual((refund_item.quantity, refund_item.base_quantity), (1, 2))
-        self.assertEqual(StockAdjustment.all_objects.get().quantity_change, -4)
+        adjustment = StockAdjustment.all_objects.get()
+        self.assertEqual((adjustment.quantity_change, adjustment.unit_cost), (-4, Decimal('25.0000')))
+        self.assertEqual(adjustment.value, Decimal('100.00'))
         line = DeliveryLine.all_objects.get()
         self.assertEqual((line.quantity, line.unit_factor, line.unit_cost), (2, 2, Decimal('50.00')))
         self.assertEqual((line.unit, line.unit_name), (kilo, 'kilo'))
+        self.assertEqual(line.previous_cost, Decimal('24.0000'))
         count_line = StockCountLine.all_objects.get(count=applied)
         self.assertEqual((count_line.expected, count_line.counted), (200, 196))
 
@@ -103,10 +109,38 @@ class SplitTests(SplitTestBase):
         line = resp.context['pending_cart'][0]
         self.assertEqual((line['quantity'], line['unit_name'], line['factor']), (3, 'kilo', 2))
 
+    def test_voiding_a_delivery_from_before_the_split(self):
+        self.split()
+        void_delivery(Delivery.all_objects.get(), user=self.manager, reason='wrong supplier')
+        rice = Product.all_objects.get(pk=self.rice.pk)
+        self.assertEqual((rice.stock, rice.cost), (196, Decimal('24.0000')))
+
+    def test_refused_when_archive_unreachable(self):
+        with mock.patch('products.split.ArchivedSaleItem.all_objects.using', side_effect=DatabaseError):
+            resp = self.split()
+        self.assertContains(resp, 'The archive can&#x27;t be reached; nothing was changed. Try again later.')
+        rice = Product.all_objects.get(pk=self.rice.pk)
+        self.assertEqual((rice.stock, rice.base_unit, rice.barcode), (100, 'kilo', '4801'))
+        self.assertEqual(SaleItem.all_objects.get().base_quantity, 3)
+        self.assertEqual(ProductUnit.all_objects.get().factor, 25)
+        self.assertFalse(BaseUnitChange.all_objects.exists())
+
+    def test_refused_when_a_unit_would_get_too_big(self):
+        resp = self.client.post(self.url, {'new_base': 'gram', 'factor': '500'})
+        self.assertEqual(resp.context['errors']['factor'],
+                         ['Too big: 1 Sack would hold 12500 grams, and a unit can hold at most 10000.'])
+        self.assertEqual(Product.all_objects.get(pk=self.rice.pk).base_unit, 'kilo')
+        self.split()
+        self.assertEqual(Product.all_objects.get(pk=self.rice.pk).base_unit, HALF)
+
     def test_none_stays_none(self):
         Product.all_objects.filter(pk=self.rice.pk).update(cost=None, reorder_level=None,
                                                           reorder_quantity=None, barcode=None)
+        DeliveryLine.all_objects.update(previous_cost=None)
+        StockAdjustment.all_objects.update(unit_cost=None)
         self.split()
+        self.assertIsNone(DeliveryLine.all_objects.get().previous_cost)
+        self.assertIsNone(StockAdjustment.all_objects.get().unit_cost)
         rice = Product.all_objects.get(pk=self.rice.pk)
         self.assertEqual((rice.cost, rice.reorder_level, rice.reorder_quantity), (None, None, None))
         self.assertIsNone(ProductUnit.all_objects.get(product=rice, name='kilo').barcode)

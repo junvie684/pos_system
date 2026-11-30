@@ -5,13 +5,13 @@ second, retryable step (apply_split_to_archive), since it can't share the transa
 """
 from decimal import ROUND_HALF_UP, Decimal
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import F
 
 from archive.models import ArchivedRefundItem, ArchivedSaleItem
 from archive.routers import ARCHIVE_DB
 from receiving.models import DeliveryLine
-from sales.models import RefundItem, SaleItem
+from sales.models import RefundItem, Sale, SaleItem
 from stock.models import StockAdjustment, StockCountLine
 
 from .forms import MAX_FACTOR
@@ -19,6 +19,7 @@ from .models import BaseUnitChange, Product, ProductUnit
 from .units import UnitError
 
 OPEN_COUNT = '{product} is on the open count "{count}". Apply or cancel it first.'
+ARCHIVE_DOWN = "The archive can't be reached; nothing was changed. Try again later."
 CENT, TEN_THOUSANDTH = Decimal('0.01'), Decimal('0.0001')
 
 
@@ -28,6 +29,13 @@ def _times(value, n):
 
 def _divided(value, n, places):
     return None if value is None else (value / n).quantize(places, ROUND_HALF_UP)
+
+
+def _divide_each(rows, field, n):
+    """rows.<field> / n to 4 dp, half up, row by row (None stays None)."""
+    for row in rows.exclude(**{f'{field}__isnull': True}).only('pk', field):
+        setattr(row, field, _divided(getattr(row, field), n, TEN_THOUSANDTH))
+        row.save(update_fields=[field])
 
 
 def split_errors(product, new_base, factor):
@@ -45,6 +53,11 @@ def split_errors(product, new_base, factor):
         errors['new_base'] = ['This product already has a unit with that name.']
     if factor is None or not 2 <= factor <= MAX_FACTOR:
         errors['factor'] = [f'Enter a whole number from 2 to {MAX_FACTOR}.']
+    else:
+        biggest = ProductUnit.all_objects.filter(product=product).order_by('-factor').first()
+        if biggest and biggest.factor * factor > MAX_FACTOR:
+            errors['factor'] = [f'Too big: 1 {biggest.name} would hold {biggest.factor * factor} '
+                                f'{new_base or "new unit"}s, and a unit can hold at most {MAX_FACTOR}.']
     line = (StockCountLine.all_objects.filter(product=product, count__status='open')
             .select_related('count').first())
     if line:
@@ -69,6 +82,10 @@ def split_base_unit(product, *, new_base, factor, user):
     new_base = (new_base or '').strip()
     with transaction.atomic():
         product = Product.all_objects.select_for_update().get(pk=product.pk)
+        # Lock the product's sales too: the archive job locks the sales it copies, so it
+        # can't copy unscaled lines between our archive-id read and our commit.
+        list(Sale.all_objects.select_for_update()
+             .filter(tenant_id=product.tenant_id, items__product=product).values_list('pk', flat=True))
         errors = split_errors(product, new_base, factor)
         if errors:
             raise UnitError(errors)
@@ -100,19 +117,25 @@ def split_base_unit(product, *, new_base, factor, user):
             base_quantity=F('base_quantity') * n)
         DeliveryLine.all_objects.filter(**mine).update(unit_factor=F('unit_factor') * n)
         StockAdjustment.all_objects.filter(**mine).update(quantity_change=F('quantity_change') * n)
+        # Per-base costs in history follow the base, so their money (qty x cost) stays the same.
+        _divide_each(StockAdjustment.all_objects.filter(**mine), 'unit_cost', n)
+        _divide_each(DeliveryLine.all_objects.filter(**mine), 'previous_cost', n)
         StockCountLine.all_objects.filter(**mine).update(
             expected=F('expected') * n, counted=F('counted') * n)
 
         # Read last, just before commit: archive rows already there now hold old-base
         # numbers; anything archived later is copied from the rows scaled above.
         archived = {'tenant_id': tenant_id, 'product_id': product.pk}
+        try:
+            item_ids = sorted(ArchivedSaleItem.all_objects.using(ARCHIVE_DB)
+                              .filter(**archived).values_list('pk', flat=True))
+            refund_item_ids = sorted(ArchivedRefundItem.all_objects.using(ARCHIVE_DB)
+                                     .filter(**archived).values_list('pk', flat=True))
+        except DatabaseError:
+            raise UnitError({'__all__': [ARCHIVE_DOWN]})  # rolls the whole split back
         return BaseUnitChange.all_objects.create(
             tenant_id=tenant_id, product=product, old_base=old_base, new_base=new_base,
-            factor=n, changed_by=user,
-            archived_item_ids=sorted(ArchivedSaleItem.all_objects.using(ARCHIVE_DB)
-                                     .filter(**archived).values_list('pk', flat=True)),
-            archived_refund_item_ids=sorted(ArchivedRefundItem.all_objects.using(ARCHIVE_DB)
-                                            .filter(**archived).values_list('pk', flat=True)),
+            factor=n, changed_by=user, archived_item_ids=item_ids, archived_refund_item_ids=refund_item_ids,
         )
 
 
@@ -128,6 +151,8 @@ def apply_split_to_archive(change):
                 unit_factor=F('unit_factor') * n, base_quantity=F('base_quantity') * n)
             updated += ArchivedRefundItem.all_objects.filter(pk__in=change.archived_refund_item_ids).update(
                 base_quantity=F('base_quantity') * n)
+            # Saved inside the archive transaction: only if the main commit failed right after
+            # the archive commit (a tiny window) could a retry scale these rows twice.
             change.archive_done = True
             change.save(update_fields=['archive_done'])
     return updated
