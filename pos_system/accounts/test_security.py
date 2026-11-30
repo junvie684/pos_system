@@ -188,6 +188,41 @@ class PriceCheckerStockTests(TestCase):
         type(self.product).all_objects.filter(pk=self.product.pk).update(stock=11)
         self.assertEqual(self.lookup()['stock_status'], 'in')
 
+    def test_unit_barcode_finds_product_and_lists_unit_prices(self):
+        from products.models import ProductUnit
+        ProductUnit.all_objects.create(
+            tenant_id=self.tenant.id, product=self.product, name='box', factor=12,
+            price='540.00', barcode='4800BOX')
+        ProductUnit.all_objects.create(
+            tenant_id=self.tenant.id, product=self.product, name='old', factor=6,
+            price='270.00', barcode='4800OLD', is_active=False)
+        data = self.client.get('/price-check/store-a/api/4800BOX/').json()
+        self.assertTrue(data['found'])
+        self.assertEqual(data['name'], 'Soap')
+        self.assertEqual(data['base_unit'], 'piece')
+        self.assertEqual(data['units'], [{'name': 'box', 'price': '540.00'}])
+        self.assertNotIn('stock', data)
+        # the product's own barcode lists the same units
+        self.assertEqual(self.lookup()['units'], data['units'])
+
+    def test_inactive_unit_barcode_is_not_found(self):
+        from products.models import ProductUnit
+        ProductUnit.all_objects.create(
+            tenant_id=self.tenant.id, product=self.product, name='old', factor=6,
+            price='270.00', barcode='4800OLD', is_active=False)
+        self.assertEqual(self.client.get('/price-check/store-a/api/4800OLD/').status_code, 404)
+
+    def test_unit_of_inactive_product_or_other_store_is_not_found(self):
+        from products.models import Product, ProductUnit
+        ProductUnit.all_objects.create(
+            tenant_id=self.tenant.id, product=self.product, name='box', factor=12,
+            price='540.00', barcode='4800BOX')
+        type(self.product).all_objects.filter(pk=self.product.pk).update(is_active=False)
+        self.assertEqual(self.client.get('/price-check/store-a/api/4800BOX/').status_code, 404)
+        type(self.product).all_objects.filter(pk=self.product.pk).update(is_active=True)
+        make_tenant('store-b')
+        self.assertEqual(self.client.get('/price-check/store-b/api/4800BOX/').status_code, 404)
+
 
 class SignOutTests(TestCase):
     """Signing out takes a POST, so another site can't sign people out with a link."""

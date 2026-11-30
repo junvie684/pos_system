@@ -34,6 +34,7 @@
             <div class="k-text">
               <h1 class="k-name" id="p-name"></h1>
               <p class="k-price fig" id="p-price"></p>
+              <ul class="k-units" id="p-units" hidden></ul>
             </div>
             <div class="k-img" id="p-img" hidden></div>
           </div>
@@ -104,6 +105,9 @@ body { display: block; }
   letter-spacing: -3px; color: var(--ink) !important; max-width: none !important;
   font-variant-numeric: tabular-nums;
 }
+.k-units { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: 22px; color: var(--ink-2); }
+.k-units li { display: flex; justify-content: space-between; gap: 16px; font-variant-numeric: tabular-nums; }
+.k-units b { color: var(--ink); font-weight: 700; }
 .k-img { flex-shrink: 0; width: 168px; height: 168px; border-radius: 6px; background: var(--paper-2); overflow: hidden; }
 .k-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .k-timer { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--paper-2); }
@@ -160,6 +164,18 @@ body { display: block; }
     document.getElementById('p-code').textContent = code;
     document.getElementById('p-name').textContent = data.name;
     document.getElementById('p-price').textContent = peso(data.price);
+    const units = data.units || [];
+    const list = document.getElementById('p-units');
+    list.replaceChildren(...units.map(u => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = 'per ' + u.name;
+      const price = document.createElement('b');
+      price.textContent = peso(u.price);
+      li.append(name, price);
+      return li;
+    }));
+    list.hidden = !units.length;
     const STOCK_LABELS = { out: 'Out of stock', low: 'Only a few left', in: 'In stock' };
     const status = STOCK_LABELS[data.stock_status] ? data.stock_status : 'in';
     const el = document.getElementById('p-stock');
