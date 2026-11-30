@@ -114,6 +114,9 @@ class ArchivedSaleItem(TenantModel):
     quantity        = models.PositiveIntegerField()
     unit_price      = models.DecimalField(max_digits=10, decimal_places=2)
     unit_cost       = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)  # see SaleItem
+    unit_name       = models.CharField(max_length=30, blank=True)
+    unit_factor     = models.PositiveIntegerField(default=1)
+    base_quantity   = models.PositiveIntegerField(default=0)
 
     @property
     def product(self):
@@ -176,6 +179,7 @@ class ArchivedRefundItem(TenantModel):
     quantity     = models.PositiveIntegerField()
     unit_price   = models.DecimalField(max_digits=10, decimal_places=2)
     restocked    = models.BooleanField(default=True)
+    base_quantity = models.PositiveIntegerField(default=0)
 
     @property
     def subtotal(self):

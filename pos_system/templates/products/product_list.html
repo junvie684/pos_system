@@ -91,7 +91,7 @@
           </td>
           <td class="row-category">{{ p.category|default:"—" }}</td>
           <td class="fig num row-price">₱{{ p.price }}</td>
-          <td class="fig num row-cost">{% if p.cost is not None %}₱{{ p.cost }}{% else %}<span class="rx-muted">—</span>{% endif %}</td>
+          <td class="fig num row-cost">{% if p.cost is not None %}₱{{ p.cost|floatformat:2 }}{% else %}<span class="rx-muted">—</span>{% endif %}</td>
           {% if overview %}
           <td class="fig num row-profit">
             {% if p.fig.gross_profit is not None and p.fig.units %}

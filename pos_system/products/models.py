@@ -12,9 +12,11 @@ class Product(TenantModel):
     price = models.DecimalField(max_digits=10, decimal_places=2)
     # What the store pays for one unit: the cost of goods sold (COGS) per item.
     # Optional: products added before costs were recorded have none.
-    cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+    cost = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True,
                                validators=[MinValueValidator(0)])
     stock = models.PositiveIntegerField(default=0)
+    # What one unit of `stock` is called (kilo, bottle, piece). Extra units are ProductUnit rows.
+    base_unit = models.CharField(max_length=30, default='piece')
     # Reorder when stock falls to this (blank: the default of 5), and how many to order.
     reorder_level = models.PositiveIntegerField(null=True, blank=True)
     reorder_quantity = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
@@ -47,3 +49,31 @@ class Product(TenantModel):
     def suggested_order(self):
         from .stock_levels import suggested_order
         return suggested_order(self)
+
+
+class ProductUnit(TenantModel):
+    """A larger way to sell a product (case, sack): `factor` base units, at its own price."""
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='units')
+    name = models.CharField(max_length=30)
+    factor = models.PositiveIntegerField()
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    barcode = models.CharField(max_length=100, null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    for_receiving = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['factor', 'pk']
+
+    def __str__(self): return f'{self.name} ({self.factor} {self.product.base_unit}s)'
+
+
+class BaseUnitChange(TenantModel):
+    """Record of a product's base unit being split (e.g. sack -> kilo, factor 25)."""
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='base_unit_changes')
+    old_base = models.CharField(max_length=30)
+    new_base = models.CharField(max_length=30)
+    factor = models.PositiveIntegerField()
+    changed_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True)
+    changed_at = models.DateTimeField(auto_now_add=True)
+    archive_done = models.BooleanField(default=False)

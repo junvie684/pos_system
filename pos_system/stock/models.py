@@ -78,7 +78,7 @@ class StockAdjustment(TenantModel):
     reason          = models.CharField(max_length=10, choices=REASONS)
     note            = models.CharField(max_length=200, blank=True)
     # The product's cost when this was recorded (None: it had none).
-    unit_cost       = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    unit_cost       = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
     count           = models.ForeignKey(StockCount, on_delete=models.PROTECT, null=True, blank=True,
                                         related_name='adjustments')
     recorded_by     = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')

@@ -98,6 +98,16 @@ class SaleItem(TenantModel):
     # cost change never rewrites past costs. None: sold before costs were saved,
     # or the product had no cost then.
     unit_cost  = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # The unit sold (case, sack), frozen at sale time; base_quantity = quantity x unit_factor.
+    unit        = models.ForeignKey('products.ProductUnit', on_delete=models.SET_NULL, null=True, blank=True)
+    unit_name   = models.CharField(max_length=30, blank=True)
+    unit_factor = models.PositiveIntegerField(default=1)
+    base_quantity = models.PositiveIntegerField(default=0)
+
+    def save(self, *args, **kwargs):
+        if not self.base_quantity:
+            self.base_quantity = self.quantity * self.unit_factor
+        super().save(*args, **kwargs)
 
     @property
     def subtotal(self):
@@ -163,6 +173,12 @@ class RefundItem(TenantModel):
     quantity   = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     restocked  = models.BooleanField(default=True)
+    base_quantity = models.PositiveIntegerField(default=0)
+
+    def save(self, *args, **kwargs):
+        if not self.base_quantity:
+            self.base_quantity = self.quantity * self.sale_item.unit_factor
+        super().save(*args, **kwargs)
 
     @property
     def subtotal(self):

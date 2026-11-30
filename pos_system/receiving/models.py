@@ -64,7 +64,11 @@ class DeliveryLine(TenantModel):
     quantity      = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     unit_cost     = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
     # The product's cost just before this delivery set it (None: it had none).
-    previous_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    previous_cost = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    # The unit received in (case, sack), frozen; quantity is in that unit.
+    unit          = models.ForeignKey('products.ProductUnit', on_delete=models.SET_NULL, null=True, blank=True)
+    unit_name     = models.CharField(max_length=30, blank=True)
+    unit_factor   = models.PositiveIntegerField(default=1)
 
     class Meta:
         ordering = ['pk']
