@@ -72,10 +72,27 @@ class RestockViewTests(TestCase):
     def test_start_delivery_only_for_active_suppliers(self):
         Supplier.all_objects.filter(pk=self.bolt.pk).update(is_active=False)
         resp = self.client.get('/receiving/restock/')
-        self.assertContains(resp, f'/receiving/new/?supplier={self.acme.pk}&amp;items={self.soap.pk}:17')
-        self.assertNotContains(resp, f'supplier={self.bolt.pk}&amp;items')
+        self.assertContains(resp, f'/receiving/new/?supplier={self.acme.pk}&amp;restock=1')
+        self.assertNotContains(resp, f'supplier={self.bolt.pk}&amp;restock')
         self.assertContains(resp, 'Start delivery', count=1)
 
     def test_empty_state(self):
         Product.all_objects.update(stock=100)
         self.assertContains(self.client.get('/receiving/restock/'), 'Nothing needs reordering')
+
+    def test_start_delivery_link_names_the_supplier_only(self):
+        # The group is worked out again on New delivery, so the link stays short
+        # however many items the supplier has.
+        resp = self.client.get('/receiving/restock/')
+        self.assertContains(resp, f'href="/receiving/new/?supplier={self.acme.pk}&amp;restock=1"')
+        self.assertNotContains(resp, 'items=')
+
+    def test_restock_prefill_has_every_item_of_a_big_group(self):
+        extra = [self.product(f'Item {i:03d}', stock=1) for i in range(210)]
+        for p in extra:
+            make_delivery(self.tenant, self.acme, [(p, 1, '1')])
+        resp = self.client.get(f'/receiving/new/?supplier={self.acme.pk}&restock=1')
+        lines = resp.context['initial_lines']
+        self.assertEqual(len(lines), 211)
+        self.assertEqual((lines[-1]['name'], lines[-1]['quantity']), ('Soap', 17))
+        self.assertContains(resp, f'<option value="{self.acme.pk}" selected>')

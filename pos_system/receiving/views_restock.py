@@ -17,9 +17,9 @@ CSV_HEADER = ['Supplier', 'Product', 'Barcode', 'Stock', 'Reorder level', 'Sugge
 
 
 def _start_delivery_url(group):
-    """New delivery pre-filled with this supplier and each item's suggested quantity."""
-    items = ','.join(f"{row['product'].pk}:{row['suggested']}" for row in group['rows'])
-    return f"{reverse('receiving:new_delivery')}?{urlencode({'supplier': group['supplier'].pk, 'items': items}, safe=':,')}"
+    """New delivery for this supplier's restock items. Only the supplier goes in the
+    link (New delivery works the group out again), so it stays short for any size."""
+    return f"{reverse('receiving:new_delivery')}?{urlencode({'supplier': group['supplier'].pk, 'restock': 1})}"
 
 
 @feature_required('can_access_receiving')

@@ -257,6 +257,18 @@ class ProductLookupApiTests(SaleTestBase):
         self.assertEqual([p['id'] for p in data['products']], [self.rare.pk])
         self.assertEqual(data['products'][0]['price'], '99.00')
 
+    def test_lookup_cards_use_each_products_reorder_level(self):
+        # Cards drawn from a lookup must follow the same low-stock rule as the grid.
+        Product.all_objects.filter(pk=self.rare.pk).update(stock=10, reorder_level=20)
+        pos_login(self.client, self.cashier)
+        [hit] = self.client.get(self.URL, {'barcode': '4800000000017'}).json()['products']
+        self.assertEqual(hit['band'], 'low')
+        Product.all_objects.filter(pk=self.rare.pk).update(stock=3, reorder_level=0)
+        [hit] = self.client.get(self.URL, {'barcode': '4800000000017'}).json()['products']
+        self.assertEqual(hit['band'], 'in')
+        self.assertIn("p.band === 'low'", self.client.get('/new/').content.decode())
+
+
     def test_barcode_must_match_exactly(self):
         pos_login(self.client, self.cashier)
         data = self.client.get(self.URL, {'barcode': '48000'}).json()

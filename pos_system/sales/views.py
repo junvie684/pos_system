@@ -573,6 +573,7 @@ def _product_payload(product):
         'stock': product.stock,
         'barcode': product.barcode or '',
         'category': product.category.name if product.category else '',
+        'band': product.stock_band,   # 'out' / 'low' / 'in', by the product's reorder level
     }
 
 

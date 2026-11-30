@@ -51,6 +51,13 @@ def _prefill_lines(raw):
     return [{**_product_payload(products[pid]), 'quantity': qty} for pid, qty in wanted if pid in products]
 
 
+def _restock_lines(supplier_id):
+    """Every item on this supplier's restock list, at its suggested quantity."""
+    from .restock import restock_groups
+    return [{**_product_payload(row['product']), 'quantity': row['suggested']}
+            for group in restock_groups(supplier_id=supplier_id) for row in group['rows']]
+
+
 @feature_required('can_access_receiving')
 @require_GET
 def product_lookup(request):
@@ -78,7 +85,8 @@ def new_delivery(request):
             'form': DeliveryForm(),
             'suppliers': suppliers,
             'selected_supplier': supplier_id if supplier_id and suppliers.filter(pk=supplier_id).exists() else None,
-            'initial_lines': _prefill_lines(request.GET.get('items', '')),
+            'initial_lines': (_restock_lines(supplier_id) if request.GET.get('restock') == '1' and supplier_id
+                              else _prefill_lines(request.GET.get('items', ''))),
             'is_manager': request.user.is_staff or request.user.is_superuser,
         })
 

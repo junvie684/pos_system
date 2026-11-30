@@ -491,7 +491,7 @@ function makeCard(p) {
   const stock = parseInt(p.stock, 10);
   const card = document.createElement('button');
   card.type = 'button';
-  card.className = 'product-card remote' + (stock <= 0 ? ' out' : stock <= 5 ? ' low' : '');
+  card.className = 'product-card remote' + (stock <= 0 ? ' out' : p.band === 'low' ? ' low' : '');
   Object.assign(card.dataset, {
     id: String(p.id), name: p.name, price: p.price, stock: String(stock),
     category: p.category || '', barcode: p.barcode || ''
@@ -501,7 +501,7 @@ function makeCard(p) {
   card.innerHTML =
       '<span class="pc-top">'
     +   '<span class="pc-cat">' + esc(p.category || 'Uncategorized') + '</span>'
-    +   '<span class="pc-stock">' + (stock <= 0 ? 'Out' : stock <= 5 ? stock + ' left' : stock) + '</span>'
+    +   '<span class="pc-stock">' + (stock <= 0 ? 'Out' : p.band === 'low' ? stock + ' left' : stock) + '</span>'
     + '</span>'
     + '<span class="pc-name">' + esc(p.name) + '</span>'
     + '<span class="pc-code">' + esc(p.barcode || 'No barcode') + '</span>'
