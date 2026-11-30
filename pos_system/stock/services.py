@@ -6,10 +6,11 @@ order, so a sale at the same moment can't lose an update.
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from products.models import Product
-from .models import LOSS_REASONS, REASONS, StockAdjustment
+from products.models import Category, Product
+from .models import LOSS_REASONS, REASONS, StockAdjustment, StockCount, StockCountLine
 
 ZERO = Decimal('0.00')
 REASON_LABELS = dict(REASONS)
@@ -112,3 +113,142 @@ def loss_totals(adjustments):
             totals['found_value'] += value
     totals['by_reason'] = list(by_reason.values())
     return totals
+
+
+# ─── Counts ──────────────────────────────────────────────────
+
+def countable_products():
+    """Products a count or loss can be about: active ones, plus inactive ones that
+    still have stock (discontinued items are often the expired or damaged ones).
+    Scoped to the current store."""
+    return Product.objects.filter(Q(is_active=True) | Q(stock__gt=0))
+
+
+def _not_open(count):
+    return StockError({'__all__': [f'This count is already {count.status}.']})
+
+
+def _default_name(category_ids, uncategorized, all_products, product_ids):
+    if all_products:
+        labels = ['All products']
+    else:
+        labels = list(Category.objects.filter(pk__in=category_ids).order_by('name')
+                      .values_list('name', flat=True))
+        if uncategorized:
+            labels.append('Uncategorized')
+        if product_ids:
+            labels.append('Selected products')
+    return f'Count – {", ".join(labels)} – {timezone.localdate():%b %d, %Y}'
+
+
+def start_count(*, category_ids, uncategorized, all_products, product_ids, name, user):
+    """Open a count over the chosen section(s). Refused if the selection is empty or
+    any product is already on another open count."""
+    category_ids, product_ids = list(category_ids), list(product_ids)
+    if not (all_products or uncategorized or category_ids or product_ids):
+        raise StockError({'__all__': ['Choose at least one category or product.']})
+
+    products = countable_products()
+    if not all_products:
+        chosen = Q(pk__in=product_ids) | Q(category_id__in=category_ids)
+        if uncategorized:
+            chosen |= Q(category__isnull=True)
+        products = products.filter(chosen)
+
+    with transaction.atomic():
+        products = list(products.select_for_update().order_by('pk'))
+        if not products:
+            raise StockError({'__all__': ['No products to count in that selection.']})
+        clashes = list(StockCountLine.objects.filter(count__status='open', product__in=products)
+                       .select_related('count').order_by('count_id', 'pk'))
+        if clashes:
+            n = len({line.product_id for line in clashes})
+            raise StockError({'__all__': [f'{n} of these products are already on the open count '
+                                          f'"{clashes[0].count.name}".']})
+
+        name = (name or '').strip() or _default_name(category_ids, uncategorized, all_products, product_ids)
+        count = StockCount.objects.create(name=name[:160], created_by=user)
+        StockCountLine.objects.bulk_create(
+            [StockCountLine(tenant_id=count.tenant_id, count=count, product=p) for p in products])
+    return count
+
+
+def record_count(line, *, counted, user):
+    """Set (or with counted=None, clear) what was found on the shelf for one line.
+    The expected stock is taken at this moment, so later sales don't skew it."""
+    if counted is not None and counted < 0:
+        raise StockError({'counted': ['Enter a whole number of 0 or more.']})
+    with transaction.atomic():
+        line = StockCountLine.all_objects.select_for_update().get(pk=line.pk)
+        count = StockCount.all_objects.get(pk=line.count_id)
+        if not count.is_open:
+            raise _not_open(count)
+        if counted is None:
+            line.expected = line.counted = line.counted_by = line.counted_at = None
+        else:
+            product = _locked_products(line.tenant_id, [line.product_id])[line.product_id]
+            line.expected, line.counted = product.stock, counted
+            line.counted_by, line.counted_at = user, timezone.now()
+        line.save(update_fields=['expected', 'counted', 'counted_by', 'counted_at'])
+    return line
+
+
+def cancel_count(count, *, user):
+    with transaction.atomic():
+        count = StockCount.all_objects.select_for_update().get(pk=count.pk)
+        if not count.is_open:
+            raise _not_open(count)
+        count.status, count.cancelled_by, count.cancelled_at = 'cancelled', user, timezone.now()
+        count.save(update_fields=['status', 'cancelled_by', 'cancelled_at'])
+
+
+def count_summary(count):
+    """Progress and differences, valued at each product's current cost. Short and
+    over are kept apart, never netted."""
+    summary = {'total': 0, 'counted': 0, 'short_items': 0, 'short_value': ZERO,
+               'over_items': 0, 'over_value': ZERO, 'uncosted_items': 0}
+    for line in StockCountLine.all_objects.filter(count=count).select_related('product'):
+        summary['total'] += 1
+        if not line.is_counted:
+            continue
+        summary['counted'] += 1
+        diff = line.difference
+        if not diff:
+            continue
+        units, cost = abs(diff), line.product.cost
+        if cost is None:
+            summary['uncosted_items'] += units
+        key = 'short' if diff < 0 else 'over'
+        summary[f'{key}_items'] += units
+        summary[f'{key}_value'] += ZERO if cost is None else units * cost
+    return summary
+
+
+def apply_count(count, *, user):
+    """Turn each counted line's difference into a count-correction adjustment.
+    Uncounted lines are left alone; stock never goes below zero."""
+    with transaction.atomic():
+        # Re-read under lock: another tab may have applied or cancelled it.
+        count = StockCount.all_objects.select_for_update().get(pk=count.pk)
+        if not count.is_open:
+            raise _not_open(count)
+        lines = list(StockCountLine.all_objects.filter(count=count, counted__isnull=False).order_by('pk'))
+        products = _locked_products(count.tenant_id, [line.product_id for line in lines])
+        adjustments = []
+        for line in lines:
+            product = products[line.product_id]
+            difference = line.counted - line.expected
+            applied = max(difference, -product.stock)
+            if applied == 0:
+                continue
+            note = ('' if applied == difference else
+                    f'Clipped: counted {line.counted}, expected {line.expected}, only {product.stock} in stock')
+            adjustments.append(StockAdjustment.all_objects.create(
+                tenant_id=count.tenant_id, product=product, quantity_change=applied, reason='count',
+                note=note, unit_cost=product.cost, count=count, recorded_by=user,
+            ))
+            product.stock += applied
+            product.save(update_fields=['stock'])
+        count.status, count.applied_by, count.applied_at = 'applied', user, timezone.now()
+        count.save(update_fields=['status', 'applied_by', 'applied_at'])
+    return adjustments
