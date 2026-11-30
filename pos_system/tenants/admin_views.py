@@ -30,6 +30,7 @@ from accounts.models import UserProfile
 from sales.models import Sale
 from products.models import Product
 from receiving.models import Delivery, Supplier
+from stock.models import StockAdjustment, StockCount
 
 
 # ─── Helper: build profile permissions from User flags ───────
@@ -363,6 +364,8 @@ def delete_store(request, tenant_id):
             Sale.all_objects.filter(tenant_id=tenant.id).delete()
             # Deliveries protect their products and suppliers, so they go first.
             Delivery.all_objects.filter(tenant_id=tenant.id).delete()
+            StockAdjustment.all_objects.filter(tenant_id=tenant.id).delete()
+            StockCount.all_objects.filter(tenant_id=tenant.id).delete()
             Supplier.all_objects.filter(tenant_id=tenant.id).delete()
             Product.all_objects.filter(tenant_id=tenant.id).delete()
             tenant.delete()
