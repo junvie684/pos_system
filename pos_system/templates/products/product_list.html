@@ -416,7 +416,7 @@ async function postForm(url, formData) {
 function formatErrors(errors) {
   if (typeof errors === 'string') return errors;
   return Object.entries(errors).map(([f, errs]) =>
-    errs.map(e => f === '__all__' ? e : f + ': ' + e).join(', ')
+    errs.map(e => { const m = (e && e.message) || e; return f === '__all__' ? m : f + ': ' + m; }).join(', ')
   ).join(' | ');
 }
 
@@ -537,6 +537,7 @@ function appendProductRow(p) {
 }
 
 // ── Edit ──────────────────────────────────────────────
+let editOriginal = { stock: '', cost: '' };
 function openEditModal(pk) {
   const row = document.getElementById('product-row-' + pk);
   if (!row) return;
@@ -554,6 +555,9 @@ function openEditModal(pk) {
   document.getElementById('edit-cost').value = row.dataset.cost || '';
   document.getElementById('edit-stock').value = row.dataset.stock || 0;
   document.getElementById('edit-barcode').value = row.dataset.barcode || '';
+  // What the form was opened with, so the server can refuse to write old
+  // numbers over a delivery or sale saved while it was open.
+  editOriginal = { stock: row.dataset.stock || '0', cost: row.dataset.cost || '' };
   clearModalAlert('edit');
   openModal('modal-edit');
 }
@@ -570,6 +574,8 @@ async function submitEdit() {
     fd.append('cost', document.getElementById('edit-cost').value);
     fd.append('stock', document.getElementById('edit-stock').value);
     fd.append('barcode', document.getElementById('edit-barcode').value);
+    fd.append('original_stock', editOriginal.stock);
+    fd.append('original_cost', editOriginal.cost);
     const data = await postForm('/products/edit/' + pk + '/', fd);
     if (data.success) {
       closeModal('modal-edit');

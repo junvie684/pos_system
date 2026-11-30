@@ -265,3 +265,8 @@ class StaleEditTests(TestCase):
 
     def test_edit_without_originals_still_works(self):
         self.assertTrue(self.post()['success'])
+
+    def test_edit_modal_sends_what_it_was_opened_with(self):
+        resp = self.client.get('/products/')
+        self.assertContains(resp, "fd.append('original_stock', editOriginal.stock);")
+        self.assertContains(resp, "fd.append('original_cost', editOriginal.cost);")
