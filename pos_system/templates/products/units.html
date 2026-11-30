@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% block title %}Units: {{ product.name }} — POS{% endblock %}
+{% block page_title %}Units{% endblock %}
+
+{% block content %}
+<a href="{% url 'products:product_list' %}" class="back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i> Products</a>
+<h1 style="font-size:20px; font-weight:700; margin:8px 0 4px;">{{ product.name }}</h1>
+<p class="rx-muted" style="margin-bottom:16px;">Stock is counted in {{ product.base_unit }}s. Add a larger unit (a case, a sack) to sell it at its own price.</p>
+
+<div class="card table-card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Unit</th>
+          <th scope="col">Holds</th>
+          <th scope="col" style="text-align:right;">Price</th>
+          <th scope="col">Barcode</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in units %}
+        <tr>
+          <td><strong>{{ u.name }}</strong>{% if u.for_receiving %} <span class="badge badge-gray">Receiving</span>{% endif %}{% if not u.is_active %} <span class="badge badge-gray">Inactive</span>{% endif %}</td>
+          <td class="fig">1 {{ u.name }} = {{ u.factor }} {{ product.base_unit }}s</td>
+          <td class="fig" style="text-align:right;">₱{{ u.price|floatformat:"2g" }}</td>
+          <td class="fig">{{ u.barcode|default:"—" }}</td>
+          <td style="white-space:nowrap; text-align:right;">
+            <a href="{% url 'products:edit_unit' u.pk %}" class="btn btn-ghost btn-sm">Edit</a>
+            <form method="post" action="{% url 'products:toggle_unit' u.pk %}" style="display:inline;">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-sm">{% if u.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty-cell"><i class="bi bi-box-seam" aria-hidden="true"></i>No extra units yet. {{ product.name }} is sold by the {{ product.base_unit }} only.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div style="max-width:520px; margin-top:20px;">
+  <div class="card">
+    <h2 style="font-size:16px; font-weight:700; margin-bottom:14px;">{% if editing %}Edit {{ editing.name }}{% else %}Add a unit{% endif %}</h2>
+    <form method="post" novalidate{% if editing %} action="{% url 'products:edit_unit' editing.pk %}"{% endif %}>
+      {% csrf_token %}
+      {% for field in form %}
+      {% if field.name == 'for_receiving' %}
+      <div class="form-group">
+        <label class="check"><input type="checkbox" name="{{ field.html_name }}" id="{{ field.id_for_label }}"{% if field.value %} checked{% endif %}> Use this unit when receiving deliveries</label>
+      </div>
+      {% else %}
+      <div class="form-group">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if not field.field.required %} <span class="req">optional</span>{% endif %}</label>
+        <input class="form-control{% if field.name == 'factor' or field.name == 'price' %} fig{% endif %}" type="text" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default_if_none:"" }}"{% if field.name == 'factor' %} inputmode="numeric" aria-describedby="factor-hint"{% elif field.name == 'price' %} inputmode="decimal"{% endif %}>
+        {% if field.name == 'factor' %}<span class="form-hint" id="factor-hint">How many {{ product.base_unit }}s are in one (2 to 10,000)</span>{% endif %}
+        {% if field.errors %}<div role="alert" style="color:var(--red-ink); font-size:12px; margin-top:4px;">{{ field.errors|join:", " }}</div>{% endif %}
+      </div>
+      {% endif %}
+      {% endfor %}
+      <div style="display:flex; gap:10px; margin-top:6px;">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Save unit</button>
+        {% if editing %}<a href="{% url 'products:units' product.pk %}" class="btn btn-ghost">Cancel</a>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

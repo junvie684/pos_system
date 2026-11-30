@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load units %}
 {% block title %}{{ count.name }} — POS{% endblock %}
 {% block page_title %}Stock{% endblock %}
 
@@ -65,7 +66,7 @@
         {% for line in lines %}
         <tr data-line="{{ line.pk }}" data-name="{{ line.product.name|lower }}" data-barcode="{{ line.product.barcode|default:'' }}" data-counted="{% if line.is_counted %}1{% endif %}" data-diff="{{ line.difference|default_if_none:'' }}">
           <td><strong>{{ line.product.name }}</strong>{% if not line.product.is_active %} <span class="badge badge-gray">Inactive</span>{% endif %}<div class="stk-muted fig">{{ line.product.barcode|default:"No barcode" }}</div></td>
-          <td class="fig expected" style="text-align:right;">{% if line.expected is None %}—{% else %}{{ line.expected }}{% endif %}</td>
+          <td class="fig expected" style="text-align:right;">{% if line.expected is None %}—{% else %}{{ line.expected }}{% if line.product.units.all %}<div class="stk-muted">{{ line.product|stock_text:line.expected }}</div>{% endif %}{% endif %}</td>
           <td>
             {% if count.is_open %}
             <input type="number" class="form-control fig stk-count-input" min="0" step="1" inputmode="numeric" value="{{ line.counted|default_if_none:'' }}" aria-label="Counted {{ line.product.name }}">

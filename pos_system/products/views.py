@@ -7,6 +7,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from .models import Product, Category
 from .forms import ProductForm
+from .units import format_stock
 from .stock_levels import DEFAULT_REORDER_LEVEL
 from django.core.paginator import Paginator
 from django.contrib import messages
@@ -103,6 +104,8 @@ def add_product(request):
                         'price': str(product.price),
                         'cost': '' if product.cost is None else _cost_text(product.cost),
                         'stock': product.stock,
+                        'stock_text': format_stock(product),
+                        'base_unit': product.base_unit,
                         'reorder_level': '' if product.reorder_level is None else product.reorder_level,
                         'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
                         'effective_level': product.effective_reorder_level,
@@ -167,6 +170,8 @@ def edit_product(request, pk):
                         'price': str(product.price),
                         'cost': '' if product.cost is None else _cost_text(product.cost),
                         'stock': product.stock,
+                        'stock_text': format_stock(product),
+                        'base_unit': product.base_unit,
                         'reorder_level': '' if product.reorder_level is None else product.reorder_level,
                         'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
                         'effective_level': product.effective_reorder_level,

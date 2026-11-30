@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load units %}
 {% block title %}Restock list — POS{% endblock %}
 {% block page_title %}Receiving{% endblock %}
 
@@ -69,7 +70,7 @@
           {% for r in g.rows %}
           <tr>
             <td><strong>{{ r.product.name }}</strong>{% if r.product.barcode %}<div class="rs-muted fig">{{ r.product.barcode }}</div>{% endif %}</td>
-            <td class="fig" style="text-align:right;">{% if r.stock == 0 %}<span class="rs-out">Out</span>{% else %}{{ r.stock }}{% endif %}</td>
+            <td class="fig" style="text-align:right;">{% if r.stock == 0 %}<span class="rs-out">Out</span>{% else %}{{ r.stock }}{% endif %}{% if r.product.base_unit != 'piece' or r.product.units.all %}<div class="rs-muted">{{ r.product|stock_text:r.stock }}</div>{% endif %}</td>
             <td class="fig" style="text-align:right;">{{ r.level }}{% if r.level_is_default %} <span class="rs-muted">(default)</span>{% endif %}</td>
             <td class="fig" style="text-align:right;"><strong>{{ r.suggested }}</strong></td>
             <td class="fig" style="text-align:right;">{% if r.unit_cost is None %}—{% else %}₱{{ r.unit_cost|floatformat:"2g" }}{% endif %}</td>

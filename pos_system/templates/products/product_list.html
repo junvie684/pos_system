@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load units %}
 {% block title %}Products — POS{% endblock %}
 {% block page_title %}Records{% endblock %}
 
@@ -84,7 +85,7 @@
       </thead>
       <tbody id="product-tbody" data-max-stock="{{ max_stock }}" data-filter="{{ stock_filter }}"{% if overview %} data-profit="1"{% endif %}>
         {% for p in products %}
-        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}">
+        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}">
           <td>
             <span class="rx-name row-name">{{ p.name }}</span>
             <span class="rx-sub row-code">{{ p.barcode|default:"No barcode" }}</span>
@@ -108,7 +109,7 @@
             {% if not p.is_active %}
               <span class="badge badge-red">Inactive</span>
             {% else %}
-              <div class="stock {% if p.stock == 0 %}is-out{% elif p.stock_band == 'low' %}is-low{% endif %}">
+              <div class="stock {% if p.stock == 0 %}is-out{% elif p.stock_band == 'low' %}is-low{% endif %}" title="{{ p|stock_text }}">
                 <span class="stock-num fig">{% if p.stock == 0 %}Out{% else %}{{ p.stock }}{% endif %}</span>
                 <span class="stock-track" aria-hidden="true"><span class="stock-bar" style="width: {% widthratio p.stock max_stock 100 %}%"></span></span>
               </div>
@@ -122,6 +123,7 @@
                 </button>
               {% else %}
                 <button type="button" class="rx-icon" onclick="openEditModal({{ p.pk }})" aria-label="Edit {{ p.name }}" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                <a href="{% url 'products:units' p.pk %}" class="rx-icon" aria-label="Units for {{ p.name }}" title="Units"><i class="bi bi-boxes" aria-hidden="true"></i></a>
                 <a href="{% url 'products:product_history' p.pk %}" class="rx-icon" aria-label="Stock history for {{ p.name }}" title="Stock history"><i class="bi bi-clock-history" aria-hidden="true"></i></a>
                 <button type="button" class="rx-icon is-danger" onclick="openDelModal({{ p.pk }})" aria-label="Delete {{ p.name }}" title="Delete"><i class="bi bi-trash" aria-hidden="true"></i></button>
               {% endif %}
@@ -265,6 +267,11 @@
           <input type="text" id="add-barcode" class="form-control fig" placeholder="Scan or type">
         </div>
       </div>
+      <div class="form-group" style="margin-top:12px;">
+        <label class="form-label" for="add-base-unit">Sold by <span class="req">optional</span></label>
+        <input type="text" id="add-base-unit" class="form-control" maxlength="30" placeholder="piece" aria-describedby="add-base-unit-hint">
+        <span class="form-hint" id="add-base-unit-hint">What one unit of stock is called (kilo, bottle, piece). Add cases or sacks from the Units page.</span>
+      </div>
       <div class="form-grid" style="margin-top:12px;">
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="add-reorder-level">Reorder level <span class="req">optional</span></label>
@@ -324,6 +331,11 @@
           <label class="form-label" for="edit-barcode">Barcode</label>
           <input type="text" id="edit-barcode" class="form-control fig" placeholder="Scan or type">
         </div>
+      </div>
+      <div class="form-group" style="margin-top:12px;">
+        <label class="form-label" for="edit-base-unit">Sold by <span class="req">optional</span></label>
+        <input type="text" id="edit-base-unit" class="form-control" maxlength="30" placeholder="piece" aria-describedby="edit-base-unit-hint">
+        <span class="form-hint" id="edit-base-unit-hint">What one unit of stock is called (kilo, bottle, piece). Add cases or sacks from the Units page.</span>
       </div>
       <div class="form-grid" style="margin-top:12px;">
         <div class="form-group" style="margin-bottom:0;">
@@ -474,11 +486,11 @@ function escapeHtml(text) {
 }
 
 const MAX_STOCK = Math.max(1, parseInt(document.getElementById('product-tbody').dataset.maxStock) || 1);
-function stockCell(stock, isActive, level) {
+function stockCell(stock, isActive, level, text) {
   if (isActive === false) return '<span class="badge badge-red">Inactive</span>';
   const cls = stock === 0 ? 'is-out' : (stock <= level ? 'is-low' : '');
   const pct = Math.min(100, Math.round(stock / Math.max(MAX_STOCK, stock) * 100));
-  return '<div class="stock ' + cls + '"><span class="stock-num fig">' + (stock === 0 ? 'Out' : stock) + '</span>'
+  return '<div class="stock ' + cls + '" title="' + escapeHtml(text || '').replace(/"/g, '&quot;') + '"><span class="stock-num fig">' + (stock === 0 ? 'Out' : stock) + '</span>'
        + '<span class="stock-track" aria-hidden="true"><span class="stock-bar" style="width:' + pct + '%"></span></span></div>';
 }
 
@@ -490,7 +502,7 @@ function debounceSearch() {
 
 // ── Add ───────────────────────────────────────────────
 function resetAddForm() {
-  ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category'].forEach(id => { document.getElementById(id).value = ''; });
+  ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category', 'add-base-unit'].forEach(id => { document.getElementById(id).value = ''; });
   clearModalAlert('add');
 }
 
@@ -505,6 +517,7 @@ async function submitAdd() {
     fd.append('cost', document.getElementById('add-cost').value);
     fd.append('stock', document.getElementById('add-stock').value);
     fd.append('barcode', document.getElementById('add-barcode').value);
+    fd.append('base_unit', document.getElementById('add-base-unit').value);
     fd.append('reorder_level', document.getElementById('add-reorder-level').value);
     fd.append('reorder_quantity', document.getElementById('add-reorder-quantity').value);
     const data = await postForm('/products/add/', fd);
@@ -532,9 +545,10 @@ function rowHtml(p) {
     + '<td class="fig num row-cost">' + costCell(p.cost) + '</td>'
     // A product just added has no sales yet: nothing to show in Gross profit.
     + (document.getElementById('product-tbody').dataset.profit ? '<td class="fig num row-profit"><span class="rx-muted">—</span></td>' : '')
-    + '<td class="row-stock">' + stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0) + '</td>'
+    + '<td class="row-stock">' + stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0, p.stock_text) + '</td>'
     + '<td><div class="rx-actions">'
     +   '<button type="button" class="rx-icon" onclick="openEditModal(' + p.pk + ')" aria-label="Edit ' + escapeHtml(p.name) + '" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>'
+    +   '<a href="/products/' + p.pk + '/units/" class="rx-icon" aria-label="Units for ' + escapeHtml(p.name) + '" title="Units"><i class="bi bi-boxes" aria-hidden="true"></i></a>'
     +   '<a href="/products/' + p.pk + '/history/" class="rx-icon" aria-label="Stock history for ' + escapeHtml(p.name) + '" title="Stock history"><i class="bi bi-clock-history" aria-hidden="true"></i></a>'
     +   '<button type="button" class="rx-icon is-danger" onclick="openDelModal(' + p.pk + ')" aria-label="Delete ' + escapeHtml(p.name) + '" title="Delete"><i class="bi bi-trash" aria-hidden="true"></i></button>'
     + '</div></td>';
@@ -546,6 +560,7 @@ function costCell(cost) {
 
 function setRowData(tr, p) {
   tr.dataset.barcode = p.barcode || '';
+  tr.dataset.baseUnit = p.base_unit || '';
   tr.dataset.stock = p.stock;
   tr.dataset.level = p.effective_level;
   tr.dataset.reorderLevel = p.reorder_level;
@@ -583,6 +598,7 @@ function openEditModal(pk) {
   document.getElementById('edit-cost').value = row.dataset.cost || '';
   document.getElementById('edit-stock').value = row.dataset.stock || 0;
   document.getElementById('edit-barcode').value = row.dataset.barcode || '';
+  document.getElementById('edit-base-unit').value = row.dataset.baseUnit || '';
   document.getElementById('edit-reorder-level').value = row.dataset.reorderLevel || '';
   document.getElementById('edit-reorder-quantity').value = row.dataset.reorderQuantity || '';
   // What the form was opened with, so the server can refuse to write old
@@ -604,6 +620,7 @@ async function submitEdit() {
     fd.append('cost', document.getElementById('edit-cost').value);
     fd.append('stock', document.getElementById('edit-stock').value);
     fd.append('barcode', document.getElementById('edit-barcode').value);
+    fd.append('base_unit', document.getElementById('edit-base-unit').value);
     fd.append('reorder_level', document.getElementById('edit-reorder-level').value);
     fd.append('reorder_quantity', document.getElementById('edit-reorder-quantity').value);
     fd.append('original_stock', editOriginal.stock);
@@ -637,7 +654,7 @@ function refreshRow(p) {
   row.querySelector('.row-category').textContent = p.category || '—';
   row.querySelector('.row-price').textContent = '₱' + p.price;
   row.querySelector('.row-cost').innerHTML = costCell(p.cost);
-  row.querySelector('.row-stock').innerHTML = stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0);
+  row.querySelector('.row-stock').innerHTML = stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0, p.stock_text);
   setRowData(row, p);
 }
 

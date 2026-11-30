@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load units %}
 {% block title %}{{ product.name }} sales — POS{% endblock %}
 {% block page_title %}Product Sales History{% endblock %}
 {% block topbar_actions %}
@@ -17,6 +18,7 @@
       {% if product.stock == 0 %}<span class="stock out">Out of stock</span>
       {% elif product.stock_band == 'low' %}<span class="stock low"><span class="fig">{{ product.stock }}</span> left</span>
       {% else %}<span class="stock"><span class="fig">{{ product.stock }}</span> in stock</span>{% endif %}
+      {% if product.units.all %}<span class="muted">({{ product|stock_text }})</span>{% endif %}
       <span class="sep">·</span>
       {% if product.barcode %}<span class="fig code">{{ product.barcode }}</span>{% else %}<span class="muted">No barcode</span>{% endif %}
     </p>
