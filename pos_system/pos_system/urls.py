@@ -9,6 +9,7 @@ urlpatterns = [
     path('platform/',       include('tenants.admin_urls')),
     path('', include('sales.urls')),
     path('products/', include('products.urls')),
+    path('receiving/', include('receiving.urls')),
     path('customers/', include('customers.urls')),
     path('reports/', include('reports.urls')),
     path('price-check/', include('price_checker.urls')),

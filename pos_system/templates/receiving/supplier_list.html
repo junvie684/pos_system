@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}Suppliers — POS{% endblock %}
+{% block page_title %}Receiving{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'receiving:add_supplier' %}" class="btn btn-primary">
+    <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">Add supplier</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="card table-card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Supplier</th>
+          <th scope="col">Contact person</th>
+          <th scope="col">Phone</th>
+          <th scope="col">Note</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in suppliers %}
+        <tr>
+          <td><strong>{{ s.name }}</strong>{% if not s.is_active %} <span class="badge badge-gray">Inactive</span>{% endif %}</td>
+          <td>{{ s.contact_person|default:"—" }}</td>
+          <td class="fig">{{ s.phone|default:"—" }}</td>
+          <td>{{ s.note|default:"—"|truncatechars:60 }}</td>
+          <td style="white-space:nowrap; text-align:right;">
+            <a href="{% url 'receiving:edit_supplier' s.pk %}" class="btn btn-ghost btn-sm">Edit</a>
+            <form method="post" action="{% url 'receiving:toggle_supplier' s.pk %}" style="display:inline;">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-sm">{% if s.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty-cell"><i class="bi bi-building" aria-hidden="true"></i>No suppliers yet. Use Add supplier to create the first one.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

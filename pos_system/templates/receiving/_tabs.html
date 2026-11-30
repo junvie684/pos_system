@@ -1,0 +1,16 @@
+{# Tab bar for the Receiving module: Deliveries · New delivery · Suppliers. #}
+{% with url_name=request.resolver_match.url_name %}
+<nav class="module-tabs" aria-label="Receiving">
+  <a href="{% url 'receiving:delivery_list' %}" class="module-tab{% if url_name == 'delivery_list' or url_name == 'delivery_detail' %} is-on{% endif %}"{% if url_name == 'delivery_list' %} aria-current="page"{% endif %}>
+    <i class="bi bi-truck" aria-hidden="true"></i>Deliveries
+  </a>
+  <a href="{% url 'receiving:new_delivery' %}" class="module-tab{% if url_name == 'new_delivery' %} is-on{% endif %}"{% if url_name == 'new_delivery' %} aria-current="page"{% endif %}>
+    <i class="bi bi-plus-circle" aria-hidden="true"></i>New delivery
+  </a>
+  {% if user.is_staff or user.is_superuser %}
+  <a href="{% url 'receiving:supplier_list' %}" class="module-tab{% if url_name == 'supplier_list' or url_name == 'add_supplier' or url_name == 'edit_supplier' %} is-on{% endif %}"{% if url_name == 'supplier_list' %} aria-current="page"{% endif %}>
+    <i class="bi bi-building" aria-hidden="true"></i>Suppliers
+  </a>
+  {% endif %}
+</nav>
+{% endwith %}

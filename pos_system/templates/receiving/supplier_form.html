@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }} — POS{% endblock %}
+{% block page_title %}Receiving{% endblock %}
+{% block content %}
+<div style="max-width:520px;">
+  <div class="card">
+    <h2 style="font-size:16px; font-weight:700; margin-bottom:14px;">{{ title }}</h2>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% for field in form %}
+      <div class="form-group">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if not field.field.required %} <span class="req">optional</span>{% endif %}</label>
+        {% if field.name == 'note' %}
+        <textarea class="form-control" name="{{ field.html_name }}" id="{{ field.id_for_label }}" rows="3">{{ field.value|default:"" }}</textarea>
+        {% else %}
+        <input class="form-control" type="text" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default:"" }}" maxlength="{{ field.field.max_length }}">
+        {% endif %}
+        {% if field.errors %}<div role="alert" style="color:var(--red-ink); font-size:12px; margin-top:4px;">{{ field.errors|join:", " }}</div>{% endif %}
+      </div>
+      {% endfor %}
+      <div style="display:flex; gap:10px; margin-top:6px;">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Save supplier</button>
+        <a href="{% url 'receiving:supplier_list' %}" class="btn btn-ghost">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
