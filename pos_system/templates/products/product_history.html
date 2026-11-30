@@ -91,6 +91,36 @@
   </div>
 </section>
 
+<section class="card table-card" aria-labelledby="ph-deliveries-h" style="margin-top:16px;">
+  <div class="sec-head"><div><h2 id="ph-deliveries-h">Deliveries</h2><p class="panel-sub">The latest 20 supplier deliveries of this product.</p></div></div>
+  <div class="table-wrap">
+    <table class="ph-table">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Supplier</th>
+          <th scope="col" class="num">Quantity</th>
+          <th scope="col" class="num">Unit cost</th>
+          <th scope="col"><span class="sr-only">Status</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in deliveries %}
+        <tr>
+          <td class="period fig">{% if user.profile.can_access_receiving %}<a href="{% url 'receiving:delivery_detail' line.delivery_id %}">{{ line.delivery.delivered_on|date:"M d, Y" }}</a>{% else %}{{ line.delivery.delivered_on|date:"M d, Y" }}{% endif %}</td>
+          <td>{{ line.delivery.supplier.name }}</td>
+          <td class="num fig">{{ line.quantity }}</td>
+          <td class="num fig">₱{{ line.unit_cost|floatformat:"2g" }}</td>
+          <td>{% if line.delivery.is_voided %}<span class="badge badge-red">Voided</span>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty-cell"><i class="bi bi-truck" aria-hidden="true"></i>No deliveries recorded for this product yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <style>
 .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink-2); text-decoration: none; min-height: 32px; }
 .back-link:hover { color: var(--ink); }

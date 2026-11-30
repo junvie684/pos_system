@@ -225,6 +225,8 @@ from .figures import figures
 from .models import Product, Category
 from .forms import ProductForm
 
+from receiving.models import DeliveryLine
+from receiving.services import LATEST_FIRST
 from sales.models import SaleItem
 
 
@@ -348,4 +350,7 @@ def product_sales_history(request, product_id):
         'has_data': len(history) > 0,
         'no_chart': len(history) == 0,
         'fig': fig,
+        'deliveries': (DeliveryLine.objects.filter(product=product)
+                       .select_related('delivery__supplier')
+                       .order_by(*LATEST_FIRST)[:20]),
     })

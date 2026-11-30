@@ -723,6 +723,11 @@
     <a href="{% url 'sales:sale_history' %}" class="nav-item {% if request.resolver_match.url_name == 'sale_history' %}active{% endif %}">
       <i class="bi bi-clock-history"></i><span class="nav-text">Sales History</span>
     </a>
+    {% if user.profile.can_access_receiving %}
+    <a href="{% url 'receiving:delivery_list' %}" class="nav-item {% if request.resolver_match.app_name == 'receiving' %}active{% endif %}">
+      <i class="bi bi-truck"></i><span class="nav-text">Receiving</span>
+    </a>
+    {% endif %}
 
     {# Records: customers, products and categories in one module (tabs inside) #}
     <a href="{% url 'customers:customer_list' %}" class="nav-item {% if request.resolver_match.app_name == 'customers' or request.resolver_match.app_name == 'products' %}active{% endif %}">
