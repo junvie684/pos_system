@@ -28,7 +28,7 @@
         <tr class="{% if not line.left %}is-done{% endif %}">
           <th scope="row">
             <span class="rf-name">{{ line.item.product.name }}</span>
-            <span class="rf-sub fig">{{ line.item.quantity }} × ₱{{ line.item.unit_price|floatformat:"2g" }}{% if line.refunded %} · <span class="rf-was">{{ line.refunded }} already refunded</span>{% endif %}</span>
+            <span class="rf-sub fig">{{ line.item.quantity }}{% if line.item.unit_factor != 1 %} {{ line.item.unit_name }}{% endif %} × ₱{{ line.item.unit_price|floatformat:"2g" }}{% if line.refunded %} · <span class="rf-was">{{ line.refunded }} already refunded</span>{% endif %}</span>
           </th>
           <td class="num">
             {% if line.left %}

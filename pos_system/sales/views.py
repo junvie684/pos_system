@@ -988,12 +988,14 @@ def refund_sale(request, pk):
                     refund = Refund.objects.create(sale=locked, refunded_by=request.user, refunded_at=now)
                     RefundItem.objects.bulk_create([
                         RefundItem(tenant_id=locked.tenant_id, refund=refund, sale_item=line['item'],
-                                   quantity=qty, unit_price=line['item'].unit_price, restocked=restock)
+                                   quantity=qty, unit_price=line['item'].unit_price, restocked=restock,
+                                   base_quantity=qty * line['item'].unit_factor)
                         for line, qty, restock in picked
                     ])
                     for line, qty, restock in picked:
                         if restock:
-                            Product.objects.filter(pk=line['item'].product_id).update(stock=F('stock') + qty)
+                            Product.objects.filter(pk=line['item'].product_id).update(
+                                stock=F('stock') + qty * line['item'].unit_factor)
                     picked_qty = {line['item'].pk: qty for line, qty, _ in picked}
                     all_back = all(line['left'] == picked_qty.get(line['item'].pk, 0) for line in lines)
                     if all_back:

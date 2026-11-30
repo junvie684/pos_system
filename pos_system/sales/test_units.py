@@ -5,7 +5,7 @@ from django.test import TestCase
 
 from products.models import Product, ProductUnit
 from products.units import UNAVAILABLE
-from sales.models import Sale, SaleItem
+from sales.models import RefundItem, Sale, SaleItem
 from tenants.middleware import tenant_context
 from tenants.test_utils import make_product, make_sale, make_tenant, make_user, pos_login, sale_post
 
@@ -195,3 +195,43 @@ class TillUnitsTests(UnitSaleTestBase):
         make_sale(self.tenant, self.cashier, rice, qty=30)
         products = self.client.get('/new/').context['products']
         self.assertEqual([(p.name, p.best_rank) for p in products[:2]], [('Soap', 1), ('Rice', 2)])
+
+
+class RefundUnitsTests(UnitSaleTestBase):
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        super().setUp()
+        self.manager = make_user(self.tenant, 'manager1', role='manager')
+        self.client.post('/new/', unit_post([(self.soap, 2, self.case)], cash_tendered='1000.00'))
+        self.client.logout()
+        pos_login(self.client, self.manager)
+        self.item = SaleItem.all_objects.get()
+        self.url = f'/refund/{self.item.sale_id}/'
+
+    def refund(self, qty, restock=True):
+        data = {f'qty_{self.item.pk}': str(qty)}
+        if restock:
+            data[f'restock_{self.item.pk}'] = 'on'
+        return self.client.post(self.url, data, follow=True)
+
+    def test_refund_a_case_restocks_24(self):
+        self.assertEqual(self.stock(), 2)
+        self.refund(1)
+        self.assertEqual(self.stock(), 26)
+        refund_item = RefundItem.all_objects.get()
+        self.assertEqual((refund_item.quantity, refund_item.base_quantity), (1, 24))
+
+    def test_refund_uses_snapshot_factor(self):
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(factor=12)
+        self.refund(1)
+        self.assertEqual(self.stock(), 26)
+        self.assertEqual(RefundItem.all_objects.get().base_quantity, 24)
+
+    def test_refund_without_restock_leaves_stock(self):
+        self.refund(1, restock=False)
+        self.assertEqual(self.stock(), 2)
+
+    def test_refund_page_shows_unit(self):
+        resp = self.client.get(self.url)
+        self.assertContains(resp, '2 Case')
