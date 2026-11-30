@@ -253,6 +253,7 @@ from .forms import ProductForm
 
 from receiving.models import DeliveryLine
 from receiving.services import LATEST_FIRST
+from stock.models import StockAdjustment
 from sales.models import SaleItem
 
 
@@ -379,4 +380,5 @@ def product_sales_history(request, product_id):
         'deliveries': (DeliveryLine.objects.filter(product=product)
                        .select_related('delivery__supplier')
                        .order_by(*LATEST_FIRST)[:20]),
+        'adjustments': StockAdjustment.objects.filter(product=product).select_related('recorded_by')[:20],
     })

@@ -728,6 +728,11 @@
       <i class="bi bi-truck"></i><span class="nav-text">Receiving</span>
     </a>
     {% endif %}
+    {% if user.profile.can_access_stock %}
+    <a href="{% url 'stock:loss_list' %}" class="nav-item {% if request.resolver_match.app_name == 'stock' %}active{% endif %}">
+      <i class="bi bi-clipboard-check"></i><span class="nav-text">Stock</span>
+    </a>
+    {% endif %}
 
     {# Records: customers, products and categories in one module (tabs inside) #}
     <a href="{% url 'customers:customer_list' %}" class="nav-item {% if request.resolver_match.app_name == 'customers' or request.resolver_match.app_name == 'products' %}active{% endif %}">

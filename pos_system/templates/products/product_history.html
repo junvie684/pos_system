@@ -121,6 +121,37 @@
   </div>
 </section>
 
+<section class="card table-card" aria-labelledby="ph-adjustments-h" style="margin-top:16px;">
+  <div class="sec-head"><div><h2 id="ph-adjustments-h">Adjustments</h2><p class="panel-sub">The latest 20 losses and count corrections for this product.</p></div>
+    {% if user.profile.can_access_stock %}<a href="{% url 'stock:loss_list' %}?product={{ product.pk }}" class="btn btn-ghost btn-sm">All adjustments</a>{% endif %}</div>
+  <div class="table-wrap">
+    <table class="ph-table">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col" class="num">Change</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Note</th>
+          <th scope="col"><span class="sr-only">Status</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in adjustments %}
+        <tr>
+          <td class="period fig">{{ a.recorded_at|date:"M d, Y" }}</td>
+          <td class="num fig">{% if a.quantity_change > 0 %}+{% endif %}{{ a.quantity_change }}</td>
+          <td>{{ a.get_reason_display }}</td>
+          <td>{{ a.note|default:"—" }}</td>
+          <td>{% if a.is_voided %}<span class="badge badge-red">Voided</span>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty-cell"><i class="bi bi-clipboard-check" aria-hidden="true"></i>No losses or count corrections for this product yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <style>
 .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink-2); text-decoration: none; min-height: 32px; }
 .back-link:hover { color: var(--ink); }
