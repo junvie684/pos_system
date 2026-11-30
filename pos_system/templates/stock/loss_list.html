@@ -37,6 +37,7 @@
       <label class="form-label" for="f-reason">Reason</label>
       <select id="f-reason" name="reason" class="form-control">
         <option value="">All reasons</option>
+        <option value="losses"{% if filters.reason == 'losses' %} selected{% endif %}>Losses only (no count corrections)</option>
         {% for code, label in reasons %}<option value="{{ code }}"{% if filters.reason == code %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </div>

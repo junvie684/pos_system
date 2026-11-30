@@ -67,10 +67,17 @@ def _unit_cost(raw):
     return value.quantize(Decimal('0.01'))
 
 
+MAX_INT = 2_147_483_647   # largest value an integer column holds on Postgres
+
+
 def parse_pk(raw):
-    """A positive whole number from ASCII digits, else None ('²'.isdigit() is True)."""
+    """A whole number 0..MAX_INT from ASCII digits, else None. ('²'.isdigit() is
+    True, and int() refuses strings past 4300 digits, so both are checked first.)"""
     raw = (raw or '').strip()
-    return int(raw) if raw.isascii() and raw.isdigit() else None
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > 10:
+        return None
+    value = int(raw)
+    return value if value <= MAX_INT else None
 
 
 def parse_lines(data):

@@ -123,3 +123,25 @@ class CountViewTests(TestCase):
         self.assertContains(resp, count.name)
         self.assertContains(resp, '1 of 2')
         self.assertContains(resp, '₱37.50')
+
+    def test_huge_numbers_are_refused_not_500(self):
+        count = make_count(self.tenant, [self.soap])
+        for bad in ('9' * 5000, '99999999999'):
+            with self.subTest(length=len(bad)):
+                data = self.record(count, self.soap, bad).json()
+                self.assertEqual(data['errors'], {'counted': ['Enter a whole number of 0 or more.']})
+
+    def test_count_list_query_count_is_flat_and_paged(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        def queries():
+            with CaptureQueriesContext(connection) as ctx:
+                self.client.get('/stock/counts/')
+            return len(ctx.captured_queries)
+        make_count(self.tenant, [self.soap], name='A')
+        few = queries()
+        for i in range(30):
+            make_count(self.tenant, [self.bar], name=f'B{i}')
+        self.assertEqual(queries(), few)
+        self.assertEqual(len(self.client.get('/stock/counts/').context['counts']), 25)

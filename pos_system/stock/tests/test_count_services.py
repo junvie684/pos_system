@@ -146,3 +146,20 @@ class CountServiceTests(TestCase):
         self.assertEqual((summary['total'], summary['counted']), (3, 2))
         self.assertEqual((summary['short_items'], summary['short_value']), (3, D('37.50')))
         self.assertEqual((summary['over_items'], summary['over_value']), (2, D('25.00')))
+
+    def test_record_locks_the_count_before_checking_it_is_open(self):
+        # Apply and cancel lock the count; record must too, or an entry can land
+        # on a count after it was applied (on Postgres; SQLite ignores row locks).
+        from unittest import mock
+        from django.db.models import QuerySet
+        count = self.start(categories=[self.soaps])
+        locked = []
+        original = QuerySet.select_for_update
+
+        def spy(qs, *args, **kwargs):
+            locked.append(qs.model)
+            return original(qs, *args, **kwargs)
+
+        with mock.patch.object(QuerySet, 'select_for_update', spy):
+            record_count(self.line(count, self.soap), counted=7, user=self.manager)
+        self.assertEqual(locked[0], StockCount)

@@ -1,5 +1,6 @@
 """Counts: start one, count the shelf line by line, review and apply, or cancel."""
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -8,7 +9,9 @@ from accounts.decorators import feature_required, manager_or_admin_required
 from products.models import Category, Product
 from receiving.forms import parse_pk
 from .models import StockCount, StockCountLine
-from .services import StockError, apply_count, cancel_count, count_summary, record_count, start_count
+from .services import (
+    StockError, apply_count, cancel_count, count_summaries, count_summary, record_count, start_count,
+)
 
 
 def _is_manager(user):
@@ -21,10 +24,12 @@ def _ids(values):
 
 @feature_required('can_access_stock')
 def count_list(request):
-    counts = list(StockCount.objects.select_related('created_by'))
+    page_obj = Paginator(StockCount.objects.select_related('created_by'), 25).get_page(request.GET.get('page'))
+    counts = list(page_obj.object_list)
+    summaries = count_summaries(counts)
     for count in counts:
-        count.summary = count_summary(count)
-    return render(request, 'stock/count_list.html', {'counts': counts})
+        count.summary = summaries[count.pk]
+    return render(request, 'stock/count_list.html', {'counts': counts, 'page_obj': page_obj})
 
 
 @feature_required('can_access_stock')

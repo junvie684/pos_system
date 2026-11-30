@@ -39,5 +39,12 @@
       </tbody>
     </table>
   </div>
+  {% if page_obj.paginator.num_pages > 1 %}
+  <nav style="display:flex; gap:8px; justify-content:flex-end; align-items:center; padding:12px 20px;" aria-label="Pages">
+    {% if page_obj.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page_obj.previous_page_number }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Newer</a>{% endif %}
+    <span class="fig">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page_obj.next_page_number }}">Older <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+  </nav>
+  {% endif %}
 </div>
 {% endblock %}

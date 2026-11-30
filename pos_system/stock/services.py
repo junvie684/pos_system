@@ -179,10 +179,12 @@ def record_count(line, *, counted, user):
     if counted is not None and counted < 0:
         raise StockError({'counted': ['Enter a whole number of 0 or more.']})
     with transaction.atomic():
-        line = StockCountLine.all_objects.select_for_update().get(pk=line.pk)
-        count = StockCount.all_objects.get(pk=line.count_id)
+        # Lock the count first, as apply and cancel do, so an entry can't land on
+        # a count that is being (or was just) applied.
+        count = StockCount.all_objects.select_for_update().get(pk=line.count_id)
         if not count.is_open:
             raise _not_open(count)
+        line = StockCountLine.all_objects.select_for_update().get(pk=line.pk)
         if counted is None:
             line.expected = line.counted = line.counted_by = line.counted_at = None
         else:
@@ -202,26 +204,38 @@ def cancel_count(count, *, user):
         count.save(update_fields=['status', 'cancelled_by', 'cancelled_at'])
 
 
-def count_summary(count):
-    """Progress and differences, valued at each product's current cost. Short and
-    over are kept apart, never netted."""
-    summary = {'total': 0, 'counted': 0, 'short_items': 0, 'short_value': ZERO,
-               'over_items': 0, 'over_value': ZERO, 'uncosted_items': 0}
-    for line in StockCountLine.all_objects.filter(count=count).select_related('product'):
+def _empty_summary():
+    return {'total': 0, 'counted': 0, 'short_items': 0, 'short_value': ZERO,
+            'over_items': 0, 'over_value': ZERO, 'uncosted_items': 0}
+
+
+def count_summaries(counts):
+    """{count_id: summary} for several counts in one query (see count_summary)."""
+    summaries = {count.pk: _empty_summary() for count in counts}
+    rows = (StockCountLine.all_objects.filter(count_id__in=list(summaries))
+            .values_list('count_id', 'counted', 'expected', 'product__cost'))
+    for count_id, counted, expected, cost in rows:
+        summary = summaries[count_id]
         summary['total'] += 1
-        if not line.is_counted:
+        if counted is None:
             continue
         summary['counted'] += 1
-        diff = line.difference
+        diff = counted - expected
         if not diff:
             continue
-        units, cost = abs(diff), line.product.cost
+        units = abs(diff)
         if cost is None:
             summary['uncosted_items'] += units
         key = 'short' if diff < 0 else 'over'
         summary[f'{key}_items'] += units
         summary[f'{key}_value'] += ZERO if cost is None else units * cost
-    return summary
+    return summaries
+
+
+def count_summary(count):
+    """Progress and differences, valued at each product's current cost. Short and
+    over are kept apart, never netted."""
+    return count_summaries([count])[count.pk]
 
 
 def apply_count(count, *, user):

@@ -149,3 +149,20 @@ class LossViewTests(TestCase):
         theirs = make_adjustment(other, make_product(other, 'Z', stock=5), -1)
         self.login(self.manager)
         self.assertEqual(self.client.post(f'/stock/adjustments/{theirs.pk}/void/', {'reason': 'x'}).status_code, 404)
+
+    def test_huge_numbers_are_refused_not_500(self):
+        for bad in ('9' * 5000, '99999999999'):
+            with self.subTest(length=len(bad)):
+                data = self.post([(self.soap, bad, 'damaged', '')]).json()
+                self.assertIn('lines-0-quantity', data['errors'])
+        resp = self.client.post('/stock/log/', {'lines-TOTAL_FORMS': '9' * 5000}, **AJAX)
+        self.assertEqual(resp.json()['errors']['__all__'], ['Add at least one item.'])
+        self.assertEqual(self.client.get('/stock/?product=' + '9' * 5000).status_code, 200)
+        self.assertNothingSaved()
+
+    def test_losses_only_filter_hides_count_corrections(self):
+        make_adjustment(self.tenant, self.soap, -2, 'damaged')
+        make_adjustment(self.tenant, self.soap, 4, 'count')
+        rows = self.client.get('/stock/?reason=losses').context['adjustments']
+        self.assertEqual([a.reason for a in rows], ['damaged'])
+        self.assertContains(self.client.get('/stock/'), 'value="losses"')

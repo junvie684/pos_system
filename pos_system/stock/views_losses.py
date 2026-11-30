@@ -73,13 +73,15 @@ def log_loss(request):
 def loss_list(request):
     reason = request.GET.get('reason', '')
     filters = {
-        'reason': reason if reason in dict(REASONS) else '',
+        'reason': reason if reason in dict(REASONS) or reason == 'losses' else '',
         'product': parse_pk(request.GET.get('product', '')),
         'date_from': _parse_date(request.GET.get('date_from', '')),
         'date_to': _parse_date(request.GET.get('date_to', '')),
     }
     adjustments = StockAdjustment.objects.select_related('product', 'recorded_by', 'voided_by', 'count')
-    if filters['reason']:
+    if filters['reason'] == 'losses':
+        adjustments = adjustments.filter(reason__in=LOSS_REASONS)
+    elif filters['reason']:
         adjustments = adjustments.filter(reason=filters['reason'])
     if filters['product']:
         adjustments = adjustments.filter(product_id=filters['product'])
