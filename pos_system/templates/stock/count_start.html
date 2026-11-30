@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% block title %}Start a count — POS{% endblock %}
+{% block page_title %}Stock{% endblock %}
+
+{% block content %}
+<style>
+  .stk-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 16px; margin: 6px 0 4px; }
+  .stk-err { color: var(--red-ink); font-size: 13px; margin-bottom: 12px; }
+  .stk-find { position: relative; max-width: 420px; }
+  .stk-results { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: var(--panel); border: 1px solid var(--rule-strong); max-height: 240px; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+  .stk-results button { display: block; width: 100%; padding: 8px 12px; background: none; border: 0; border-bottom: 1px solid var(--rule); text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+  .stk-results button:hover, .stk-results button:focus { background: var(--paper-2); outline: none; }
+  .stk-picked { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .stk-picked .badge button { background: none; border: 0; padding: 0 0 0 4px; cursor: pointer; color: inherit; }
+  .stk-muted { color: var(--ink-3); font-size: 13px; }
+</style>
+
+<div class="card table-card">
+  {% include 'stock/_tabs.html' %}
+  <form method="post" style="padding: 16px 20px;" id="start-form">
+    {% csrf_token %}
+    <h2 style="font-size:16px; font-weight:700; margin-bottom:4px;">Start a count</h2>
+    <p class="stk-muted" style="margin-bottom:14px;">Pick the shelf or section you're about to count. Items already on another open count can't be added.</p>
+    {% if errors %}<div class="stk-err" role="alert">{% for e in errors %}{{ e }} {% endfor %}</div>{% endif %}
+
+    <fieldset class="form-group">
+      <legend class="form-label">Categories</legend>
+      <label class="check"><input type="checkbox" name="all" value="1" id="pick-all"{% if picked.all %} checked{% endif %}> <strong>All products</strong></label>
+      <div class="stk-checks" id="cat-checks">
+        {% for c in categories %}
+        <label class="check"><input type="checkbox" name="category" value="{{ c.pk }}"{% if c.pk in picked.categories %} checked{% endif %}> {{ c.name }}</label>
+        {% endfor %}
+        <label class="check"><input type="checkbox" name="uncategorized" value="1"{% if picked.uncategorized %} checked{% endif %}> Uncategorized</label>
+      </div>
+    </fieldset>
+
+    <div class="form-group">
+      <label class="form-label" for="stk-find">Or add individual products <span class="req">optional</span></label>
+      <div class="stk-find">
+        <input type="text" id="stk-find" class="form-control" placeholder="Scan or search products" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="stk-results">
+        <div class="stk-results" id="stk-results" role="listbox" hidden></div>
+      </div>
+      <div class="stk-picked" id="stk-picked">
+        {% for p in picked_products %}<span class="badge badge-gray">{{ p.name }}<input type="hidden" name="product" value="{{ p.pk }}"><button type="button" aria-label="Remove {{ p.name }}">×</button></span>{% endfor %}
+      </div>
+    </div>
+
+    <div class="form-group" style="max-width:420px;">
+      <label class="form-label" for="count-name">Name <span class="req">optional</span></label>
+      <input type="text" id="count-name" name="name" class="form-control" maxlength="160" value="{{ picked.name }}" placeholder="e.g. Aisle 3 – Soaps">
+    </div>
+
+    <div style="display:flex; gap:10px;">
+      <button type="submit" class="btn btn-primary"><i class="bi bi-clipboard-check" aria-hidden="true"></i> Start count</button>
+      <a href="{% url 'stock:count_list' %}" class="btn btn-ghost">Cancel</a>
+    </div>
+  </form>
+</div>
+
+<script>
+(() => {
+  const LOOKUP = "{% url 'stock:product_lookup' %}";
+  const find = document.getElementById('stk-find');
+  const results = document.getElementById('stk-results');
+  const picked = document.getElementById('stk-picked');
+  const all = document.getElementById('pick-all');
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const syncAll = () => document.querySelectorAll('#cat-checks input').forEach(el => { el.disabled = all.checked; });
+  all.addEventListener('change', syncAll); syncAll();
+
+  picked.addEventListener('click', e => { if (e.target.closest('button')) e.target.closest('.badge').remove(); });
+
+  function add(p) {
+    if (picked.querySelector(`input[value="${p.id}"]`)) return;
+    const chip = document.createElement('span');
+    chip.className = 'badge badge-gray';
+    chip.innerHTML = `${esc(p.name)}<input type="hidden" name="product" value="${Number(p.id)}"><button type="button" aria-label="Remove ${esc(p.name)}">×</button>`;
+    picked.appendChild(chip);
+  }
+  function close() { results.hidden = true; results.innerHTML = ''; find.setAttribute('aria-expanded', 'false'); }
+  async function lookup(params) {
+    const res = await fetch(LOOKUP + '?' + new URLSearchParams(params), { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
+    return res.ok ? (await res.json()).products : [];
+  }
+  function show(products) {
+    results.innerHTML = products.length ? products.map((p, i) => `<button type="button" role="option" data-i="${i}">${esc(p.name)}</button>`).join('')
+      : '<div style="padding:8px 12px;" class="stk-muted">No products match.</div>';
+    results.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { add(products[Number(b.dataset.i)]); find.value = ''; close(); find.focus(); }));
+    results.hidden = false; find.setAttribute('aria-expanded', 'true');
+  }
+  let timer = null;
+  find.addEventListener('keydown', async e => {
+    if (e.key === 'Escape') { close(); return; }
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); clearTimeout(timer);
+    const term = find.value.trim(); if (!term) return;
+    const hit = await lookup({ barcode: term });
+    if (hit.length) { add(hit[0]); find.value = ''; close(); } else { show(await lookup({ q: term })); }
+  });
+  find.addEventListener('input', () => {
+    clearTimeout(timer);
+    const term = find.value.trim();
+    if (term.length < 2) { close(); return; }
+    timer = setTimeout(async () => show(await lookup({ q: term })), 250);
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.stk-find')) close(); });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% block title %}Review {{ count.name }} — POS{% endblock %}
+{% block page_title %}Stock{% endblock %}
+
+{% block content %}
+<style>
+  .stk-muted { color: var(--ink-3); font-size: 13px; }
+  .stk-sum { display: flex; flex-wrap: wrap; gap: 24px; padding: 12px 20px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .stk-sum strong { display: block; font-size: 16px; }
+  .diff-short { color: var(--red-ink); font-weight: 700; }
+  .diff-over { color: var(--green-ink, var(--ink)); font-weight: 700; }
+  .stk-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 16px 20px; }
+</style>
+
+<div class="card table-card">
+  {% include 'stock/_tabs.html' %}
+  <div style="padding: 16px 20px 10px;">
+    <h2 style="font-size:18px; font-weight:800;">Review: {{ count.name }}</h2>
+    {% if count.is_open %}
+    <p class="stk-muted">Applying changes stock by each difference below. Sales made since an item was counted are kept. Items not counted stay as they are.</p>
+    {% else %}
+    <p class="stk-muted">This count is already {{ count.status }}.</p>
+    {% endif %}
+  </div>
+
+  <div class="stk-sum fig">
+    <div><span class="stk-muted">Counted</span><strong>{{ summary.counted }} of {{ summary.total }}</strong></div>
+    <div><span class="stk-muted">Not counted: {{ not_counted }}</span><strong>left unchanged</strong></div>
+    <div><span class="stk-muted">Short</span><strong class="diff-short">{{ summary.short_items }} · ₱{{ summary.short_value|floatformat:"2g" }}</strong></div>
+    <div><span class="stk-muted">Over</span><strong class="diff-over">{{ summary.over_items }} · ₱{{ summary.over_value|floatformat:"2g" }}</strong></div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col" style="text-align:right;">Expected</th>
+          <th scope="col" style="text-align:right;">Counted</th>
+          <th scope="col" style="text-align:right;">Difference</th>
+          <th scope="col" style="text-align:right;">Value (current cost)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in differences %}
+        <tr>
+          <td>{{ line.product.name }}</td>
+          <td class="fig" style="text-align:right;">{{ line.expected }}</td>
+          <td class="fig" style="text-align:right;">{{ line.counted }}</td>
+          <td class="fig" style="text-align:right;">{% if line.difference < 0 %}<span class="diff-short">{{ line.difference }}</span>{% else %}<span class="diff-over">+{{ line.difference }}</span>{% endif %}</td>
+          <td class="fig" style="text-align:right;">{% if line.value is None %}—{% else %}₱{{ line.value|floatformat:"2g" }}{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty-cell"><i class="bi bi-check2-circle" aria-hidden="true"></i>No differences: everything counted matches the system.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="stk-actions">
+    <a href="{% url 'stock:count_detail' count.pk %}" class="btn btn-ghost">Back to counting</a>
+    {% if count.is_open %}
+    <form method="post" onsubmit="return confirm('Apply this count? Stock will change by the differences shown.');">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check2-square" aria-hidden="true"></i> Apply count</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

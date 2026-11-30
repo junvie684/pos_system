@@ -1,0 +1,189 @@
+{% extends 'base.html' %}
+{% block title %}{{ count.name }} — POS{% endblock %}
+{% block page_title %}Stock{% endblock %}
+
+{% block content %}
+<style>
+  .stk-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 16px 20px 8px; }
+  .stk-head h2 { font-size: 18px; font-weight: 800; }
+  .stk-muted { color: var(--ink-3); font-size: 13px; }
+  .stk-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 0 20px 12px; }
+  .stk-bar .form-control { min-height: 36px; height: 36px; }
+  .stk-find { max-width: 340px; flex: 1 1 240px; }
+  .stk-seg { display: inline-flex; border: 1px solid var(--rule-strong); }
+  .stk-seg button { background: var(--panel); border: 0; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink-2); }
+  .stk-seg button.is-on { background: var(--ink); color: var(--paper); }
+  .stk-count-input { max-width: 110px; }
+  .diff-short { color: var(--red-ink); font-weight: 700; }
+  .diff-over { color: var(--green-ink, var(--ink)); font-weight: 700; }
+  .stk-err { color: var(--red-ink); font-size: 12px; }
+  tr.is-flash td { background: var(--paper-2); }
+  .stk-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 16px 20px; }
+</style>
+
+<div class="card table-card">
+  {% include 'stock/_tabs.html' %}
+
+  <div class="stk-head">
+    <div>
+      <h2>{{ count.name }}</h2>
+      <p class="stk-muted">
+        Started {{ count.created_at|date:"M d, Y g:i A" }}{% if count.created_by %} by {{ count.created_by.get_full_name|default:count.created_by.username }}{% endif %}
+        {% if count.status == 'applied' %} · <strong>Applied</strong> {{ count.applied_at|date:"M d, Y g:i A" }}{% if count.applied_by %} by {{ count.applied_by.get_full_name|default:count.applied_by.username }}{% endif %}{% endif %}
+        {% if count.status == 'cancelled' %} · <strong>Cancelled</strong> {{ count.cancelled_at|date:"M d, Y g:i A" }}{% endif %}
+      </p>
+    </div>
+    <div class="fig" aria-live="polite"><strong id="stk-progress">{{ summary.counted }} of {{ summary.total }}</strong> counted</div>
+  </div>
+
+  {% if count.is_open %}
+  <div class="stk-bar">
+    <div class="stk-find">
+      <label for="stk-find" class="sr-only">Scan or search an item on this count</label>
+      <input type="text" id="stk-find" class="form-control" placeholder="Scan or type a name to jump to it" autocomplete="off">
+    </div>
+    <div class="stk-seg" role="group" aria-label="Show">
+      <button type="button" data-filter="all" class="is-on">All</button>
+      <button type="button" data-filter="todo">Not counted</button>
+      <button type="button" data-filter="diff">Differences</button>
+    </div>
+    <span class="stk-err" id="stk-find-err" role="alert"></span>
+  </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col" style="text-align:right;">Expected</th>
+          <th scope="col">Counted</th>
+          <th scope="col" style="text-align:right;">Difference</th>
+        </tr>
+      </thead>
+      <tbody id="stk-lines">
+        {% for line in lines %}
+        <tr data-line="{{ line.pk }}" data-name="{{ line.product.name|lower }}" data-barcode="{{ line.product.barcode|default:'' }}" data-counted="{% if line.is_counted %}1{% endif %}" data-diff="{{ line.difference|default_if_none:'' }}">
+          <td><strong>{{ line.product.name }}</strong>{% if not line.product.is_active %} <span class="badge badge-gray">Inactive</span>{% endif %}<div class="stk-muted fig">{{ line.product.barcode|default:"No barcode" }}</div></td>
+          <td class="fig expected" style="text-align:right;">{% if line.expected is None %}—{% else %}{{ line.expected }}{% endif %}</td>
+          <td>
+            {% if count.is_open %}
+            <input type="number" class="form-control fig stk-count-input" min="0" step="1" inputmode="numeric" value="{{ line.counted|default_if_none:'' }}" aria-label="Counted {{ line.product.name }}">
+            <div class="stk-err" role="alert"></div>
+            {% else %}<span class="fig">{{ line.counted|default_if_none:"—" }}</span>{% endif %}
+          </td>
+          <td class="fig diff" style="text-align:right;">
+            {% if not line.is_counted %}<span class="stk-muted">Not counted</span>
+            {% elif line.difference < 0 %}<span class="diff-short">{{ line.difference }}</span>
+            {% elif line.difference > 0 %}<span class="diff-over">+{{ line.difference }}</span>
+            {% else %}0{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if adjustments %}
+  <div style="padding: 16px 20px 0;">
+    <h3 style="font-size:15px; font-weight:700; margin-bottom:6px;">Stock corrections made</h3>
+    <ul>
+      {% for a in adjustments %}<li>{{ a.product.name }}: <span class="fig">{% if a.quantity_change > 0 %}+{% endif %}{{ a.quantity_change }}</span> ({{ a.get_reason_display }}){% if a.note %} — {{ a.note }}{% endif %}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="stk-actions">
+    <a href="{% url 'stock:count_list' %}" class="btn btn-ghost"><i class="bi bi-arrow-left" aria-hidden="true"></i> All counts</a>
+    {% if can_cancel %}
+    <form method="post" action="{% url 'stock:cancel_count' count.pk %}" onsubmit="return confirm('Cancel this count? Stock will not change.');">
+      {% csrf_token %}<button type="submit" class="btn btn-ghost">Cancel count</button>
+    </form>
+    {% endif %}
+    {% if count.is_open and is_manager %}
+    <a href="{% url 'stock:review_count' count.pk %}" class="btn btn-primary"><i class="bi bi-check2-square" aria-hidden="true"></i> Review and apply</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if count.is_open %}
+<script>
+(() => {
+  const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const BASE = "{% url 'stock:count_detail' count.pk %}lines/";
+  const rows = [...document.querySelectorAll('#stk-lines tr[data-line]')];
+  const progress = document.getElementById('stk-progress');
+  let filter = 'all';
+
+  function paintDiff(row, line) {
+    row.dataset.counted = line.counted === null ? '' : '1';
+    row.dataset.diff = line.difference === null ? '' : line.difference;
+    row.querySelector('.expected').textContent = line.expected === null ? '—' : line.expected;
+    const d = line.difference;
+    row.querySelector('.diff').innerHTML = line.counted === null ? '<span class="stk-muted">Not counted</span>'
+      : d < 0 ? `<span class="diff-short">${d}</span>` : d > 0 ? `<span class="diff-over">+${d}</span>` : '0';
+    applyFilter();
+  }
+
+  async function save(row, input) {
+    const err = row.querySelector('.stk-err');
+    const value = input.value.trim();
+    if (value === (input.dataset.saved ?? input.defaultValue)) return;
+    err.textContent = '';
+    const fd = new FormData(); fd.append('counted', value);
+    try {
+      const res = await fetch(BASE + row.dataset.line + '/', { method: 'POST', body: fd, credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': CSRF } });
+      if (!res.ok) throw new Error('Not saved (' + res.status + '). Try again.');
+      const data = await res.json();
+      if (!data.success) { err.textContent = Object.values(data.errors).flat().map(m => m.message || m).join(' '); return; }
+      input.dataset.saved = value;
+      paintDiff(row, data.line);
+      progress.textContent = `${data.progress.counted} of ${data.progress.total}`;
+    } catch (e) { err.textContent = e.message; }
+  }
+
+  rows.forEach(row => {
+    const input = row.querySelector('.stk-count-input');
+    input.addEventListener('change', () => save(row, input));
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault(); save(row, input);
+      document.getElementById('stk-find').focus();
+    });
+  });
+
+  function applyFilter() {
+    rows.forEach(row => {
+      const show = filter === 'all' || (filter === 'todo' && !row.dataset.counted)
+        || (filter === 'diff' && row.dataset.diff !== '' && row.dataset.diff !== '0');
+      row.hidden = !show;
+    });
+  }
+  document.querySelectorAll('[data-filter]').forEach(btn => btn.addEventListener('click', () => {
+    filter = btn.dataset.filter;
+    document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('is-on', b === btn));
+    applyFilter();
+  }));
+
+  // Scan or type: jump to the item's line and put the cursor in its Counted box.
+  const find = document.getElementById('stk-find');
+  const findErr = document.getElementById('stk-find-err');
+  find.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const term = find.value.trim().toLowerCase();
+    if (!term) return;
+    const row = rows.find(r => r.dataset.barcode.toLowerCase() === term) || rows.find(r => r.dataset.name.includes(term));
+    findErr.textContent = row ? '' : 'That item isn’t on this count.';
+    if (!row) return;
+    find.value = '';
+    row.hidden = false;
+    row.classList.add('is-flash'); setTimeout(() => row.classList.remove('is-flash'), 1200);
+    row.scrollIntoView({ block: 'center' });
+    const input = row.querySelector('.stk-count-input'); input.focus(); input.select();
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}Counts — POS{% endblock %}
+{% block page_title %}Stock{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'stock:start_count' %}" class="btn btn-primary">
+    <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">Start a count</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="card table-card">
+  {% include 'stock/_tabs.html' %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Count</th>
+          <th scope="col">Status</th>
+          <th scope="col">Started</th>
+          <th scope="col" style="text-align:right;">Counted</th>
+          <th scope="col" style="text-align:right;">Short</th>
+          <th scope="col" style="text-align:right;">Over</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in counts %}
+        <tr>
+          <td><a href="{% url 'stock:count_detail' c.pk %}"><strong>{{ c.name }}</strong></a></td>
+          <td>{% if c.status == 'open' %}<span class="badge">Open</span>{% elif c.status == 'applied' %}<span class="badge badge-gray">Applied</span>{% else %}<span class="badge badge-red">Cancelled</span>{% endif %}</td>
+          <td><span class="fig">{{ c.created_at|date:"M d, Y g:i A" }}</span>{% if c.created_by %} · {{ c.created_by.get_full_name|default:c.created_by.username }}{% endif %}</td>
+          <td class="fig" style="text-align:right;">{{ c.summary.counted }} of {{ c.summary.total }}</td>
+          <td class="fig" style="text-align:right;">{% if c.summary.short_items %}{{ c.summary.short_items }} · ₱{{ c.summary.short_value|floatformat:"2g" }}{% else %}—{% endif %}</td>
+          <td class="fig" style="text-align:right;">{% if c.summary.over_items %}{{ c.summary.over_items }} · ₱{{ c.summary.over_value|floatformat:"2g" }}{% else %}—{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="empty-cell"><i class="bi bi-clipboard-check" aria-hidden="true"></i>No counts yet. Start one with a single shelf or category.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
