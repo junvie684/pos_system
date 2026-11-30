@@ -75,7 +75,7 @@
   {% for item in sale.items.all %}
   <div class="item">
     <div class="row item-name"><span>{{ item.product.name }}</span><span class="fig">₱{{ item.subtotal|floatformat:"2g" }}</span></div>
-    <div class="item-sub fig">{{ item.quantity }} × ₱{{ item.unit_price|floatformat:"2g" }}</div>
+    <div class="item-sub fig">{{ item.quantity }}{% if item.unit_factor > 1 or item.product_id in unit_products %} {{ item.unit_name }}{% endif %} × ₱{{ item.unit_price|floatformat:"2g" }}</div>
   </div>
   {% endfor %}
 

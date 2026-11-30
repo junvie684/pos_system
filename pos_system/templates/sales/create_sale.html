@@ -55,7 +55,7 @@
               data-price="{{ product.price }}"
               data-stock="{{ product.stock }}"
               data-category="{{ product.category|default:'' }}"
-              data-barcode="{{ product.barcode|default:'' }}"
+              data-barcode="{{ product.barcode|default:'' }}"{% if product.units_json %} data-base-unit="{{ product.base_unit }}" data-units="{{ product.units_json }}"{% endif %}
               onclick="tapCard(this)"
               {% if not product.is_in_stock %}disabled aria-disabled="true"{% endif %}>
         <span class="pc-top">
@@ -446,6 +446,28 @@
 }
 </style>
 
+<dialog class="unit-picker" id="unit-picker" aria-labelledby="unit-picker-title">
+  <form method="dialog">
+    <h2 id="unit-picker-title"></h2>
+    <div class="up-options" id="unit-picker-options"></div>
+    <button type="submit" class="btn btn-ghost" value="cancel">Cancel</button>
+  </form>
+</dialog>
+<style>
+.unit-picker { width: 340px; max-width: calc(100vw - 32px); padding: 0; border: 0; border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: 0 16px 40px rgba(30,36,48,.25); }
+.unit-picker::backdrop { background: rgba(30,36,48,.45); }
+.unit-picker form { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px; }
+.unit-picker h2 { font-size: 17px; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+.up-options { display: flex; flex-direction: column; gap: 6px; }
+.up-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 52px; padding: 8px 12px; text-align: left; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); cursor: pointer; transition: border-color .12s, background-color .12s; }
+.up-option:hover:not(:disabled) { border-color: var(--ink); background: var(--paper-2); }
+.up-option:focus-visible { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px var(--carbon); }
+.up-option:disabled { cursor: not-allowed; background: var(--paper-2); color: var(--ink-3); }
+.up-name { grid-column: 1; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.up-hint { grid-column: 1; font-size: 12.5px; color: var(--ink-3); }
+.up-price { grid-column: 2; grid-row: 1 / span 2; font-family: var(--font-fig); font-size: 17px; font-weight: 700; }
+</style>
+
 {% if preserved_cart %}{{ preserved_cart|json_script:"preserved-cart" }}{% endif %}
 {% if pending_sale %}{{ pending_cart|json_script:"pending-cart" }}{{ pending_removed|json_script:"pending-removed" }}{% endif %}
 {{ product_api_url|json_script:"product-api-url" }}
@@ -456,15 +478,24 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', 
 const scanInput = document.getElementById('scan-input');
 
 // ── Barcode scanner ─────────────────────────────────────────────────────────
+// Units a card can be sold in besides its base unit (cases, sacks): [] for most products.
+function cardUnits(card) {
+  try { return card.dataset.units ? JSON.parse(card.dataset.units) : []; } catch (e) { return []; }
+}
+// Barcode -> { card, unit }: the product's own barcode sells the base unit (unit null),
+// a unit's barcode (a case) sells that unit.
+function rememberBarcodes(card, map) {
+  const bc = (card.dataset.barcode || '').trim();
+  if (bc) map[bc] = { card, unit: null };
+  cardUnits(card).forEach(u => { if (u.barcode) map[u.barcode.trim()] = { card, unit: u }; });
+}
+
 // Scanner bursts: keys arrive <35ms apart and end in Enter. Outside the scan
 // field they are caught anywhere (even in Cash received or the customer list):
 // whatever they typed is undone and the product is added instead.
 function buildBarcodeMap() {
   const map = {};
-  document.querySelectorAll('.product-card[data-barcode]').forEach(card => {
-    const bc = card.dataset.barcode.trim();
-    if (bc) map[bc] = card;
-  });
+  document.querySelectorAll('.product-card[data-barcode]').forEach(card => rememberBarcodes(card, map));
   return map;
 }
 const barcodeMap = buildBarcodeMap();
@@ -496,6 +527,10 @@ function makeCard(p) {
     id: String(p.id), name: p.name, price: p.price, stock: String(stock),
     category: p.category || '', barcode: p.barcode || ''
   });
+  if (p.units && p.units.length) {
+    card.dataset.baseUnit = p.base_unit;
+    card.dataset.units = JSON.stringify(p.units);
+  }
   card.addEventListener('click', () => tapCard(card));
   if (stock <= 0) { card.disabled = true; card.setAttribute('aria-disabled', 'true'); }
   card.innerHTML =
@@ -513,10 +548,10 @@ function makeCard(p) {
 }
 
 // The on-screen card for a product if there is one, else a new one. Either way
-// its barcode is remembered so the next scan of it is instant.
+// its barcodes (and its units') are remembered so the next scan of them is instant.
 function cardFor(p) {
   const card = gridEl.querySelector('.product-card[data-id="' + esc(String(p.id)) + '"]') || makeCard(p);
-  if (card.dataset.barcode) barcodeMap[card.dataset.barcode.trim()] = card;
+  rememberBarcodes(card, barcodeMap);
   return card;
 }
 
@@ -608,7 +643,10 @@ async function onScanKey(e) {
   await searchRemote(code);
 
   const visible = [...document.querySelectorAll('.product-card')].filter(c => c.style.display !== 'none' && !c.disabled);
-  if (visible.length === 1) {
+  if (visible.length === 1 && visible[0].dataset.units) {
+    resetScan();
+    openUnitPicker(visible[0], qty);
+  } else if (visible.length === 1) {
     const added = addToCart(visible[0], qty);
     if (added) setScannerMsg('Added ' + (added > 1 ? added + ' × ' : '') + visible[0].dataset.name, 'ok');
     resetScan();
@@ -629,23 +667,32 @@ function resetScan() {
 
 async function handleBarcode(code, qty) {
   if (!code) return;
-  let card = barcodeMap[code];
-  if (!card) {
+  let hit = barcodeMap[code];
+  if (!hit) {
     const found = await fetchProducts({ barcode: code });
     if (found === null) {
       showToast('Could not reach the server to look up ' + code, 'err');
       setScannerMsg('Lookup failed for ' + code + '. Check the connection.', 'err');
       return;
     }
-    if (found.length) card = cardFor(found[0]);
+    if (found.length) {
+      const card = cardFor(found[0]);
+      // scan_unit: the code was a unit's barcode (a case), so add that unit.
+      hit = { card, unit: cardUnits(card).find(u => u.id === found[0].scan_unit) || null };
+    }
   }
-  if (!card) { showToast('Barcode not found: ' + code, 'err'); setScannerMsg('Barcode not found: ' + code, 'err'); return; }
+  if (!hit) { showToast('Barcode not found: ' + code, 'err'); setScannerMsg('Barcode not found: ' + code, 'err'); return; }
+  const card = hit.card;
   if (parseInt(card.dataset.stock) === 0) { showToast('Out of stock: ' + card.dataset.name, 'warn'); setScannerMsg('Out of stock: ' + card.dataset.name, 'warn'); return; }
-  const added = addToCart(card, qty);
+  const added = addToCart(card, qty, hit.unit);
   if (!added) return;
+  flashAdded(card, added, hit.unit);
+}
+
+function flashAdded(card, added, unit) {
   card.classList.add('flash-success');
   setTimeout(() => card.classList.remove('flash-success'), 400);
-  setScannerMsg('Added ' + (added > 1 ? added + ' × ' : '') + card.dataset.name, 'ok');
+  setScannerMsg('Added ' + (added > 1 ? added + ' × ' : '') + card.dataset.name + (unit ? ' (' + unit.name + ')' : ''), 'ok');
 }
 
 const SCAN_ICONS = { ok: 'bi-check-circle', warn: 'bi-exclamation-triangle', err: 'bi-x-circle', idle: '' };
@@ -665,10 +712,36 @@ function setScannerMsg(msg, kind) {
 document.addEventListener('DOMContentLoaded', () => scanInput.focus());
 
 // ── Cart ────────────────────────────────────────────────────────────────────
+// One line per product per unit, keyed "{product id}:{unit id or 'base'}". A line's
+// stock is its product's stock in base units, shared by all of that product's lines
+// (a case of 24 uses 24 of it). baseUnit is set only for products sold in units.
 let cart = {};
-let cartOrder = [];   // ids in the order they were added, so the receipt reads top to bottom
+let cartOrder = [];   // keys in the order they were added, so the receipt reads top to bottom
 let cartTotal = 0;
 let lastAddedId = null;
+
+const lineKey = (id, unitId) => id + ':' + (unitId || 'base');
+
+// Base units of product `id` in the cart, leaving out line `exceptKey`.
+function baseInCart(id, exceptKey) {
+  return Object.keys(cart).reduce((n, k) =>
+    n + (cart[k].id === id && k !== exceptKey ? cart[k].qty * cart[k].factor : 0), 0);
+}
+
+// The most of this line the stock allows next to the product's other lines.
+function lineMax(key) {
+  const item = cart[key];
+  return Math.max(0, Math.floor((item.stock - baseInCart(item.id, key)) / item.factor));
+}
+
+// "10" for a plain product; "50 pieces" for one sold in units.
+const stockText = item => item.baseUnit ? item.stock + ' ' + item.baseUnit + 's' : String(item.stock);
+
+// Once a product's lines fit its stock again, none of them is flagged.
+function clearShort(id) {
+  const lines = Object.values(cart).filter(item => item.id === id);
+  if (lines.length && baseInCart(id) <= lines[0].stock) lines.forEach(item => { item.hasError = false; });
+}
 
 function orderedIds() {
   const ids = cartOrder.filter(id => cart[id]);
@@ -677,34 +750,81 @@ function orderedIds() {
   return ids;
 }
 
-// Adds n of a product (default 1), never more than the stock on hand.
-// Returns how many were actually added.
-function addToCart(el, n) {
+// Adds n of a product (default 1) in `unit` (null: the base unit), never more
+// than the stock on hand. Returns how many were actually added.
+function addToCart(el, n, unit) {
   n = Math.max(1, parseInt(n) || 1);
   const stock = parseInt(el.dataset.stock);
   if (stock === 0) return 0;
   const id = el.dataset.id;
-  const have = cart[id] ? cart[id].qty : 0;
-  const add = Math.min(n, stock - have);
+  const key = lineKey(id, unit && unit.id);
+  const factor = unit ? unit.factor : 1;
+  const baseUnit = el.dataset.units ? (el.dataset.baseUnit || 'piece') : '';
+  const add = Math.min(n, Math.floor((stock - baseInCart(id)) / factor));
+  const avail = stockText({ stock, baseUnit });
   if (add <= 0) {
-    showToast('Only ' + stock + ' of ' + el.dataset.name + ' in stock', 'warn');
+    showToast('Only ' + avail + ' of ' + el.dataset.name + ' in stock', 'warn');
     return 0;
   }
-  if (add < n) showToast('Only ' + stock + ' of ' + el.dataset.name + ' in stock. Added ' + add + '.', 'warn');
-  if (cart[id]) {
-    cart[id].qty += add;
+  if (add < n) showToast('Only ' + avail + ' of ' + el.dataset.name + ' in stock. Added ' + add + '.', 'warn');
+  if (cart[key]) {
+    cart[key].qty += add;
   } else {
-    cart[id] = { id, name: el.dataset.name, price: parseFloat(el.dataset.price), qty: add, stock };
-    cartOrder.push(id);
+    cart[key] = {
+      key, id, name: el.dataset.name, qty: add, stock, baseUnit, factor,
+      unit: unit ? unit.id : null, unitName: unit ? unit.name : baseUnit,
+      price: parseFloat(unit ? unit.price : el.dataset.price)
+    };
+    cartOrder.push(key);
   }
-  lastAddedId = id;
+  lastAddedId = key;
   renderCart();
   return add;
 }
 
+// ── Unit picker: tapping a product sold in units asks which unit ──
+let picking = null;   // { card, qty } while the picker is open
+const unitPicker = document.getElementById('unit-picker');
+
+function openUnitPicker(card, qty) {
+  const base = card.dataset.baseUnit || 'piece';
+  const left = parseInt(card.dataset.stock) - baseInCart(card.dataset.id);
+  if (left <= 0) { addToCart(card, qty); return; }   // says how many are in stock
+  const options = [{ id: null, name: base, factor: 1, price: card.dataset.price }].concat(cardUnits(card));
+  picking = { card, qty };
+  document.getElementById('unit-picker-title').textContent = 'Sell ' + card.dataset.name + ' as';
+  const list = document.getElementById('unit-picker-options');
+  list.innerHTML = options.map(u =>
+      '<button type="button" class="up-option"' + (u.factor > left ? ' disabled' : '') + '>'
+    +   '<span class="up-name">' + esc(u.name) + '</span>'
+    +   (u.factor > 1 ? '<span class="up-hint">= ' + u.factor + ' ' + esc(base) + 's</span>' : '')
+    +   '<span class="up-price fig">' + peso(parseFloat(u.price)) + '</span>'
+    + '</button>').join('');
+  list.querySelectorAll('.up-option').forEach((b, i) => b.addEventListener('click', () => pickUnit(options[i])));
+  unitPicker.showModal();
+  const first = list.querySelector('.up-option:not(:disabled)');
+  if (first) first.focus();
+}
+
+function pickUnit(u) {
+  const { card, qty } = picking;
+  unitPicker.close();
+  const unit = u.id ? u : null;
+  const added = addToCart(card, qty, unit);
+  if (added) flashAdded(card, added, unit);
+}
+
+unitPicker.addEventListener('close', () => { picking = null; refocusScan(); });
+
 // Tapping a product card: a pending "50*" in the scan field adds 50.
 function tapCard(el) {
   const { qty, code } = parseScan(scanInput.value);
+  if (el.dataset.units) {
+    const n = qty > 1 && !code ? qty : 1;
+    if (n > 1) resetScan();
+    openUnitPicker(el, n);
+    return;
+  }
   if (qty > 1 && !code) {
     const added = addToCart(el, qty);
     if (added) setScannerMsg('Added ' + added + ' × ' + el.dataset.name, 'ok');
@@ -721,13 +841,14 @@ function setQty(id, value) {
   const raw = String(value).trim();
   let n = parseInt(raw, 10);
   if (raw === '' || isNaN(n) || n < 0) { renderCart(); return; }
-  if (n === 0) { delete cart[id]; renderCart(); return; }
-  if (n > item.stock) {
-    showToast('Only ' + item.stock + ' of ' + item.name + ' in stock', 'warn');
-    n = item.stock;
+  if (n === 0) { delete cart[id]; clearShort(item.id); renderCart(); return; }
+  const max = lineMax(id);
+  if (n > max) {
+    showToast('Only ' + stockText(item) + ' of ' + item.name + ' in stock', 'warn');
+    n = max;
   }
   item.qty = n;
-  if (item.hasError && n <= item.stock) item.hasError = false;
+  if (item.hasError) clearShort(item.id);
   renderCart();
 }
 
@@ -737,14 +858,15 @@ function onQtyKey(e, input, id) {
 }
 
 function changeQty(id, delta) {
-  if (!cart[id]) return;
-  if (delta > 0 && cart[id].qty >= cart[id].stock) {
-    showToast('Only ' + cart[id].stock + ' of ' + cart[id].name + ' in stock', 'warn');
+  const item = cart[id];
+  if (!item) return;
+  if (delta > 0 && item.qty >= lineMax(id)) {
+    showToast('Only ' + stockText(item) + ' of ' + item.name + ' in stock', 'warn');
     return;
   }
-  cart[id].qty += delta;
-  if (cart[id].qty <= 0) delete cart[id];
-  else if (cart[id].hasError && cart[id].qty <= cart[id].stock) cart[id].hasError = false;
+  item.qty += delta;
+  if (item.qty <= 0) delete cart[id];
+  clearShort(item.id);
   lastAddedId = delta > 0 ? id : null;
   renderCart();
 }
@@ -762,15 +884,18 @@ function renderCart() {
       const item = cart[id];
       const sub = item.price * item.qty;
       total += sub; totalItems += item.qty;
-      const err = item.hasError ? '<span class="line-err">Only ' + item.stock + ' in stock. Lower the quantity.</span>' : '';
+      const err = item.hasError ? '<span class="line-err">Only ' + esc(stockText(item)) + ' in stock. Lower the quantity.</span>' : '';
+      // Products sold in units name the line's unit: "Case (24) · ₱500.00 each".
+      const unit = item.unitName ? esc(item.unitName) + (item.factor > 1 ? ' (' + item.factor + ')' : '') + ' · ' : '';
+      const label = esc(item.name + (item.unitName ? ', ' + item.unitName : ''));
       html += '<div class="line' + (item.hasError ? ' has-error' : '') + (id === lastAddedId ? ' is-new' : '') + '" data-id="' + esc(id) + '">'
-        + '<div class="line-name">' + esc(item.name) + '<span class="line-unit">' + peso(item.price) + ' each</span>' + err + '</div>'
+        + '<div class="line-name">' + esc(item.name) + '<span class="line-unit">' + unit + peso(item.price) + ' each</span>' + err + '</div>'
         + '<div class="stepper">'
-        +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',-1)" aria-label="One less ' + esc(item.name) + '"><i class="bi bi-dash"></i></button>'
-        +   '<input type="number" class="qty" inputmode="numeric" min="0" max="' + item.stock + '" step="1" value="' + item.qty + '"'
-        +     ' aria-label="Quantity of ' + esc(item.name) + '" onfocus="this.select()"'
+        +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',-1)" aria-label="One less ' + label + '"><i class="bi bi-dash"></i></button>'
+        +   '<input type="number" class="qty" inputmode="numeric" min="0" max="' + lineMax(id) + '" step="1" value="' + item.qty + '"'
+        +     ' aria-label="Quantity of ' + label + '" onfocus="this.select()"'
         +     ' onchange="setQty(\'' + esc(id) + '\', this.value)" onkeydown="onQtyKey(event, this, \'' + esc(id) + '\')">'
-        +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',1)" aria-label="One more ' + esc(item.name) + '"><i class="bi bi-plus"></i></button>'
+        +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',1)" aria-label="One more ' + label + '"><i class="bi bi-plus"></i></button>'
         + '</div>'
         + '<span class="line-sub">' + peso(sub) + '</span>'
         + '</div>';
@@ -902,6 +1027,7 @@ function buildItemFields() {
   Object.values(cart).forEach(item => {
     html += '<input type="hidden" name="items-' + i + '-product" value="' + esc(item.id) + '">'
           + '<input type="hidden" name="items-' + i + '-quantity" value="' + item.qty + '">'
+          + '<input type="hidden" name="items-' + i + '-unit" value="' + esc(item.unit || '') + '">'
           + '<input type="hidden" name="items-' + i + '-unit_price" value="' + item.price + '">';
     i++;
   });
@@ -1014,6 +1140,18 @@ if ('IntersectionObserver' in window) {
 
 renderCart();
 
+// A cart line from the server (held sale or failed checkout); unit fields only
+// come for products sold in units.
+function serverLine(item, stock, hasError) {
+  const key = lineKey(String(item.product_id), item.unit_id);
+  return {
+    key, id: String(item.product_id), name: item.name, price: item.unit_price,
+    qty: item.quantity, stock, hasError,
+    unit: item.unit_id || null, unitName: item.unit_name || '',
+    factor: item.factor || 1, baseUnit: item.base_unit || ''
+  };
+}
+
 // ── Load pending sale if resuming ───────────────────────────────────────────
 {% if pending_sale %}
 (function() {
@@ -1022,14 +1160,13 @@ renderCart();
   const removed = JSON.parse(document.getElementById('pending-removed').textContent);
   let repriced = 0;
   held.forEach(item => {
-    cart[item.product_id] = {
-      id: item.product_id, name: item.name, price: item.unit_price,
-      qty: item.quantity, stock: item.stock,
-      hasError: item.quantity > item.stock
-    };
-    cartOrder.push(item.product_id);
+    const line = serverLine(item, item.stock, false);
+    cart[line.key] = line;
+    cartOrder.push(line.key);
     if (item.price_changed) repriced++;
   });
+  // Flag every line of a product whose lines together need more than its stock.
+  Object.values(cart).forEach(line => { line.hasError = baseInCart(line.id) > line.stock; });
   renderCart();
   if (removed.length) {
     showToast('Removed (no longer sold): ' + removed.join(', '), 'warn');
@@ -1074,15 +1211,10 @@ renderCart();
   preserved.forEach(item => {
     const card = document.querySelector('.product-card[data-id="' + item.product_id + '"]');
     const currentStock = card ? parseInt(card.dataset.stock) : item.stock;
-    cart[item.product_id] = {
-      id: String(item.product_id),
-      name: item.name,
-      price: item.unit_price,
-      qty: item.quantity,            // keep the original quantity so the cashier sees the problem
-      stock: currentStock,
-      hasError: item.has_error || false
-    };
-    cartOrder.push(String(item.product_id));
+    // Keeps the original quantity so the cashier sees the problem.
+    const line = serverLine(item, currentStock, item.has_error || false);
+    cart[line.key] = line;
+    cartOrder.push(line.key);
     if (item.has_error) errorCount++;
   });
   renderCart();

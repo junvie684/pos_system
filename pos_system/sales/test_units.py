@@ -1,0 +1,164 @@
+"""Selling in units (a case of 24 soaps) at the till, on held sales and on the receipt."""
+from decimal import Decimal
+
+from django.test import TestCase
+
+from products.models import Product, ProductUnit
+from products.units import UNAVAILABLE
+from sales.models import Sale, SaleItem
+from tenants.middleware import tenant_context
+from tenants.test_utils import make_product, make_sale, make_tenant, make_user, pos_login, sale_post
+
+CASE_BARCODE = '4800000000999'
+
+
+def unit_post(lines, **kwargs):
+    """lines: (product, qty, unit or None); sale_post plus each line's items-N-unit."""
+    data = sale_post([(product, qty, '0') for product, qty, _ in lines], **kwargs)
+    for i, (_, _, unit) in enumerate(lines):
+        data[f'items-{i}-unit'] = str(unit.pk) if unit else ''
+    return data
+
+
+class UnitSaleTestBase(TestCase):
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.cashier = make_user(self.tenant, 'cashier1')
+        self.soap = make_product(self.tenant, name='Soap', price='25.00', stock=50)
+        Product.all_objects.filter(pk=self.soap.pk).update(cost=Decimal('10.4167'))
+        self.case = ProductUnit.all_objects.create(
+            tenant_id=self.tenant.id, product=self.soap, name='Case', factor=24,
+            price=Decimal('500.00'), barcode=CASE_BARCODE)
+        pos_login(self.client, self.cashier)
+
+    def sale_total(self):
+        with tenant_context(self.tenant.id):
+            return Sale.objects.get().total
+
+    def stock(self, product=None):
+        return Product.all_objects.get(pk=(product or self.soap).pk).stock
+
+
+class SellInUnitsTests(UnitSaleTestBase):
+    def test_sell_a_case(self):
+        self.client.post('/new/', unit_post([(self.soap, 1, self.case)], cash_tendered='500.00'))
+        self.assertEqual(self.stock(), 26)
+        item = SaleItem.all_objects.get()
+        self.assertEqual((item.quantity, item.unit_id, item.unit_name, item.unit_factor, item.base_quantity),
+                         (1, self.case.pk, 'Case', 24, 24))
+        self.assertEqual(item.unit_price, Decimal('500.00'))
+        self.assertEqual(item.unit_cost, Decimal('250.00'))
+        self.assertEqual(self.sale_total(), Decimal('500.00'))
+
+    def test_base_line_snapshots_the_base_unit(self):
+        self.client.post('/new/', unit_post([(self.soap, 2, None)], cash_tendered='50.00'))
+        item = SaleItem.all_objects.get()
+        self.assertEqual((item.unit_id, item.unit_name, item.unit_factor, item.base_quantity),
+                         (None, 'piece', 1, 2))
+        self.assertEqual((item.unit_price, item.unit_cost), (Decimal('25.00'), Decimal('10.42')))
+
+    def test_base_and_case_share_stock(self):
+        resp = self.client.post('/new/', unit_post(
+            [(self.soap, 1, self.case), (self.soap, 30, None)], cash_tendered='1250.00'), follow=True)
+        self.assertContains(resp, 'requested 54 pieces, only 50 in stock')
+        self.assertFalse(Sale.all_objects.exists())
+        self.assertFalse(SaleItem.all_objects.exists())
+        self.assertEqual(self.stock(), 50)
+
+    def test_case_and_pieces_are_two_lines(self):
+        self.client.post('/new/', unit_post(
+            [(self.soap, 1, self.case), (self.soap, 20, None), (self.soap, 6, None)], cash_tendered='1150.00'))
+        self.assertEqual(self.stock(), 0)
+        lines = sorted(SaleItem.all_objects.values_list('unit_name', 'quantity', 'base_quantity'))
+        self.assertEqual(lines, [('Case', 1, 24), ('piece', 26, 26)])
+        self.assertEqual(self.sale_total(), Decimal('1150.00'))
+
+    def test_foreign_or_inactive_unit_refused(self):
+        rice = make_product(self.tenant, name='Rice', price='50.00', stock=500)
+        sack = ProductUnit.all_objects.create(
+            tenant_id=self.tenant.id, product=rice, name='Sack', factor=25, price=Decimal('1200.00'))
+        resp = self.client.post('/new/', unit_post([(self.soap, 1, sack)], cash_tendered='1200.00'), follow=True)
+        self.assertContains(resp, UNAVAILABLE)
+
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(is_active=False)
+        resp = self.client.post('/new/', unit_post([(self.soap, 1, self.case)], cash_tendered='500.00'), follow=True)
+        self.assertContains(resp, UNAVAILABLE)
+
+        data = unit_post([(self.soap, 1, None)], cash_tendered='25.00')
+        data['items-0-unit'] = 'case'
+        resp = self.client.post('/new/', data, follow=True)
+        self.assertContains(resp, UNAVAILABLE)
+
+        self.assertFalse(Sale.all_objects.exists())
+        self.assertEqual((self.stock(), self.stock(rice)), (50, 500))
+
+
+class TillUnitsTests(UnitSaleTestBase):
+    def test_unit_barcode_in_payload_and_lookup(self):
+        [hit] = self.client.get('/api/products/', {'barcode': CASE_BARCODE}).json()['products']
+        self.assertEqual(hit['id'], self.soap.pk)
+        self.assertEqual(hit['scan_unit'], self.case.pk)
+        self.assertEqual(hit['base_unit'], 'piece')
+        self.assertEqual(hit['units'], [{'id': self.case.pk, 'name': 'Case', 'factor': 24,
+                                         'price': '500.00', 'barcode': CASE_BARCODE}])
+
+        Product.all_objects.filter(pk=self.soap.pk).update(barcode='4800000000111')
+        [hit] = self.client.get('/api/products/', {'barcode': '4800000000111'}).json()['products']
+        self.assertIsNone(hit.get('scan_unit'))
+
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(is_active=False)
+        self.assertEqual(self.client.get('/api/products/', {'barcode': CASE_BARCODE}).json()['products'], [])
+
+    def test_grid_cards_carry_units_only_when_the_product_has_some(self):
+        plain = make_product(self.tenant, name='Candle', price='15.00', stock=5)
+        page = self.client.get('/new/').content.decode()
+        soap_card = page[page.index(f'data-id="{self.soap.pk}"'):][:900]
+        plain_card = page[page.index(f'data-id="{plain.pk}"'):][:900]
+        self.assertIn('data-units=', soap_card)
+        self.assertIn(CASE_BARCODE, soap_card)
+        self.assertNotIn('data-units=', plain_card.split('</button>')[0])
+
+    def test_held_sale_keeps_unit(self):
+        self.client.post('/new/', unit_post([(self.soap, 1, self.case)], status='pending'))
+        held = Sale.all_objects.get(status='pending')
+        self.assertEqual(self.stock(), 50)
+
+        ctx = self.client.get(f'/pending/{held.pk}/resume/').context
+        [line] = ctx['pending_cart']
+        self.assertEqual((line['product_id'], line['unit_id'], line['unit_name'], line['factor']),
+                         (str(self.soap.pk), self.case.pk, 'Case', 24))
+        self.assertEqual((line['quantity'], line['unit_price'], line['price_changed']), (1, 500.0, False))
+
+        ProductUnit.all_objects.filter(pk=self.case.pk).update(is_active=False)
+        ctx = self.client.get(f'/pending/{held.pk}/resume/').context
+        self.assertEqual(ctx['pending_cart'], [])
+        self.assertEqual(ctx['pending_removed'], ['Soap (Case)'])
+
+    def test_completing_a_held_case_deducts_its_base_quantity(self):
+        self.client.post('/new/', unit_post([(self.soap, 1, self.case)], status='pending'))
+        held = Sale.all_objects.get(status='pending')
+        self.client.post(f'/pending/{held.pk}/resume/', unit_post([(self.soap, 1, self.case)], cash_tendered='500.00'))
+        held.refresh_from_db()
+        self.assertEqual(held.status, 'completed')
+        self.assertEqual(self.stock(), 26)
+
+    def test_receipt_shows_unit_only_when_needed(self):
+        self.client.post('/new/', unit_post([(self.soap, 1, self.case), (self.soap, 2, None)], cash_tendered='550.00'))
+        receipt = self.client.get(f'/receipt/{Sale.all_objects.get().pk}/').content.decode()
+        self.assertIn('1 Case × ₱500.00', receipt)
+        self.assertIn('2 piece × ₱25.00', receipt)
+
+        candle = make_product(self.tenant, name='Candle', price='15.00', stock=5)
+        sale = make_sale(self.tenant, self.cashier, candle, qty=2)
+        receipt = self.client.get(f'/receipt/{sale.pk}/').content.decode()
+        self.assertIn('<div class="item-sub fig">2 × ₱15.00</div>', receipt)
+
+    def test_best_sellers_rank_by_base_quantity(self):
+        rice = make_product(self.tenant, name='Rice', price='50.00', stock=500)
+        cases = Sale.all_objects.create(tenant_id=self.tenant.id, cashier=self.cashier, status='completed')
+        SaleItem.all_objects.create(tenant_id=self.tenant.id, sale=cases, product=self.soap, quantity=2,
+                                    unit=self.case, unit_name='Case', unit_factor=24,
+                                    unit_price=Decimal('500.00'))
+        make_sale(self.tenant, self.cashier, rice, qty=30)
+        products = self.client.get('/new/').context['products']
+        self.assertEqual([(p.name, p.best_rank) for p in products[:2]], [('Soap', 1), ('Rice', 2)])

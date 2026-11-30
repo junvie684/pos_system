@@ -33,9 +33,11 @@ def _active_units(product):
     return list(ProductUnit.all_objects.filter(product=product, is_active=True))
 
 
-def unit_payloads(product):
+def unit_payloads(product, units=None):
+    """`units`: the product's active units if already fetched (e.g. prefetched for a grid)."""
+    units = _active_units(product) if units is None else units
     return [{'id': u.pk, 'name': u.name, 'factor': u.factor, 'price': f'{u.price:.2f}',
-             'barcode': u.barcode or ''} for u in _active_units(product)]
+             'barcode': u.barcode or ''} for u in units]
 
 
 def resolve_unit(product, unit_id):

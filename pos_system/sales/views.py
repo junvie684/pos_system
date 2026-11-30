@@ -7,10 +7,11 @@ from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 
 from customers.models import Customer
-from products.models import Product, Category
+from products.models import Product, Category, ProductUnit
+from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
 from .models import Sale, SaleItem
 from django.db import IntegrityError, transaction
-from django.db.models import F, DecimalField
+from django.db.models import F, DecimalField, Prefetch
 
 from django.db.models import Value, IntegerField, Q as DQ
 
@@ -299,14 +300,20 @@ def _pos_screen_context():
         Product.objects
         .filter(is_active=True)
         .select_related('category')
+        .prefetch_related(Prefetch('units', queryset=ProductUnit.all_objects.filter(is_active=True),
+                                   to_attr='active_units'))
         .annotate(
+            # In base units, so a case of 24 counts as 24.
             total_sold=Coalesce(
-                Sum('saleitem__quantity', filter=DQ(saleitem__sale__status='completed')),
+                Sum('saleitem__base_quantity', filter=DQ(saleitem__sale__status='completed')),
                 Value(0), output_field=IntegerField()
             )
         )
         .order_by('name')
     )
+    for product in products:
+        # Cards of products sold in units carry them for the till's unit picker.
+        product.units_json = json.dumps(unit_payloads(product, product.active_units)) if product.active_units else ''
     sold = sorted((p for p in products if p.total_sold > 0), key=lambda p: -p.total_sold)
     top = sold[:TOP_SELLERS]
     for rank, product in enumerate(top, start=1):
@@ -337,9 +344,9 @@ def _pop_preserved(session):
 
 def _parse_lines(post):
     """
-    [(product_id, qty)] from the cart's items-N-* fields. Client prices are ignored.
-    Repeated products are merged into one line so stock is checked against the
-    real total quantity (in first-seen order).
+    [(product_id, unit_id, qty)] from the cart's items-N-* fields; unit_id None is the
+    product's base unit. Client prices are ignored. Repeats of a product in the same
+    unit are merged into one line (in first-seen order).
     """
     try:
         total_forms = min(int(post.get('items-TOTAL_FORMS', 0)), 1000)
@@ -352,9 +359,50 @@ def _parse_lines(post):
             qty = int(post.get(f'items-{i}-quantity', ''))
         except ValueError:
             continue
+        unit_raw = (post.get(f'items-{i}-unit') or '').strip()
+        try:
+            unit_id = int(unit_raw) if unit_raw else None
+        except ValueError:
+            unit_id = 0  # matches no unit, so checkout refuses the line
         if qty > 0:
-            merged[product_id] = merged.get(product_id, 0) + qty
-    return list(merged.items())
+            key = (product_id, unit_id)
+            merged[key] = merged.get(key, 0) + qty
+    return [(pid, unit_id, qty) for (pid, unit_id), qty in merged.items()]
+
+
+def _resolve_lines(lines, products):
+    """
+    ([(product, unit, qty)], {product_id: base quantity}, bad) for lines whose product is
+    in `products`; unit None is the base unit. `bad` counts lines whose unit isn't one of
+    the product's active units: those are left out.
+    """
+    resolved, base_totals, bad = [], {}, 0
+    for pid, unit_id, qty in lines:
+        product = products.get(pid)
+        if product is None:
+            continue
+        try:
+            unit = resolve_unit(product, unit_id)
+        except UnitError:
+            bad += 1
+            continue
+        resolved.append((product, unit, qty))
+        base_totals[pid] = base_totals.get(pid, 0) + qty * (unit.factor if unit else 1)
+    return resolved, base_totals, bad
+
+
+def _cart_unit_fields(product, unit):
+    """What the New Sale cart needs to show and post a line of a product sold in units."""
+    return {'unit_id': unit.pk if unit else None,
+            'unit_name': unit.name if unit else product.base_unit,
+            'factor': unit.factor if unit else 1,
+            'base_unit': product.base_unit}
+
+
+def _with_units(product_ids):
+    """Ids of these products that have active units."""
+    return set(ProductUnit.objects.filter(product_id__in=list(product_ids), is_active=True)
+               .values_list('product_id', flat=True))
 
 
 def _settle_payment(sale, status, method, tendered_raw, reference, total):
@@ -473,32 +521,43 @@ def _checkout(request, pending_sale=None):
     if customer_id and str(customer_id).isdigit():
         customer = Customer.objects.filter(pk=customer_id).first()
 
-    # Pre-check stock so the cashier sees every shortfall at once.
+    # Pre-check stock so the cashier sees every shortfall at once, in base units summed
+    # over every line of a product (a case and loose pieces share one stock).
     # (Re-enforced under row locks + the stock >= 0 DB constraint below.)
-    products = Product.objects.filter(pk__in={pid for pid, _ in lines}, is_active=True).in_bulk()
-    cart, stock_errors = [], []
-    for pid, qty in lines:
-        product = products.get(pid)
-        if product is None:
-            continue
-        short = status == 'completed' and product.stock < qty
-        if short:
-            stock_errors.append((product.name, qty, product.stock))
-        cart.append({
-            'product_id': str(pid),
+    product_ids = {pid for pid, _, _ in lines}
+    products = Product.objects.filter(pk__in=product_ids, is_active=True).in_bulk()
+    resolved, base_totals, bad_units = _resolve_lines(lines, products)
+    with_units = _with_units(products)
+    short = {pid for pid, need in base_totals.items()
+             if status == 'completed' and products[pid].stock < need}
+    cart = []
+    for product, unit, qty in resolved:
+        line = {
+            'product_id': str(product.pk),
             'name': product.name,
             'quantity': qty,
-            'unit_price': float(product.price),  # display only
+            'unit_price': float(unit.price if unit else product.price),  # display only
             'stock': product.stock,
-            'has_error': short,
-        })
+            'has_error': product.pk in short,
+        }
+        if product.pk in with_units:
+            line.update(_cart_unit_fields(product, unit))
+        cart.append(line)
 
-    if stock_errors:
+    if bad_units:
+        return fail(UNAVAILABLE, cart)
+
+    if short:
         if not is_ajax:
-            for name, requested, available in stock_errors:
+            for pid, requested in base_totals.items():
+                if pid not in short:
+                    continue
+                product = products[pid]
+                if pid in with_units:
+                    requested = f'{requested} {product.base_unit}s'
                 messages.error(
                     request,
-                    f'"{name}" — requested {requested}, only {available} in stock. '
+                    f'"{product.name}" — requested {requested}, only {product.stock} in stock. '
                     f'Reduce quantity or remove from cart.'
                 )
         return fail(None, cart)
@@ -521,18 +580,34 @@ def _checkout(request, pending_sale=None):
                 sale.idempotency_key = idempotency_key  # unique: a concurrent duplicate fails here
             sale.save()
 
-            total = Decimal('0.00')
-            for pid, qty in lines:
+            # Lock every product in pk order (two checkouts sharing products can't
+            # deadlock), then resolve the units again under the locks.
+            locked = {}
+            for pid in sorted(product_ids):
                 try:
-                    product = Product.objects.select_for_update().get(pk=pid, is_active=True)
+                    locked[pid] = Product.objects.select_for_update().get(pk=pid, is_active=True)
                 except Product.DoesNotExist:
                     raise CheckoutError('A product in the sale no longer exists or is inactive.')
-                if status == 'completed':
-                    Product.objects.filter(pk=pid).update(stock=F('stock') - qty)
+            resolved, base_totals, bad_units = _resolve_lines(lines, locked)
+            if bad_units:
+                raise CheckoutError(UNAVAILABLE)
+            if status == 'completed':
+                for pid in sorted(base_totals):
+                    Product.objects.filter(pk=pid).update(stock=F('stock') - base_totals[pid])
+
+            total = Decimal('0.00')
+            for product, unit, qty in resolved:
                 # Price and cost as they stand now; a held sale gets fresh ones when completed.
-                SaleItem.objects.create(sale=sale, product=product, quantity=qty,
-                                        unit_price=product.price, unit_cost=product.cost)
-                total += product.price * qty
+                # Both are per sold unit: a case costs 24 pieces' cost.
+                factor = unit.factor if unit else 1
+                price = unit.price if unit else product.price
+                SaleItem.objects.create(
+                    sale=sale, product=product, quantity=qty, unit=unit,
+                    unit_name=unit.name if unit else product.base_unit,
+                    unit_factor=factor, base_quantity=qty * factor, unit_price=price,
+                    unit_cost=None if product.cost is None else round(product.cost * factor, 2),
+                )
+                total += price * qty
 
             _settle_payment(sale, status, payment_method, tendered_raw, reference, total)
             if status == 'completed':
@@ -574,6 +649,8 @@ def _product_payload(product):
         'barcode': product.barcode or '',
         'category': product.category.name if product.category else '',
         'band': product.stock_band,   # 'out' / 'low' / 'in', by the product's reorder level
+        'base_unit': product.base_unit,
+        'units': unit_payloads(product),
     }
 
 
@@ -588,9 +665,17 @@ def product_lookup(request):
     barcode = request.GET.get('barcode', '').strip()
     query = request.GET.get('q', '').strip()
     products = Product.objects.filter(is_active=True).select_related('category')
+    scan_unit = None
 
     if barcode:
-        products = products.filter(barcode=barcode)[:1]
+        hits = list(products.filter(barcode=barcode)[:1])
+        if not hits:
+            # A unit's barcode (a case) finds its product, and says which unit to add.
+            unit = (ProductUnit.objects.filter(barcode=barcode, is_active=True, product__in=products)
+                    .select_related('product__category').first())
+            if unit:
+                hits, scan_unit = [unit.product], unit.pk
+        products = hits
     elif query:
         products = products.filter(
             Q(name__icontains=query) | Q(barcode__icontains=query) | Q(category__name__icontains=query)
@@ -598,7 +683,10 @@ def product_lookup(request):
     else:
         products = []
 
-    return JsonResponse({'products': [_product_payload(p) for p in products]})
+    payloads = [_product_payload(p) for p in products]
+    if scan_unit:
+        payloads[0]['scan_unit'] = scan_unit
+    return JsonResponse({'products': payloads})
 
 
 # ─── Create Sale (POS) ───────────────────────────────────────
@@ -656,20 +744,31 @@ def resume_sale(request, pk):
 
     # Show what will actually be charged: checkout re-prices from the product,
     # so the cart must use today's price, not the price when the sale was held.
+    # A line in a unit that is no longer sold is dropped like an inactive product.
     pending_cart, pending_removed = [], []
-    for item in sale.items.select_related('product'):
-        product = item.product
+    items = list(sale.items.select_related('product', 'unit'))
+    with_units = _with_units({item.product_id for item in items})
+    for item in items:
+        product, unit = item.product, item.unit
         if not product.is_active:
             pending_removed.append(product.name)
             continue
-        pending_cart.append({
+        # Its unit was deactivated, or removed (the line still has the unit's factor).
+        if (unit is not None and not unit.is_active) or (unit is None and item.unit_factor > 1):
+            pending_removed.append(f'{product.name} ({item.unit_name})')
+            continue
+        price = unit.price if unit else product.price
+        line = {
             'product_id': str(product.pk),
             'name': product.name,
-            'unit_price': float(product.price),  # display only
+            'unit_price': float(price),  # display only
             'quantity': item.quantity,
             'stock': product.stock,
-            'price_changed': product.price != item.unit_price,
-        })
+            'price_changed': price != item.unit_price,
+        }
+        if product.pk in with_units:
+            line.update(_cart_unit_fields(product, unit))
+        pending_cart.append(line)
 
     return render(request, 'sales/create_sale.html', {
         **_pos_screen_context(),
@@ -922,10 +1021,14 @@ def receipt(request, sale_id):
 
     vatable_sale = sale.total / Decimal('1.12')
     vat_amount = sale.total - vatable_sale
+    # Lines name their unit only for products sold in units, so plain products read as before.
+    unit_products = set(ProductUnit.objects.filter(product__saleitem__sale=sale)
+                        .values_list('product_id', flat=True))
 
     return render(request, 'sales/receipt.html', {
         'sale': sale,
         'tenant': tenant,
+        'unit_products': unit_products,
         'vatable_sale': vatable_sale,
         'vat_amount': vat_amount,
     })
