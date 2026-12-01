@@ -74,11 +74,14 @@
 
   {% for item in sale.items.all %}
   <div class="item">
-    <div class="row item-name"><span>{{ item.product.name }}</span><span class="fig">₱{{ item.subtotal|floatformat:"2g" }}</span></div>
+    <div class="row item-name"><span>{{ item.product.name }}</span><span class="fig">₱{{ item.gross|default:item.subtotal|floatformat:"2g" }}</span></div>
     <div class="item-sub fig">{{ item.quantity }}{% if item.unit_factor > 1 or item.product_id in unit_products %} {{ item.unit_name }}{% endif %} × ₱{{ item.unit_price|floatformat:"2g" }}</div>
+    {% if item.line_discount %}<div class="item-sub fig">Less: {{ item.line_discount.label }} −₱{{ item.line_discount.amount|floatformat:"2g" }}</div>{% endif %}
   </div>
   {% endfor %}
 
+  {% for d in sale_discounts %}<div class="row item-sub"><span>Less: {{ d.label }} (whole sale)</span><span class="fig">−₱{{ d.amount|floatformat:"2g" }}</span></div>{% endfor %}
+  {% if sale.discount_total > 0 %}<div class="row item-sub"><span>Total discount</span><span class="fig">₱{{ sale.discount_total|floatformat:"2g" }}</span></div>{% endif %}
   <div class="rule-total"></div>
   <div class="row total"><span>TOTAL</span><span class="fig">₱{{ sale.total|floatformat:"2g" }}</span></div>
   {% with refunds=sale.refunds.all %}{% if refunds %}

@@ -1201,13 +1201,23 @@ def refund_sale(request, pk):
 
 @pos_login_required
 def receipt(request, sale_id):
-    sale = get_object_or_404(Sale, pk=sale_id)
+    sale = get_object_or_404(Sale.objects.prefetch_related('items__product', 'discounts'), pk=sale_id)
 
     try:
         tenant_id = request.session.get('tenant_id')
         tenant = Tenant.objects.get(id=tenant_id)
     except Exception:
         return redirect('/accounts/login/')
+
+    # One query for the discounts: each line gets its own, the rest is whole-sale.
+    line_discounts, sale_discounts = {}, []
+    for d in sale.discounts.all():
+        if d.sale_item_id:
+            line_discounts[d.sale_item_id] = d
+        else:
+            sale_discounts.append(d)
+    for item in sale.items.all():
+        item.line_discount = line_discounts.get(item.pk)
 
     vatable_sale = sale.total / Decimal('1.12')
     vat_amount = sale.total - vatable_sale
@@ -1219,6 +1229,7 @@ def receipt(request, sale_id):
         'sale': sale,
         'tenant': tenant,
         'unit_products': unit_products,
+        'sale_discounts': sale_discounts,
         'vatable_sale': vatable_sale,
         'vat_amount': vat_amount,
     })
