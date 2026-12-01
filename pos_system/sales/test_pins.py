@@ -107,6 +107,23 @@ class PinTests(TestCase):
         with self.assertRaisesMessage(ApprovalError, 'Pick a manager.'):
             self.verify('1234')
 
+    def test_new_pin_after_clear_gets_a_fresh_count(self):
+        def wrong():
+            self.attempts().update(created_at=timezone.now() - timedelta(minutes=30))
+            with self.assertRaisesMessage(ApprovalError, 'Wrong PIN.'):
+                self.verify('0000')
+        for _ in range(10):
+            wrong()
+        self.assertEqual(profile_of(self.manager).discount_pin, '')
+        set_pin(profile_of(self.manager), '5678')
+        wrong()
+        self.assertNotEqual(profile_of(self.manager).discount_pin, '')
+        for _ in range(8):
+            wrong()
+        self.assertNotEqual(profile_of(self.manager).discount_pin, '')
+        wrong()
+        self.assertEqual(profile_of(self.manager).discount_pin, '')
+
 
 class PageTests(TestCase):
     def setUp(self):

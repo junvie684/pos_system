@@ -82,9 +82,13 @@ def verify_approval(*, cashier, manager_id, pin, tenant_id):
     with transaction.atomic():
         row = DiscountPinAttempt.all_objects.create(
             tenant_id=tenant_id, cashier=cashier, manager=manager, succeeded=False)
+        # Only tries against the current PIN count: start after the last clear.
+        last_clear = (DiscountPinAttempt.all_objects
+                      .filter(tenant_id=tenant_id, manager=manager, pin_cleared=True)
+                      .order_by('-pk').values_list('pk', flat=True).first())
         failures = DiscountPinAttempt.all_objects.filter(
             tenant_id=tenant_id, manager=manager, succeeded=False,
-            created_at__gt=now - MANAGER_WINDOW).count()
+            created_at__gt=now - MANAGER_WINDOW, pk__gt=last_clear or 0).count()
         if failures >= MANAGER_TRIES:
             clear_pin(profile)
             row.pin_cleared = True
