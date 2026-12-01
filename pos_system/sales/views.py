@@ -12,6 +12,7 @@ from products.models import Product, Category, ProductUnit
 from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
 from .discounts import DiscountError, _money, compute, needs_approval, parse_discount, refund_share
 from .models import REASONS, Sale, SaleDiscount, SaleItem
+from .money import line_net
 from .pins import ApprovalError, approvers, verify_approval
 from django.db import IntegrityError, transaction
 from django.db.models import F, DecimalField, Prefetch
@@ -276,7 +277,7 @@ def _cashier_today(user):
     sales = Sale.objects.filter(cashier=user, status='completed', created_at__date=timezone.localdate())
     count = sales.count()
     total = SaleItem.objects.filter(sale__in=sales).aggregate(
-        t=Coalesce(Sum(F('quantity') * F('unit_price')), Value(Decimal('0')), output_field=DecimalField())
+        t=Coalesce(Sum(line_net()), Value(Decimal('0')), output_field=DecimalField())
     )['t']
     return {'today_count': count, 'today_total': total}
 
@@ -1049,12 +1050,12 @@ def sale_history(request):
 
     completed = sales.filter(status='completed')
     filtered_total = SaleItem.objects.filter(sale__in=completed).aggregate(
-        t=Coalesce(Sum(F('quantity') * F('unit_price')), Value(Decimal('0')), output_field=DecimalField())
+        t=Coalesce(Sum(line_net()), Value(Decimal('0')), output_field=DecimalField())
     )['t']
     # Less money already handed back on sales that are only partly refunded.
     from .models import RefundItem
     filtered_total -= RefundItem.objects.filter(refund__sale__in=completed).aggregate(
-        t=Coalesce(Sum(F('quantity') * F('unit_price')), Value(Decimal('0')), output_field=DecimalField())
+        t=Coalesce(Sum(line_net()), Value(Decimal('0')), output_field=DecimalField())
     )['t']
     filtered_count = completed.count()
     refunded_count = sales.filter(status='refunded').count()

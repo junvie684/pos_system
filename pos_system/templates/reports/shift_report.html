@@ -83,6 +83,11 @@
       <div class="cc-kpi"><span class="cc-k">Refunds given</span><span class="cc-v fig{% if refund_count %} is-neg{% endif %}">{% if total_refunds %}− {% endif %}₱{{ total_refunds|floatformat:"2g" }}</span></div>
     </div>
 
+    <section class="card cc-card cc-disc" aria-label="Discounts given">
+      <div class="cc-line"><span>Discounts <span class="cc-muted fig">({{ discount_count }})</span></span><span class="fig">₱{{ discount_total|floatformat:"2g" }}</span></div>
+      <p class="cc-foot">Given on this day's sales and already taken off total sales.</p>
+    </section>
+
     <section class="card cc-card" aria-labelledby="methods-h">
       <div class="cc-head">
         <h2 id="methods-h">By payment method</h2>
@@ -143,6 +148,8 @@
 .cc-line .fig { font-weight: 700; color: var(--ink); white-space: nowrap; }
 .cc-line.is-in .fig { color: var(--green); }
 .cc-line.is-out .fig { color: var(--red-ink); }
+.cc-disc .cc-line { padding: 0; border-bottom: 0; }
+.cc-disc .cc-foot { margin-top: 8px; padding-top: 8px; }
 .cc-expected { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--ink); font-size: 15px; font-weight: 700; }
 .cc-expected .fig { font-size: 38px; line-height: 1; letter-spacing: -1.4px; }
 .cc-count { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--carbon-rule); }
@@ -238,6 +245,7 @@
       {% endfor %}
       <div class="pos-line pos-bold"><span>Total sales</span><span>₱{{ total_sales|floatformat:2 }}</span></div>
       {% if refund_count %}<div class="pos-line"><span>Refunds given ({{ refund_count }})</span><span>−₱{{ total_refunds|floatformat:2 }}</span></div>{% endif %}
+      {% if discount_count %}<div class="pos-line"><span>Discounts ({{ discount_count }})</span><span>₱{{ discount_total|floatformat:2 }}</span></div>{% endif %}
     </div>
     <div class="pos-divider">═══════════════════════</div>
     <div class="pos-footer">

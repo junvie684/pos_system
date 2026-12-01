@@ -276,6 +276,7 @@ from .forms import ProductForm
 
 from receiving.models import DeliveryLine
 from receiving.services import LATEST_FIRST
+from sales.money import line_net
 from stock.models import StockAdjustment
 from sales.models import SaleItem
 
@@ -316,7 +317,7 @@ def product_sales_history(request, product_id):
             period=TruncMonth('sale__created_at')
         ).values('period').annotate(
             units_sold=Sum('base_quantity'),
-            revenue=Sum(F('quantity') * F('unit_price')),
+            revenue=Sum(line_net()),
             transactions=Count('sale', distinct=True)
         ).order_by('period')
 
@@ -327,7 +328,7 @@ def product_sales_history(request, product_id):
             period=TruncDate('sale__created_at')
         ).values('period').annotate(
             units_sold=Sum('base_quantity'),
-            revenue=Sum(F('quantity') * F('unit_price')),
+            revenue=Sum(line_net()),
             transactions=Count('sale', distinct=True)
         ).order_by('period')
 
@@ -344,7 +345,7 @@ def product_sales_history(request, product_id):
     # Totals
     totals = items.aggregate(
         total_units=Sum('base_quantity'),
-        total_revenue=Sum(F('quantity') * F('unit_price')),
+        total_revenue=Sum(line_net()),
         total_transactions=Count('sale', distinct=True)
     )
 

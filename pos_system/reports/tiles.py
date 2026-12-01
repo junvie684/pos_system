@@ -12,11 +12,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import DatabaseError
-from django.db.models import F, Sum
+from django.db.models import Sum
 from django.db.models.functions import TruncDate
 
 from products.models import Product
 from sales.models import RefundItem, SaleItem
+from sales.money import line_net
 
 from .ledger import (
     ZERO, archived_refunds_given, archived_refunds_not_in_main, archived_sales_made, refunds_given, sales_made,
@@ -237,13 +238,13 @@ def product_rows(start, end):
 
     for r in (SaleItem.objects.filter(sale__in=made.values('pk'))
               .values('product_id', 'product__name').order_by()
-              .annotate(units=Sum('base_quantity'), sales=Sum(F('quantity') * F('unit_price')))):
+              .annotate(units=Sum('base_quantity'), sales=Sum(line_net()))):
         row = rows[key(r['product_id'], r['product__name'])]
         row['units'] += r['units'] or 0
         row['sales'] += r['sales'] or ZERO
     for r in (RefundItem.objects.filter(refund__in=refunds.values('pk'))
               .values('sale_item__product_id', 'sale_item__product__name').order_by()
-              .annotate(units=Sum('base_quantity'), amount=Sum(F('quantity') * F('unit_price')))):
+              .annotate(units=Sum('base_quantity'), amount=Sum(line_net()))):
         row = rows[key(r['sale_item__product_id'], r['sale_item__product__name'])]
         row['refund_units'] += r['units'] or 0
         row['refund_cost'] += r['amount'] or ZERO
@@ -259,7 +260,7 @@ def product_rows(start, end):
         ):
             for r in (model.objects.filter(**{link: qs.values('pk')})
                       .values('product_id', 'product_name').order_by()
-                      .annotate(units=Sum('base_quantity'), amount=Sum(F('quantity') * F('unit_price')))):
+                      .annotate(units=Sum('base_quantity'), amount=Sum(line_net()))):
                 row = rows[key(r['product_id'], r['product_name'])]
                 row[units_key] += r['units'] or 0
                 row[money_key] += r['amount'] or ZERO

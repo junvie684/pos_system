@@ -14,10 +14,11 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.db import DatabaseError
-from django.db.models import Count, F, Sum
+from django.db.models import Count, Sum
 from django.db.models.functions import ExtractHour, ExtractIsoWeekDay, TruncDate
 
 from sales.models import SaleItem
+from sales.money import line_net
 
 from .ledger import ZERO, archived_sales_made, sales_made
 from .pnl import PAYMENT_LABELS, _collect, _day, _not_in_main
@@ -197,7 +198,7 @@ def by_clock(start, end):
     made = sales_made(start, end)
     hours, days = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
     lines = SaleItem.objects.filter(sale__in=made.values('pk')).order_by()
-    amount = Sum(F('quantity') * F('unit_price'))
+    amount = Sum(line_net())
     for r in lines.annotate(h=ExtractHour('sale__created_at')).values('h').annotate(a=amount):
         hours[r['h']] += r['a'] or ZERO
     for r in lines.annotate(w=ExtractIsoWeekDay('sale__created_at')).values('w').annotate(a=amount):
@@ -218,7 +219,7 @@ def by_cashier(start, end):
     made = sales_made(start, end)
     rows = defaultdict(lambda: {'amount': ZERO, 'orders': 0, 'name': ''})
     for r in (SaleItem.objects.filter(sale__in=made.values('pk')).order_by()
-              .values('sale__cashier_id').annotate(a=Sum(F('quantity') * F('unit_price')))):
+              .values('sale__cashier_id').annotate(a=Sum(line_net()))):
         rows[r['sale__cashier_id']]['amount'] += r['a'] or ZERO
     for r in made.order_by().values('cashier_id').annotate(n=Count('pk')):
         rows[r['cashier_id']]['orders'] += r['n']

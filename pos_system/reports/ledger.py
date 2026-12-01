@@ -14,15 +14,18 @@ Analytics (dashboard, top products, product history) keep showing figures
 net of refunds by current status; that answers "what is selling", not
 "what cash moved when".
 """
+import logging
 from decimal import Decimal
 
-from django.db.models import F, Q, Sum, Value
+from django.db.models import Count, Q, Sum, Value
 from django.db.models.functions import Coalesce
 
-from sales.models import Refund, RefundItem, Sale, SaleItem
+from sales.models import Refund, RefundItem, Sale, SaleDiscount, SaleItem
+from sales.money import line_net
 
 SOLD_STATUSES = ('completed', 'refunded')
 ZERO = Decimal('0.00')
+logger = logging.getLogger(__name__)
 
 
 def sales_made(start, end):
@@ -45,16 +48,16 @@ def refunds_given_by(qs, user):
 
 
 def refund_total_of(refunds_qs):
-    """Money handed back by a queryset of refunds, as Decimal."""
+    """Money handed back by a queryset of refunds (after discount), as Decimal."""
     return RefundItem.objects.filter(refund__in=refunds_qs.values('pk')).aggregate(
-        t=Coalesce(Sum(F('quantity') * F('unit_price')), Value(ZERO))
+        t=Coalesce(Sum(line_net()), Value(ZERO))
     )['t']
 
 
 def total_of(sales_qs):
-    """Sum of line totals for a queryset of sales, as Decimal."""
+    """Sum of what was paid (line totals after discount) for a queryset of sales, as Decimal."""
     return SaleItem.objects.filter(sale__in=sales_qs.values('pk')).aggregate(
-        t=Coalesce(Sum(F('quantity') * F('unit_price')), Value(ZERO))
+        t=Coalesce(Sum(line_net()), Value(ZERO))
     )['t']
 
 
@@ -88,3 +91,33 @@ def archived_refunds_not_in_main(arch_refunds, main_refunds):
 
 def archived_total(qs):
     return qs.aggregate(t=Coalesce(Sum('total'), Value(ZERO)))['t']
+
+
+def discounts_given(start, end, cashier=None, include_archive=True):
+    """(count, amount) of discounts on sales made between two local dates,
+    refunded later or not, including archived sales; optionally only sales
+    rung up by `cashier`. If the archive can't be reached (or include_archive
+    is False, as for the shift report, which reads only the main database),
+    the main database only."""
+    from django.db import DatabaseError
+    made = sales_made(start, end)
+    if cashier is not None:
+        made = made.filter(cashier=cashier)
+    row = SaleDiscount.objects.filter(sale__in=made.values('pk')).aggregate(
+        n=Count('pk'), t=Coalesce(Sum('amount'), Value(ZERO)))
+    count, amount = row['n'], row['t']
+    if not include_archive:
+        return count, amount
+    try:
+        from archive.models import ArchivedSaleDiscount
+        arch_made = archived_sales_made(start, end)
+        if cashier is not None:
+            arch_made = arch_made.filter(cashier_id=cashier.pk)
+        # A sale caught mid-move can be in both databases; count it once.
+        arch_made = arch_made.exclude(pk__in=list(made.values_list('pk', flat=True)))
+        row = ArchivedSaleDiscount.objects.filter(sale__in=arch_made.values('pk')).aggregate(
+            n=Count('pk'), t=Coalesce(Sum('amount'), Value(ZERO)))
+        count, amount = count + row['n'], amount + row['t']
+    except DatabaseError:
+        logger.exception('Archive database unavailable for discounts given %s..%s', start, end)
+    return count, amount

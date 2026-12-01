@@ -19,7 +19,7 @@ from sales.models import Refund, Sale
 
 from .ledger import (
     archived_refunds_given, archived_refunds_not_in_main, archived_sales_made,
-    archived_total, refund_total_of, refunds_given, refunds_given_by, sales_made, total_of,
+    archived_total, discounts_given, refund_total_of, refunds_given, refunds_given_by, sales_made, total_of,
 )
 
 logger = logging.getLogger(__name__)
@@ -526,6 +526,7 @@ def shift_report(request):
     # See reports/ledger.py: sales count on the day made, refunds on the day given.
     sales_qs = sales_made(selected_date, selected_date)
     refunds_qs = refunds_given(selected_date, selected_date)
+    discounts_cashier = None
 
     # Apply cashier filter: their sales, and refunds they handed out
     if cashier_id:
@@ -534,6 +535,7 @@ def shift_report(request):
                 selected_cashier = User.objects.get(pk=int(cashier_id))
             sales_qs = sales_qs.filter(cashier=selected_cashier)
             refunds_qs = refunds_given_by(refunds_qs, selected_cashier)
+            discounts_cashier = selected_cashier
         except (ValueError, User.DoesNotExist):
             pass
 
@@ -573,6 +575,10 @@ def shift_report(request):
     total_refunds = refund_total_of(refunds_qs)
     cash_refunds = refund_total_of(refunds_qs.filter(sale__payment_method='cash'))  # only these leave the drawer
     refund_count = refunds_qs.count()
+
+    # --- Discounts given on this day's sales (already taken off the sales above) ---
+    discount_count, discount_total = discounts_given(selected_date, selected_date, cashier=discounts_cashier,
+                                                     include_archive=False)   # like the sales above
 
     total_gross = starting_cash + cash_sales          # cash taken in, plus the float
     net_amount = total_gross - cash_refunds - less_collection
@@ -619,6 +625,8 @@ def shift_report(request):
         'total_refunds': float(total_refunds),
         'cash_refunds': float(cash_refunds),
         'refund_count': refund_count,
+        'discount_count': discount_count,
+        'discount_total': float(discount_total),
         'cash_sales': float(cash_sales),
         'non_cash_sales': float(non_cash_sales),
         'non_cash_breakdown': non_cash_breakdown,
