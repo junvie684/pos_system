@@ -14,6 +14,7 @@ class UserProfile(TenantModel):
     can_access_shift_report     = models.BooleanField(default=False)
     can_access_receiving        = models.BooleanField(default=False)
     can_access_stock            = models.BooleanField(default=False)
+    discount_pin                = models.CharField(max_length=128, blank=True)
 
     def __str__(self):
         return f"{self.user.username} Profile"

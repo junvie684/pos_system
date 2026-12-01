@@ -2,6 +2,7 @@
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 import uuid
+from decimal import Decimal
 
 # Paid sales older than this many days move to the pos_archive database.
 # The floor keeps refunds, the cash closing report and month-over-month
@@ -48,6 +49,10 @@ class Tenant(models.Model):
     # Highest OR number ever issued. Archived sales leave the main database, so
     # the next number can't be read from the sales table alone.
     last_or_number   = models.PositiveIntegerField(default=0)
+
+    # Discounts: above either limit, a manager must approve.
+    discount_limit_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('10.00'))
+    discount_limit_amount  = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('100.00'))
 
     class Meta:
         # Remove the custom permissions list entirely.

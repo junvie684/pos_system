@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from django.db import models
 
-from sales.models import Sale
+from sales.models import REASONS, DiscountLabelMixin, Sale
 from tenants.base_model import TenantModel
 
 
@@ -117,14 +117,34 @@ class ArchivedSaleItem(TenantModel):
     unit_name       = models.CharField(max_length=30, blank=True)
     unit_factor     = models.PositiveIntegerField(default=1)
     base_quantity   = models.PositiveIntegerField(default=0)
+    discount        = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
     @property
     def product(self):
         return _name(self.product_name)
 
     @property
-    def subtotal(self):
+    def gross(self):
         return self.quantity * self.unit_price
+
+    @property
+    def subtotal(self):
+        return self.gross - self.discount
+
+
+class ArchivedSaleDiscount(DiscountLabelMixin, TenantModel):
+    """Frozen copy of a sales.SaleDiscount; user names are copied as text."""
+    sale        = models.ForeignKey(ArchivedSale, related_name='discounts', on_delete=models.CASCADE)
+    sale_item   = models.ForeignKey(ArchivedSaleItem, null=True, blank=True, related_name='discounts',
+                                    on_delete=models.CASCADE)
+    kind        = models.CharField(max_length=10, choices=[('amount', 'Amount'), ('percent', 'Percent')])
+    value       = models.DecimalField(max_digits=10, decimal_places=2)
+    amount      = models.DecimalField(max_digits=10, decimal_places=2)
+    reason      = models.CharField(max_length=20, choices=REASONS)
+    note        = models.CharField(max_length=200, blank=True)
+    given_by_name    = models.CharField(max_length=150, blank=True)
+    approved_by_name = models.CharField(max_length=150, blank=True)
+    created_at  = models.DateTimeField()
 
 
 class ArchivedRefund(TenantModel):
@@ -180,7 +200,8 @@ class ArchivedRefundItem(TenantModel):
     unit_price   = models.DecimalField(max_digits=10, decimal_places=2)
     restocked    = models.BooleanField(default=True)
     base_quantity = models.PositiveIntegerField(default=0)
+    discount     = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
     @property
     def subtotal(self):
-        return self.quantity * self.unit_price
+        return self.quantity * self.unit_price - self.discount

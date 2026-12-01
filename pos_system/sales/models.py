@@ -1,9 +1,36 @@
+from decimal import Decimal
+
 from django.db import models
 from django.db.models import Max
 from django.contrib.auth.models import User
 from products.models import Product
 from customers.models import Customer
 from tenants.base_model import TenantModel
+
+
+REASONS = [
+    ('promo', 'Promo'),
+    ('damaged', 'Damaged item'),
+    ('near_expiry', 'Near expiry'),
+    ('suki', 'Suki / loyal customer'),
+    ('price_match', 'Price match'),
+    ('other', 'Other'),
+]
+
+
+class DiscountLabelMixin:
+    """Shared by SaleDiscount and archive.ArchivedSaleDiscount (needs kind, value, reason, note)."""
+
+    @property
+    def label(self):
+        """'Promo', 'Promo 10%' (percent), or 'Other: <note>'."""
+        if self.reason == 'other':
+            return f'Other: {self.note}' if self.note else 'Other'
+        text = dict(REASONS).get(self.reason, self.reason)
+        if self.kind == 'percent':
+            pct = Decimal(self.value).normalize()
+            text += f' {pct:f}%'
+        return text
 
 
 class Sale(TenantModel):
@@ -72,6 +99,14 @@ class Sale(TenantModel):
         return sum(item.subtotal for item in self.items.all())
 
     @property
+    def gross_total(self):
+        return sum((item.gross for item in self.items.all()), start=Decimal('0.00'))
+
+    @property
+    def discount_total(self):
+        return sum((item.discount for item in self.items.all()), start=Decimal('0.00'))
+
+    @property
     def refunded_amount(self):
         """Money handed back so far (prefetch 'refunds__items' when listing)."""
         return sum((ri.subtotal for r in self.refunds.all() for ri in r.items.all()), start=0)
@@ -103,6 +138,8 @@ class SaleItem(TenantModel):
     unit_name   = models.CharField(max_length=30, blank=True)
     unit_factor = models.PositiveIntegerField(default=1)
     base_quantity = models.PositiveIntegerField(default=0)
+    # Pesos taken off this line, including its share of any whole-sale discount.
+    discount    = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
     def save(self, *args, **kwargs):
         if not self.base_quantity:
@@ -110,8 +147,41 @@ class SaleItem(TenantModel):
         super().save(*args, **kwargs)
 
     @property
-    def subtotal(self):
+    def gross(self):
         return self.quantity * self.unit_price
+
+    @property
+    def subtotal(self):
+        return self.gross - self.discount
+
+
+class SaleDiscount(DiscountLabelMixin, TenantModel):
+    KINDS = [('amount', 'Amount'), ('percent', 'Percent')]
+    sale        = models.ForeignKey(Sale, related_name='discounts', on_delete=models.CASCADE)
+    sale_item   = models.ForeignKey(SaleItem, null=True, blank=True, related_name='discounts',
+                                    on_delete=models.CASCADE)
+    kind        = models.CharField(max_length=10, choices=KINDS)
+    value       = models.DecimalField(max_digits=10, decimal_places=2)
+    amount      = models.DecimalField(max_digits=10, decimal_places=2)
+    reason      = models.CharField(max_length=20, choices=REASONS)
+    note        = models.CharField(max_length=200, blank=True)
+    given_by    = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='discounts_given')
+    approved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='discounts_approved')
+    created_at  = models.DateTimeField(auto_now_add=True)
+
+
+class DiscountPinAttempt(TenantModel):
+    """A manager-PIN try at the till, kept for the Discounts report and the lockout."""
+    cashier     = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='discount_pin_attempts')
+    manager     = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='discount_pin_tries_on')
+    succeeded   = models.BooleanField(default=False)
+    pin_cleared = models.BooleanField(default=False)
+    created_at  = models.DateTimeField(auto_now_add=True, db_index=True)
+
 
 class Refund(TenantModel):
     """Money handed back for some or all of a sale's items, at one moment.
@@ -174,6 +244,8 @@ class RefundItem(TenantModel):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     restocked  = models.BooleanField(default=True)
     base_quantity = models.PositiveIntegerField(default=0)
+    # The share of the line's discount that goes with the refunded quantity.
+    discount   = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
     def save(self, *args, **kwargs):
         if not self.base_quantity:
@@ -182,7 +254,7 @@ class RefundItem(TenantModel):
 
     @property
     def subtotal(self):
-        return self.quantity * self.unit_price
+        return self.quantity * self.unit_price - self.discount
 
     @property
     def product_name(self):
