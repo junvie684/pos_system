@@ -268,3 +268,15 @@ class DiscountCheckoutTests(TestCase):
         ctx = self.client.get(f'/pending/{pending.pk}/resume/').context
         self.assertIn('discount_limits', ctx)
         self.assertIn('approvers', ctx)
+
+    def test_till_renders_discount_controls(self):
+        pos_login(self.client, self.cashier)
+        html = self.client.get('/new/').content.decode()
+        self.assertIn('id="discount-panel"', html)
+        self.assertIn('id="approval-panel"', html)
+        for _, label in REASONS:
+            self.assertIn(label, html)
+        self.assertIn('data-limit-percent="10.00"', html)
+        self.assertIn('data-limit-amount="100.00"', html)
+        # The approval list offers the store's managers with a PIN.
+        self.assertIn(f'<option value="{self.manager.pk}">mgr</option>', html)

@@ -108,6 +108,19 @@
     <div class="sheet" id="cart-items" aria-label="Items in the current sale"></div>
     <span class="sr-only" id="cart-status" role="status" aria-live="polite"></span>
 
+    <!-- Discounts: Subtotal and Discount show only once the sale has one. -->
+    <div class="cart-sums" id="cart-sums">
+      <div class="sum-row" id="sum-gross-row" hidden><span>Subtotal</span><span class="fig" id="sum-gross"></span></div>
+      <div class="sum-row sum-less" id="sum-sale-row" hidden><span id="sum-sale-label"></span><span class="fig" id="sum-sale"></span></div>
+      <div class="sum-row" id="sum-disc-row" hidden><span>Discount</span><span class="fig" id="sum-disc"></span></div>
+      <div class="sum-actions">
+        <span class="disc-flag" id="disc-flag" role="status" aria-live="polite"></span>
+        <button type="button" class="link-btn disc-sale-btn" id="disc-sale-btn" onclick="openDiscountPanel(null)" disabled>
+          <i class="bi bi-tag" aria-hidden="true"></i> Discount sale
+        </button>
+      </div>
+    </div>
+
     <div class="cart-total" id="cart-total">
       <span class="ct-label">Total · <span id="total-items" class="fig">0</span> items</span>
       <span class="ct-value fig" id="total-price">₱0.00</span>
@@ -167,6 +180,8 @@
       <input type="hidden" name="payment_method" id="form-payment-method" value="cash">
       <input type="hidden" name="reference_number" id="form-reference-number">
       <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+      <input type="hidden" name="approver" id="form-approver">
+      <input type="hidden" name="approver_pin" id="form-approver-pin">
       <div id="form-items"></div>
       <button type="button" class="btn btn-ghost act-hold" id="hold-btn" onclick="saveAsPending()" disabled>
         <i class="bi bi-pause-circle" aria-hidden="true"></i> Hold
@@ -468,7 +483,113 @@
 .up-price { grid-column: 2; grid-row: 1 / span 2; font-family: var(--font-fig); font-size: 17px; font-weight: 700; }
 </style>
 
+<!-- Discount panel: one panel for a cart line or the whole sale. The store's limits
+     ride on it so the till can say before Pay whether a manager's PIN is needed. -->
+<dialog class="unit-picker disc-panel" id="discount-panel" aria-labelledby="discount-panel-title" aria-describedby="discount-panel-sub"
+        data-limit-percent="{{ discount_limits.percent }}" data-limit-amount="{{ discount_limits.amount }}"
+        data-self-approve="{% if user_can_self_approve %}1{% else %}0{% endif %}"
+        data-has-approvers="{% if approvers %}1{% else %}0{% endif %}">
+  <form method="dialog" id="discount-form" novalidate>
+    <h2 id="discount-panel-title">Discount</h2>
+    <p class="dp-sub fig" id="discount-panel-sub"></p>
+    <div>
+      <label for="dp-value" class="cart-label">Discount</label>
+      <div class="dp-value-row">
+        <input type="number" id="dp-value" class="cart-input fig" min="0" step="0.01" inputmode="decimal" autocomplete="off" aria-describedby="dp-preview">
+        <div class="dp-kind" role="radiogroup" aria-label="Discount in pesos or percent">
+          <label title="Pesos off"><input type="radio" name="dp-kind" value="amount" checked><span aria-hidden="true">₱</span><span class="sr-only">Pesos</span></label>
+          <label title="Percent off"><input type="radio" name="dp-kind" value="percent"><span aria-hidden="true">%</span><span class="sr-only">Percent</span></label>
+        </div>
+      </div>
+    </div>
+    <div>
+      <label for="dp-reason" class="cart-label">Reason</label>
+      <select id="dp-reason" class="cart-select">
+        <option value="">Pick a reason</option>
+        {% for code, label in reasons %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div id="dp-note-group" hidden>
+      <label for="dp-note" class="cart-label">Note</label>
+      <input type="text" id="dp-note" class="cart-input" maxlength="200" autocomplete="off" placeholder="What is the discount for?">
+    </div>
+    <p class="dp-preview" id="dp-preview" aria-live="polite"></p>
+    <p class="dp-err" id="dp-error" role="alert" hidden></p>
+    <div class="dp-actions">
+      <button type="button" class="btn btn-ghost dp-remove" id="dp-remove">Remove</button>
+      <button type="button" class="btn btn-ghost" id="dp-cancel">Cancel</button>
+      <button type="submit" class="btn btn-commit">Apply</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Approval panel: at Pay, when the discount is over a limit and the cashier can't approve it. -->
+<dialog class="unit-picker disc-panel" id="approval-panel" aria-labelledby="approval-panel-title" aria-describedby="approval-panel-sub">
+  <form method="dialog" id="approval-form" novalidate>
+    <h2 id="approval-panel-title">Manager approval</h2>
+    <p class="dp-sub" id="approval-panel-sub">The discount (<span class="fig" id="approval-amount"></span>) is over this store's limit of {{ discount_limits.percent }}% or ₱{{ discount_limits.amount }}. A manager approves it with their PIN.</p>
+    {% if approvers %}
+    <div>
+      <label for="approver-select" class="cart-label">Manager</label>
+      <select id="approver-select" class="cart-select">
+        {% for approver in approvers %}<option value="{{ approver.id }}">{{ approver.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="approver-pin" class="cart-label">PIN</label>
+      <input type="password" id="approver-pin" class="cart-input fig" inputmode="numeric" autocomplete="off" maxlength="6">
+    </div>
+    <p class="dp-err" id="approval-error" role="alert" hidden></p>
+    <div class="dp-actions">
+      <button type="button" class="btn btn-ghost" id="approval-cancel">Cancel</button>
+      <button type="submit" class="btn btn-commit">Approve and pay</button>
+    </div>
+    {% else %}
+    <p class="cart-warn">No manager has set a discount PIN yet. Lower the discount to continue.</p>
+    <div class="dp-actions">
+      <button type="button" class="btn btn-ghost" id="approval-cancel">Close</button>
+    </div>
+    {% endif %}
+  </form>
+</dialog>
+<style>
+.disc-panel { width: 380px; }
+.dp-sub { margin-top: -4px; font-size: 13.5px; color: var(--ink-2); }
+.dp-value-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.dp-kind { display: inline-flex; border: 1px solid #B9C4D3; border-radius: var(--radius); overflow: hidden; }
+.dp-kind label { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 48px; height: 44px; background: var(--panel); color: var(--ink); font-size: 17px; font-weight: 700; cursor: pointer; transition: background-color .12s, color .12s; }
+.dp-kind label + label { border-left: 1px solid #B9C4D3; }
+.dp-kind input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.dp-kind label:has(input:checked) { background: var(--ink); color: #fff; }
+.dp-kind label:has(input:focus-visible) { box-shadow: inset 0 0 0 3px var(--carbon); }
+.dp-preview { min-height: 20px; font-family: var(--font-fig); font-size: 15px; font-weight: 700; color: var(--ink); }
+.dp-preview .dp-pin { display: block; font-family: var(--font-ui); font-size: 13px; font-weight: 600; color: var(--amber-ink); }
+.dp-err { font-size: 13.5px; font-weight: 600; color: var(--red); }
+.dp-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.dp-actions .dp-remove { margin-right: auto; }
+.disc-panel .cart-warn { margin-top: 0; }
+
+/* Cart: the discount under a line, and the sums above the total */
+.line-less { display: block; margin-top: 2px; font-family: var(--font-fig); font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.line-less.bad { color: var(--red); }
+.line-disc-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; margin: 2px 0 -4px -6px; padding: 0 6px; border: 0; border-radius: var(--radius); background: none; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.line-disc-btn:hover { background: var(--carbon); color: var(--ink); }
+@media (pointer: coarse) { .line-disc-btn { min-height: 36px; } }
+.cart-sums { flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; margin-bottom: -6px; }
+.sum-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.sum-row[hidden] { display: none; }
+.sum-row .fig { font-variant-numeric: tabular-nums; }
+.sum-less.bad { color: var(--red); }
+.sum-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.disc-sale-btn { height: 32px; margin: 0 -10px 0 auto; font-size: 13.5px; }
+.disc-sale-btn:disabled { opacity: .45; cursor: not-allowed; }
+.disc-flag { font-size: 13px; font-weight: 600; line-height: 1.3; }
+.disc-flag.warn { color: var(--amber-ink); }
+.disc-flag.err { color: var(--red); }
+</style>
+
 {% if preserved_cart %}{{ preserved_cart|json_script:"preserved-cart" }}{% endif %}
+{% if preserved_sale_discount %}{{ preserved_sale_discount|json_script:"preserved-sale-discount" }}{% endif %}
 {% if pending_sale %}{{ pending_cart|json_script:"pending-cart" }}{{ pending_removed|json_script:"pending-removed" }}{% endif %}
 {{ product_api_url|json_script:"product-api-url" }}
 <script>
@@ -817,6 +938,241 @@ function pickUnit(u) {
 
 unitPicker.addEventListener('close', () => { picking = null; refocusScan(); });
 
+// ── Discounts ───────────────────────────────────────────────────────────────
+// A line's discount is item.disc, the whole sale's is saleDisc: { kind: 'amount' |
+// 'percent', value: what the cashier typed, reason, note }. The math mirrors
+// sales/discounts.py in whole centavos: each line's own discount first, then the
+// whole-sale discount on what is left. The server re-prices and re-checks it all.
+const discPanel = document.getElementById('discount-panel');
+const approvalPanel = document.getElementById('approval-panel');
+const dpValue = document.getElementById('dp-value');
+const dpReason = document.getElementById('dp-reason');
+const dpNote = document.getElementById('dp-note');
+const REASON_LABELS = Object.fromEntries([...dpReason.options].filter(o => o.value).map(o => [o.value, o.text]));
+const SELF_APPROVE = discPanel.dataset.selfApprove === '1';
+const HAS_APPROVERS = discPanel.dataset.hasApprovers === '1';
+const NO_PIN_MSG = 'No manager has set a discount PIN yet. Lower the discount to continue.';
+let saleDisc = null;
+let discState = { gross: 0, own: {}, shown: {}, errors: {}, sale: 0, saleShown: null, saleError: '', total: 0, net: 0, blocked: false, needsApproval: false };
+
+// "12.345" -> 1235 (hundredths, rounded half up like the server); NaN if not a plain number.
+function hundredths(raw) {
+  const m = String(raw == null ? '' : raw).trim().match(/^(\d{0,12})(?:\.(\d*))?$/);
+  if (!m || (!m[1] && !m[2])) return NaN;
+  const frac = ((m[2] || '') + '000').slice(0, 3);
+  return parseInt(m[1] || '0', 10) * 100 + parseInt(frac.slice(0, 2), 10) + (frac[2] >= '5' ? 1 : 0);
+}
+const LIMIT_PCT = hundredths(discPanel.dataset.limitPercent);   // 10.00% -> 1000
+const LIMIT_AMT = hundredths(discPanel.dataset.limitAmount);    // ₱100.00 -> 10000
+const centsText = c => peso(c / 100);
+const lineGross = item => Math.round(item.price * 100) * item.qty;
+
+// Same messages as the server's parse_discount; '' when the discount is usable.
+function discError(d) {
+  const v = hundredths(d.value);
+  if ((d.kind !== 'amount' && d.kind !== 'percent') || !(v > 0)) return 'Enter a discount above zero.';
+  if (d.kind === 'percent' && v > 10000) return "A discount can't be more than 100%.";
+  if (!REASON_LABELS[d.reason]) return 'Pick a reason for the discount.';
+  if (d.reason === 'other' && !String(d.note || '').trim()) return 'Add a note for Other.';
+  return '';
+}
+
+// Centavos off `base` centavos (percent: half up, like the server).
+function discAmount(d, base) {
+  const v = hundredths(d.value);
+  return d.kind === 'percent' ? Math.floor((2 * base * v + 10000) / 20000) : v;
+}
+
+// 'Promo', 'Promo 10%', 'Other: <note>' — as the receipt words it.
+function discLabel(d) {
+  if (d.reason === 'other') return d.note ? 'Other: ' + d.note : 'Other';
+  const text = REASON_LABELS[d.reason] || d.reason || 'Discount';
+  return d.kind === 'percent' && hundredths(d.value) > 0 ? text + ' ' + (hundredths(d.value) / 100) + '%' : text;
+}
+
+function needsApproval(total, gross) {
+  if (total <= 0) return false;
+  if (total > LIMIT_AMT) return true;
+  if (gross <= 0) return true;
+  return total * 10000 > LIMIT_PCT * gross;   // total / gross × 100 > limit %
+}
+
+// Everything the cart and Pay need to know about the discounts as they stand.
+function computeDiscounts() {
+  const st = { gross: 0, own: {}, shown: {}, errors: {}, sale: 0, saleShown: null, saleError: '' };
+  let lineOff = 0;
+  orderedIds().forEach(k => {
+    const item = cart[k], g = lineGross(item);
+    st.gross += g;
+    st.own[k] = 0;
+    if (!item.disc) return;
+    const err = discError(item.disc);
+    if (err) { st.errors[k] = err; return; }
+    const amt = discAmount(item.disc, g);
+    st.shown[k] = amt;
+    if (amt > g) { st.errors[k] = 'The discount is more than the line.'; return; }
+    st.own[k] = amt;
+    lineOff += amt;
+  });
+  const remaining = st.gross - lineOff;
+  if (saleDisc) {
+    st.saleError = discError(saleDisc);
+    if (!st.saleError) {
+      st.saleShown = discAmount(saleDisc, remaining);
+      if (st.saleShown > remaining) st.saleError = 'The discount is more than the sale total.';
+      else st.sale = st.saleShown;
+    }
+  }
+  st.remaining = remaining;
+  st.total = lineOff + st.sale;
+  st.net = st.gross - st.total;
+  st.blocked = Object.keys(st.errors).length > 0 || !!st.saleError;
+  st.needsApproval = needsApproval(st.total, st.gross) && !SELF_APPROVE;
+  return st;
+}
+
+const hasDiscounts = () => !!saleDisc || Object.values(cart).some(item => item.disc);
+// Pay is blocked while a discount is wrong, or over the limit with nobody to approve it.
+const discBlocksPay = () => discState.blocked || (discState.needsApproval && !HAS_APPROVERS);
+
+// What the cart says next to "Discount sale": a problem, or that Pay will ask for a PIN.
+function discFlag() {
+  const firstLineErr = Object.values(discState.errors)[0];
+  if (firstLineErr) return ['err', firstLineErr];
+  if (discState.saleError) return ['err', discState.saleError];
+  if (discState.needsApproval && !HAS_APPROVERS) return ['err', NO_PIN_MSG];
+  if (discState.needsApproval) return ['warn', "Over the limit: needs a manager's PIN at Pay."];
+  return ['', ''];
+}
+
+// ── Discount panel (key: a cart line; null: the whole sale) ──
+let discTarget = null;
+
+const panelKind = () => discPanel.querySelector('input[name="dp-kind"]:checked').value;
+const readPanel = () => ({ kind: panelKind(), value: dpValue.value.trim(), reason: dpReason.value,
+                           note: dpReason.value === 'other' ? dpNote.value.trim() : '' });
+
+function openDiscountPanel(key) {
+  if (key ? !cart[key] : !Object.keys(cart).length) return;
+  discTarget = key;
+  const cur = key ? cart[key].disc : saleDisc;
+  const st = computeDiscounts();
+  if (key) {
+    const item = cart[key];
+    document.getElementById('discount-panel-title').textContent = 'Discount ' + item.name + (item.unitName ? ', ' + item.unitName : '');
+    document.getElementById('discount-panel-sub').textContent = item.qty + ' × ' + peso(item.price) + ' = ' + centsText(lineGross(item));
+  } else {
+    document.getElementById('discount-panel-title').textContent = 'Discount the whole sale';
+    document.getElementById('discount-panel-sub').textContent = 'Sale after line discounts: ' + centsText(st.remaining);
+  }
+  discPanel.querySelectorAll('input[name="dp-kind"]').forEach(r => { r.checked = r.value === (cur ? cur.kind : 'amount'); });
+  dpValue.value = cur ? cur.value : '';
+  dpReason.value = cur && REASON_LABELS[cur.reason] ? cur.reason : '';
+  dpNote.value = cur ? cur.note || '' : '';
+  document.getElementById('dp-remove').hidden = !cur;
+  showPanelError('');
+  updateDiscPreview();
+  discPanel.showModal();
+  dpValue.focus();
+  dpValue.select();
+}
+
+function showPanelError(msg) {
+  const el = document.getElementById('dp-error');
+  el.textContent = msg;
+  el.hidden = !msg;
+}
+
+// The panel's discount in place of the current one: its amount, or why it can't apply.
+function tryPanel(d) {
+  const err = discError(d);
+  if (err) return { err };
+  const saved = discTarget ? cart[discTarget].disc : saleDisc;
+  if (discTarget) cart[discTarget].disc = d; else saleDisc = d;
+  const st = computeDiscounts();
+  if (discTarget) cart[discTarget].disc = saved; else saleDisc = saved;
+  const amount = discTarget ? st.shown[discTarget] : st.saleShown;
+  const bad = discTarget ? st.errors[discTarget] : st.saleError;
+  return { err: bad || '', amount, st };
+}
+
+function updateDiscPreview() {
+  document.getElementById('dp-note-group').hidden = dpReason.value !== 'other';
+  const out = document.getElementById('dp-preview');
+  const d = readPanel();
+  if (!(hundredths(d.value) > 0)) { out.textContent = ''; return; }
+  // Before a reason is picked, preview the amount anyway.
+  const r = tryPanel(Object.assign({}, d, { reason: REASON_LABELS[d.reason] ? d.reason : 'promo', note: d.note || '-' }));
+  if (r.amount == null) { out.textContent = ''; return; }
+  out.innerHTML = '−' + esc(centsText(r.amount)) + ' · new total ' + esc(centsText(r.st.net))
+    + (r.st.needsApproval ? '<span class="dp-pin">Over the limit: a manager approves it with a PIN at Pay.</span>' : '');
+}
+
+function applyDiscount() {
+  const d = readPanel();
+  const r = tryPanel(d);
+  if (r.err) {
+    showPanelError(r.err);
+    (r.err.includes('reason') ? dpReason : r.err.includes('note') ? dpNote : dpValue).focus();
+    return;
+  }
+  if (discTarget) cart[discTarget].disc = d; else saleDisc = d;
+  discPanel.close();
+  renderCart();
+}
+
+function removeDiscount() {
+  if (discTarget) { if (cart[discTarget]) delete cart[discTarget].disc; } else saleDisc = null;
+  discPanel.close();
+  renderCart();
+}
+
+document.getElementById('discount-form').addEventListener('submit', e => { e.preventDefault(); applyDiscount(); });
+document.getElementById('dp-remove').addEventListener('click', removeDiscount);
+document.getElementById('dp-cancel').addEventListener('click', () => discPanel.close());
+[dpValue, dpNote].forEach(el => el.addEventListener('input', () => { showPanelError(''); updateDiscPreview(); }));
+dpReason.addEventListener('change', () => { showPanelError(''); updateDiscPreview(); });
+discPanel.querySelectorAll('input[name="dp-kind"]').forEach(r => r.addEventListener('change', () => {
+  showPanelError(''); updateDiscPreview(); dpValue.focus();
+}));
+discPanel.addEventListener('close', () => { discTarget = null; refocusScan(); });
+
+// ── Approval panel: opened by Pay when a manager's PIN is needed ──
+function openApproval() {
+  document.getElementById('approval-amount').textContent = centsText(discState.total);
+  const err = document.getElementById('approval-error');
+  if (err) { err.textContent = ''; err.hidden = true; }
+  const pin = document.getElementById('approver-pin');
+  if (pin) pin.value = '';
+  approvalPanel.showModal();
+  const first = approvalPanel.querySelector('select, input, button');
+  if (first) first.focus();
+}
+
+document.getElementById('approval-cancel').addEventListener('click', () => approvalPanel.close());
+document.getElementById('approval-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const pin = document.getElementById('approver-pin');
+  if (!pin) return;   // no manager has a PIN: nothing to approve with
+  if (!pin.value.trim()) {
+    const err = document.getElementById('approval-error');
+    err.textContent = 'Enter the manager’s PIN.';
+    err.hidden = false;
+    pin.focus();
+    return;
+  }
+  document.getElementById('form-approver').value = document.getElementById('approver-select').value;
+  document.getElementById('form-approver-pin').value = pin.value.trim();
+  pin.value = '';
+  approvalPanel.close();
+  submitSale();
+});
+approvalPanel.addEventListener('close', () => {
+  const pin = document.getElementById('approver-pin');
+  if (pin) pin.value = '';
+  if (!document.getElementById('form-approver-pin').value) refocusScan();
+});
+
 // Tapping a product card: a pending "50*" in the scan field adds 50.
 function tapCard(el) {
   const { qty, code } = parseScan(scanInput.value);
@@ -875,7 +1231,11 @@ function changeQty(id, delta) {
 function renderCart() {
   const container = document.getElementById('cart-items');
   const keys = orderedIds();
-  let total = 0, totalItems = 0;
+  let totalItems = 0;
+  if (keys.length === 0) saleDisc = null;   // an emptied cart starts the next sale clean
+  // Quantities may have changed: a discount bigger than its line turns red and blocks Pay.
+  discState = computeDiscounts();
+  const total = discState.net / 100;
 
   if (keys.length === 0) {
     container.innerHTML = '<div class="sheet-empty"><i class="bi bi-receipt" aria-hidden="true"></i>Scan a barcode or tap a product to start.</div>';
@@ -883,14 +1243,24 @@ function renderCart() {
     let html = '';
     keys.forEach(id => {
       const item = cart[id];
-      const sub = item.price * item.qty;
-      total += sub; totalItems += item.qty;
+      const sub = lineGross(item) / 100;
+      totalItems += item.qty;
       const err = item.hasError ? '<span class="line-err">Only ' + esc(stockText(item)) + ' in stock. Lower the quantity.</span>' : '';
       // Products sold in units name the line's unit: "Case (24) · ₱500.00 each".
       const unit = item.unitName ? esc(item.unitName) + (item.factor > 1 ? ' (' + item.factor + ')' : '') + ' · ' : '';
       const label = esc(item.name + (item.unitName ? ', ' + item.unitName : ''));
-      html += '<div class="line' + (item.hasError ? ' has-error' : '') + (id === lastAddedId ? ' is-new' : '') + '" data-id="' + esc(id) + '">'
-        + '<div class="line-name">' + esc(item.name) + '<span class="line-unit">' + unit + peso(item.price) + ' each</span>' + err + '</div>'
+      // "Less: Damaged item −₱5.00" under a discounted line; red with the reason when it can't apply.
+      const discErr = discState.errors[id];
+      const off = discState.shown[id];
+      const less = item.disc
+        ? '<span class="line-less' + (discErr ? ' bad' : '') + '">Less: ' + esc(discLabel(item.disc)) + (off != null ? ' −' + centsText(off) : '') + '</span>'
+          + (discErr ? '<span class="line-err">' + esc(discErr) + '</span>' : '')
+        : '';
+      const discBtn = '<button type="button" class="line-disc-btn" onclick="openDiscountPanel(\'' + esc(id) + '\')" aria-label="'
+        + (item.disc ? 'Change discount on ' : 'Discount ') + label + '"><i class="bi bi-tag" aria-hidden="true"></i>'
+        + (item.disc ? 'Change discount' : 'Discount') + '</button>';
+      html += '<div class="line' + (item.hasError || discErr ? ' has-error' : '') + (id === lastAddedId ? ' is-new' : '') + '" data-id="' + esc(id) + '">'
+        + '<div class="line-name">' + esc(item.name) + '<span class="line-unit">' + unit + peso(item.price) + ' each</span>' + less + err + discBtn + '</div>'
         + '<div class="stepper">'
         +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',-1)" aria-label="One less ' + label + '"><i class="bi bi-dash"></i></button>'
         +   '<input type="number" class="qty" inputmode="numeric" min="0" max="' + lineMax(id) + '" step="1" value="' + item.qty + '"'
@@ -911,10 +1281,12 @@ function renderCart() {
   document.getElementById('mb-items').textContent = totalItems;
   document.getElementById('mb-total').textContent = peso(total);
   document.getElementById('cart-status').textContent = totalItems
-    ? totalItems + (totalItems === 1 ? ' item, ' : ' items, ') + peso(total) + ' total.'
+    ? totalItems + (totalItems === 1 ? ' item, ' : ' items, ')
+      + (discState.total ? centsText(discState.total) + ' discount, ' : '') + peso(total) + ' total.'
     : 'Current sale is empty.';
   document.getElementById('clear-cart-btn').disabled = totalItems === 0;
   document.getElementById('hold-btn').disabled = totalItems === 0;
+  renderDiscountSums(totalItems);
   if (changed) { totalEl.classList.remove('bump'); void totalEl.offsetWidth; totalEl.classList.add('bump'); }
   cartTotal = total;
   const fresh = container.querySelector('.line.is-new');
@@ -922,6 +1294,29 @@ function renderCart() {
   updateSheetFade();
   lastAddedId = null;
   calcChange();
+}
+
+// Subtotal / whole-sale discount / Discount above the total, and the cart's discount flag.
+function renderDiscountSums(totalItems) {
+  const any = hasDiscounts() && totalItems > 0;
+  document.getElementById('sum-gross-row').hidden = !any;
+  document.getElementById('sum-disc-row').hidden = !any;
+  document.getElementById('sum-gross').textContent = centsText(discState.gross);
+  document.getElementById('sum-disc').textContent = '−' + centsText(discState.total);
+  const saleRow = document.getElementById('sum-sale-row');
+  saleRow.hidden = !(saleDisc && totalItems);
+  saleRow.classList.toggle('bad', !!discState.saleError);
+  if (saleDisc) {
+    document.getElementById('sum-sale-label').textContent = 'Less: ' + discLabel(saleDisc) + ' (whole sale)';
+    document.getElementById('sum-sale').textContent = discState.saleShown != null ? '−' + centsText(discState.saleShown) : '';
+  }
+  const [tone, msg] = discFlag();
+  const flag = document.getElementById('disc-flag');
+  flag.className = 'disc-flag' + (tone ? ' ' + tone : '');
+  flag.textContent = msg;
+  const btn = document.getElementById('disc-sale-btn');
+  btn.disabled = totalItems === 0;
+  btn.lastChild.textContent = saleDisc ? ' Change sale discount' : ' Discount sale';
 }
 
 function updateSheetFade() {
@@ -950,7 +1345,8 @@ function calcChange() {
   changeEl.classList.toggle('zero', !(paid && change > 0) && !short);
   warning.hidden = !short;
   document.getElementById('cash-needed').hidden = !needsCash;
-  btn.disabled = cartTotal === 0 || short || needsCash;
+  // A ₱0.00 sale (everything discounted) can still be completed; an empty cart can't.
+  btn.disabled = Object.keys(cart).length === 0 || short || needsCash || discBlocksPay();
 }
 
 function clearQuick() { document.querySelectorAll('.quick-btn').forEach(b => b.classList.remove('active')); }
@@ -1017,15 +1413,22 @@ function clearCart() {
   cart = {};
   cartOrder = [];
   cartTotal = 0;
+  saleDisc = null;
   document.getElementById('cash-tendered').value = '';
   clearQuick();
   renderCart();
   scanInput.focus();
 }
 
-function buildItemFields() {
+// The discount fields the server reads: `prefix` is 'items-N-' for a line, 'sale_' for the sale.
+const discFields = (prefix, d) => ['kind', 'value', 'reason', 'note'].map(f =>
+  '<input type="hidden" name="' + prefix + 'disc_' + f + '" value="' + esc(d[f] || '') + '">').join('');
+
+// withDiscounts: false for Hold (held sales keep no discounts).
+function buildItemFields(withDiscounts) {
   let html = '', i = 0;
   Object.values(cart).forEach(item => {
+    if (withDiscounts && item.disc) html += discFields('items-' + i + '-', item.disc);
     html += '<input type="hidden" name="items-' + i + '-product" value="' + esc(item.id) + '">'
           + '<input type="hidden" name="items-' + i + '-quantity" value="' + item.qty + '">'
           + '<input type="hidden" name="items-' + i + '-unit" value="' + esc(item.unit || '') + '">'
@@ -1040,6 +1443,7 @@ function buildItemFields() {
         + '<input type="hidden" name="items-INITIAL_FORMS" value="0">'
         + '<input type="hidden" name="items-MIN_NUM_FORMS" value="0">'
         + '<input type="hidden" name="items-MAX_NUM_FORMS" value="1000">';
+  if (withDiscounts && saleDisc) html += discFields('sale_', saleDisc);
   document.getElementById('form-items').innerHTML = html;
 }
 
@@ -1051,7 +1455,7 @@ function completeSale() {
   const referenceNumber = document.getElementById('reference-number-input').value.trim();
 
   if (paymentMethod === 'cash') {
-    if (tendered <= 0) {
+    if (tendered <= 0 && cartTotal > 0) {
       showToast('Enter the cash received, or tap Exact.', 'err');
       document.getElementById('cash-tendered').focus();
       return;
@@ -1063,13 +1467,27 @@ function completeSale() {
     return;
   }
 
+  // Discounts: fix any that can't apply; over the limit, a manager approves first.
+  document.getElementById('form-approver').value = '';
+  document.getElementById('form-approver-pin').value = '';
+  discState = computeDiscounts();
+  const [, discMsg] = discFlag();
+  if (discState.blocked) { showToast(discMsg, 'err'); return; }
+  if (discState.needsApproval) { openApproval(); return; }
+  submitSale();
+}
+
+// Posts the sale; the approver's PIN, if any, is already in the form.
+function submitSale() {
+  const paymentMethod = document.getElementById('payment-method-select').value;
+  const tendered = parseFloat(document.getElementById('cash-tendered').value) || 0;
   document.getElementById('form-customer').value = document.getElementById('customer-select').value;
   document.getElementById('form-status').value = 'completed';
   document.getElementById('form-cash-tendered').value = tendered.toFixed(2);
   document.getElementById('form-change-given').value = tendered > 0 ? (tendered - cartTotal).toFixed(2) : '0.00';
   document.getElementById('form-payment-method').value = paymentMethod;
-  document.getElementById('form-reference-number').value = referenceNumber;
-  buildItemFields();
+  document.getElementById('form-reference-number').value = document.getElementById('reference-number-input').value.trim();
+  buildItemFields(true);
 
   const btn = document.getElementById('complete-btn');
   btn.disabled = true;
@@ -1097,13 +1515,16 @@ function completeSale() {
 
 function saveAsPending() {
   if (Object.keys(cart).length === 0) { showToast('Add at least one product first.', 'err'); return; }
+  if (hasDiscounts() && !confirm("Discounts aren't kept on hold. Hold anyway?")) return;
+  document.getElementById('form-approver').value = '';
+  document.getElementById('form-approver-pin').value = '';
   document.getElementById('form-customer').value = document.getElementById('customer-select').value;
   document.getElementById('form-status').value = 'pending';
   document.getElementById('form-cash-tendered').value = '';
   document.getElementById('form-change-given').value = '';
   document.getElementById('form-payment-method').value = document.getElementById('payment-method-select').value;
   document.getElementById('form-reference-number').value = document.getElementById('reference-number-input').value;
-  buildItemFields();
+  buildItemFields(false);
   document.getElementById('sale-form').submit();
 }
 
@@ -1153,8 +1574,15 @@ function serverLine(item, stock, hasError) {
     key, id: String(item.product_id), name: item.name, price: item.unit_price,
     qty: item.quantity, stock, hasError,
     unit: item.unit_id || null, unitName: item.unit_name || '',
-    factor: item.factor || 1, baseUnit: item.base_unit || '', baseName: item.base_name || ''
+    factor: item.factor || 1, baseUnit: item.base_unit || '', baseName: item.base_name || '',
+    // A refused checkout gives back the line's discount as the cashier typed it.
+    disc: serverDiscount(item) || undefined
   };
+}
+
+function serverDiscount(raw) {
+  if (!raw || !raw.disc_kind || !raw.disc_value) return null;
+  return { kind: raw.disc_kind, value: raw.disc_value, reason: raw.disc_reason || '', note: raw.disc_note || '' };
 }
 
 // ── Load pending sale if resuming ───────────────────────────────────────────
@@ -1222,6 +1650,8 @@ function serverLine(item, stock, hasError) {
     cartOrder.push(line.key);
     if (item.has_error) errorCount++;
   });
+  const saleRaw = document.getElementById('preserved-sale-discount');
+  saleDisc = saleRaw ? serverDiscount(JSON.parse(saleRaw.textContent)) : null;
   renderCart();
 
   if (errorCount > 0) {
