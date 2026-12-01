@@ -83,6 +83,11 @@ class DiscountReportTests(TestCase):
         self.assertEqual(data[1][0], '2026-03-10')
         self.assertEqual(data[1][3:], ['cash1', 'Soap', 'Other', 'torn box', '5.00', 'mgr', ''])
 
+    def test_csv_export_blocks_formulas(self):
+        self.discount(self.cashier, '5.00', reason='other', note='=1+1')
+        data = list(csv.reader(io.StringIO(self.get(export='csv').content.decode())))
+        self.assertEqual(data[1][6], "'=1+1")
+
     def test_failed_attempts_listed(self):
         DiscountPinAttempt.all_objects.create(tenant_id=self.tenant.id, cashier=self.cashier,
                                               manager=self.manager, succeeded=False, pin_cleared=True)

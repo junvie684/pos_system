@@ -12,6 +12,12 @@ from sales.models import REASONS, Sale
 from .discounts import discount_rows, failed_attempts, totals
 
 
+def _safe(text):
+    """Stop spreadsheets running a cell as a formula."""
+    text = str(text)
+    return "'" + text if text[:1] in ('=', '+', '-', '@', chr(9), chr(13)) else text
+
+
 def _date(value, default):
     try:
         return datetime.strptime(value, '%Y-%m-%d').date()
@@ -42,9 +48,9 @@ def discounts_report(request):
                     'Amount', 'Approved by', 'Refund'])
         for r in rows:
             when = timezone.localtime(r['when'])
-            w.writerow([when.strftime('%Y-%m-%d'), when.strftime('%H:%M'), r['or_display'],
-                        r['cashier'], r['item'], r['reason_label'], r['note'],
-                        f"{r['amount']:.2f}", r['approved_by'], r['refund_state']])
+            w.writerow([when.strftime('%Y-%m-%d'), when.strftime('%H:%M'), _safe(r['or_display']),
+                        _safe(r['cashier']), _safe(r['item']), _safe(r['reason_label']), _safe(r['note']),
+                        f"{r['amount']:.2f}", _safe(r['approved_by']), _safe(r['refund_state'])])
         return resp
 
     total, by_reason, by_cashier = totals(rows)
