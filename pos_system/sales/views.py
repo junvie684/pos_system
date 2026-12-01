@@ -1,7 +1,8 @@
 import re
 from django.contrib import messages
 from accounts.decorators import (
-    dashboard_access_required, feature_required, manager_or_admin_required, pos_login_required,
+    dashboard_access_required, feature_required, get_user_role, manager_or_admin_required,
+    pos_login_required,
 )
 from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
@@ -9,7 +10,9 @@ from django.shortcuts import render, redirect, get_object_or_404
 from customers.models import Customer
 from products.models import Product, Category, ProductUnit
 from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
-from .models import Sale, SaleItem
+from .discounts import DiscountError, compute, needs_approval, parse_discount
+from .models import REASONS, Sale, SaleDiscount, SaleItem
+from .pins import ApprovalError, approvers, verify_approval
 from django.db import IntegrityError, transaction
 from django.db.models import F, DecimalField, Prefetch
 
@@ -24,6 +27,7 @@ from django.contrib.auth.models import User
 from django.db.models.functions import TruncDate, Coalesce, Concat
 from datetime import timedelta
 
+from tenants.middleware import get_current_tenant_id
 from tenants.models import Tenant
 from django.http import JsonResponse
 
@@ -283,7 +287,8 @@ PAYMENT_METHOD_CODES = {code for code, _ in Sale.PAYMENT_METHODS}
 REFERENCE_REQUIRED_METHODS = {'gcash', 'maya', 'grabpay', 'bank_transfer'}
 MAX_AMOUNT = Decimal('99999999.99')  # DecimalField(max_digits=10, decimal_places=2)
 CENT = Decimal('0.01')
-PRESERVED_KEYS = ('cart', 'customer', 'cash_tendered', 'payment_method', 'reference_number')
+PRESERVED_KEYS = ('cart', 'customer', 'cash_tendered', 'payment_method', 'reference_number',
+                  'sale_discount')
 
 
 class CheckoutError(Exception):
@@ -293,9 +298,10 @@ class CheckoutError(Exception):
 TOP_SELLERS = 20
 
 
-def _pos_screen_context():
+def _pos_screen_context(request):
     """Every active product for the POS tiles: the top sellers first (most sold
-    first, each tagged with its rank), then everything else A to Z."""
+    first, each tagged with its rank), then everything else A to Z. Plus what the
+    till's discount panels need: the store's limits, its approvers and the reasons."""
     products = list(
         Product.objects
         .filter(is_active=True)
@@ -327,6 +333,19 @@ def _pos_screen_context():
         # Fresh per screen load; the page reloads after every finished sale.
         'idempotency_key': str(uuid.uuid4()),
         'product_api_url': reverse('sales:product_lookup'),
+        **_discount_screen_context(request),
+    }
+
+
+def _discount_screen_context(request):
+    tenant = Tenant.objects.get(pk=get_current_tenant_id())
+    return {
+        'discount_limits': {'percent': str(tenant.discount_limit_percent),
+                            'amount': str(tenant.discount_limit_amount)},
+        'approvers': [{'id': u.pk, 'name': u.get_full_name() or u.username}
+                      for u in approvers(tenant.id)],
+        'reasons': REASONS,
+        'user_can_self_approve': _can_self_approve(request.user),
     }
 
 
@@ -352,37 +371,50 @@ def _parse_lines(post):
     Client prices are ignored. Repeats of a product in the same unit are merged into
     one line (in first-seen order).
     """
-    try:
-        total_forms = min(int(post.get('items-TOTAL_FORMS', 0)), 1000)
-    except ValueError:
-        return []
     merged = {}
-    for i in range(total_forms):
-        try:
-            product_id = int(post.get(f'items-{i}-product', ''))
-            qty = int(post.get(f'items-{i}-quantity', ''))
-        except ValueError:
+    for i in range(_posted_count(post)):
+        line = _posted_line(post, i)
+        if line is None:
             continue
-        unit_raw = (post.get(f'items-{i}-unit') or '').strip()
-        try:
-            unit_id = int(unit_raw) if unit_raw else None
-        except ValueError:
-            unit_id = 0  # matches no unit, so checkout refuses the line
-        try:
-            factor = int(post.get(f'items-{i}-factor', ''))
-        except ValueError:
-            factor = None
-        base = (post.get(f'items-{i}-base') or '').strip()
-        if qty > 0:
-            key = (product_id, unit_id)
-            if key in merged:
-                seen_qty, seen_factor, seen_base = merged[key]
-                # Two lines of one unit showing different sizes: no factor or base matches.
-                merged[key] = (seen_qty + qty, seen_factor if seen_factor == factor else 0,
-                               seen_base if seen_base == base else MISMATCH)
-            else:
-                merged[key] = (qty, factor, base)
+        product_id, unit_id, qty, factor, base = line
+        key = (product_id, unit_id)
+        if key in merged:
+            seen_qty, seen_factor, seen_base = merged[key]
+            # Two lines of one unit showing different sizes: no factor or base matches.
+            merged[key] = (seen_qty + qty, seen_factor if seen_factor == factor else 0,
+                           seen_base if seen_base == base else MISMATCH)
+        else:
+            merged[key] = (qty, factor, base)
     return [(pid, unit_id, *rest) for (pid, unit_id), rest in merged.items()]
+
+
+def _posted_count(post):
+    try:
+        return min(int(post.get('items-TOTAL_FORMS', 0)), 1000)
+    except ValueError:
+        return 0
+
+
+def _posted_line(post, i):
+    """(product_id, unit_id, qty, factor, base) of the cart's items-i-* fields; None if unusable."""
+    try:
+        product_id = int(post.get(f'items-{i}-product', ''))
+        qty = int(post.get(f'items-{i}-quantity', ''))
+    except ValueError:
+        return None
+    if qty <= 0:
+        return None
+    unit_raw = (post.get(f'items-{i}-unit') or '').strip()
+    try:
+        unit_id = int(unit_raw) if unit_raw else None
+    except ValueError:
+        unit_id = 0  # matches no unit, so checkout refuses the line
+    try:
+        factor = int(post.get(f'items-{i}-factor', ''))
+    except ValueError:
+        factor = None
+    base = (post.get(f'items-{i}-base') or '').strip()
+    return product_id, unit_id, qty, factor, base
 
 
 MISMATCH = '\x00'   # a base no product has
@@ -429,6 +461,85 @@ def _with_units(product_ids):
     """Ids of these products that have active units."""
     return set(ProductUnit.objects.filter(product_id__in=list(product_ids), is_active=True)
                .values_list('product_id', flat=True))
+
+
+# ─── Discounts at checkout ───────────────────────────────────
+DISC_FIELDS = ('disc_kind', 'disc_value', 'disc_reason', 'disc_note')
+TWICE_DISCOUNTED = 'A product is in the cart twice with discounts. Remove one line.'
+PRICES_CHANGED = 'Prices changed. Check the discount and try again.'
+
+
+def _raw_discount(post, prefix):
+    """The discount fields as the cashier typed them (given back on a refused checkout), or None."""
+    raw = {f: (post.get(f'{prefix}{f}') or '').strip()[:200] for f in DISC_FIELDS}
+    return raw if raw['disc_kind'] and raw['disc_value'] else None
+
+
+def _line_discounts(post):
+    """
+    ({key: raw fields}, {key: DiscountInput}, first error message or None) for the cart's
+    line discounts, keyed (product_id, unit_id) as _parse_lines merges lines. Raw fields are
+    kept even when invalid, so the till can show the cashier what they typed.
+    """
+    raws, inputs, error = {}, {}, None
+    for i in range(_posted_count(post)):
+        line = _posted_line(post, i)
+        raw = _raw_discount(post, f'items-{i}-')
+        if line is None or raw is None:
+            continue
+        key = line[:2]
+        if key in raws:
+            error = error or TWICE_DISCOUNTED
+            continue
+        raws[key] = raw
+        try:
+            inputs[key] = parse_discount(post, f'items-{i}-')
+        except DiscountError as exc:
+            error = error or str(exc)
+    return raws, inputs, error
+
+
+def _line_key(product, unit):
+    return product.pk, unit.pk if unit else None
+
+
+def _discount_math(resolved, line_inputs, sale_input):
+    """(gross total, Computed) for resolved lines at their current prices."""
+    grosses = [(unit.price if unit else product.price) * qty for product, unit, qty in resolved]
+    inputs = [line_inputs.get(_line_key(product, unit)) for product, unit, _ in resolved]
+    return sum(grosses, Decimal('0.00')), compute(grosses, inputs, sale_input)
+
+
+def _can_self_approve(user):
+    return get_user_role(user) in ('manager', 'admin')
+
+
+def _discount_approver(request, tenant, discount, gross):
+    """
+    The manager who approved this discount, or None when no approval is needed.
+    Raises ApprovalError. Writes PIN attempt rows, so call it outside the checkout transaction.
+    """
+    if not needs_approval(discount, gross, tenant) or _can_self_approve(request.user):
+        return None
+    manager_id = (request.POST.get('approver') or '').strip()
+    if not manager_id:
+        raise ApprovalError("This discount needs a manager's PIN.")
+    return verify_approval(cashier=request.user, manager_id=manager_id,
+                           pin=request.POST.get('approver_pin') or '', tenant_id=tenant.id)
+
+
+def _record_discounts(sale, items, line_inputs, sale_input, computed, given_by, approved_by):
+    """One SaleDiscount per discount entered: each line's own, then the whole-sale one."""
+    rows = [(item, line_inputs.get(_line_key(item.product, item.unit)), own)
+            for item, own in zip(items, computed.line_own)]
+    rows = [row for row in rows if row[1]]
+    if sale_input:
+        rows.append((None, sale_input, computed.sale_amount))
+    for item, inp, amount in rows:
+        SaleDiscount.objects.create(
+            sale=sale, sale_item=item, kind=inp.kind, value=inp.value, amount=amount,
+            reason=inp.reason, note=inp.note, given_by=given_by, approved_by=approved_by,
+        )
 
 
 def _settle_payment(sale, status, method, tendered_raw, reference, total):
@@ -519,11 +630,18 @@ def _checkout(request, pending_sale=None):
     tendered_raw = (request.POST.get('cash_tendered') or '').strip()
     reference = (request.POST.get('reference_number') or '').strip()[:100]
     customer_id = request.POST.get('customer') or None
+    # Held sales keep no discounts: approval belongs to the moment of payment.
+    discounting = status == 'completed'
+    if discounting:
+        disc_raws, disc_inputs, disc_error = _line_discounts(request.POST)
+    else:
+        disc_raws, disc_inputs, disc_error = {}, {}, None
     form_state = {
         'customer': customer_id,
         'cash_tendered': tendered_raw or None,
         'payment_method': payment_method,
         'reference_number': reference or None,
+        'sale_discount': _raw_discount(request.POST, 'sale_') if discounting else None,
     }
 
     def fail(message, cart=()):
@@ -569,6 +687,7 @@ def _checkout(request, pending_sale=None):
         }
         if product.pk in with_units:
             line.update(_cart_unit_fields(product, unit))
+        line.update(disc_raws.get(_line_key(product, unit), {}))
         cart.append(line)
 
     if bad_units:
@@ -589,6 +708,21 @@ def _checkout(request, pending_sale=None):
                 )
         return fail(None, cart)
 
+    # Discounts at today's prices, and the manager's OK if they go over the store's
+    # limits. The PIN is checked before the transaction so a wrong try stays logged.
+    sale_input, tenant, approver = None, None, None
+    try:
+        if disc_error:
+            raise DiscountError(disc_error)
+        if discounting:
+            sale_input = parse_discount(request.POST, 'sale_')
+        if disc_inputs or sale_input:
+            tenant = Tenant.objects.get(pk=get_current_tenant_id())
+            gross, computed = _discount_math(resolved, disc_inputs, sale_input)
+            approver = _discount_approver(request, tenant, computed.total, gross)
+    except (DiscountError, ApprovalError) as exc:
+        return fail(str(exc), cart)
+
     try:
         with transaction.atomic():
             if pending_sale is None:
@@ -597,6 +731,7 @@ def _checkout(request, pending_sale=None):
                 # Lock the pending sale so two terminals can't complete it twice.
                 sale = Sale.objects.select_for_update().get(pk=pending_sale.pk, status='pending')
                 sale.items.all().delete()  # pending sales never deducted stock
+                sale.discounts.all().delete()
                 if status == 'completed':
                     sale.created_at = timezone.now()
 
@@ -622,19 +757,31 @@ def _checkout(request, pending_sale=None):
                 for pid in sorted(base_totals):
                     Product.objects.filter(pk=pid).update(stock=F('stock') - base_totals[pid])
 
-            total = Decimal('0.00')
-            for product, unit, qty in resolved:
+            # Again from the locked prices: a price change can't slip past the limits.
+            try:
+                gross, computed = _discount_math(resolved, disc_inputs, sale_input)
+            except DiscountError as exc:
+                raise CheckoutError(str(exc))
+            if (tenant and approver is None and not _can_self_approve(request.user)
+                    and needs_approval(computed.total, gross, tenant)):
+                raise CheckoutError(PRICES_CHANGED)
+
+            items = []
+            for (product, unit, qty), discount in zip(resolved, computed.line_total):
                 # Price and cost as they stand now; a held sale gets fresh ones when completed.
                 # Both are per sold unit: a case costs 24 pieces' cost.
                 factor = unit.factor if unit else 1
                 price = unit.price if unit else product.price
-                SaleItem.objects.create(
+                items.append(SaleItem.objects.create(
                     sale=sale, product=product, quantity=qty, unit=unit,
                     unit_name=unit.name if unit else product.base_unit,
                     unit_factor=factor, base_quantity=qty * factor, unit_price=price,
                     unit_cost=None if product.cost is None else round(product.cost * factor, 2),
-                )
-                total += price * qty
+                    discount=discount,
+                ))
+            _record_discounts(sale, items, disc_inputs, sale_input, computed,
+                              given_by=request.user, approved_by=approver)
+            total = gross - computed.total
 
             _settle_payment(sale, status, payment_method, tendered_raw, reference, total)
             if status == 'completed':
@@ -723,7 +870,7 @@ def create_sale(request):
         return _checkout(request)
 
     return render(request, 'sales/create_sale.html', {
-        **_pos_screen_context(),
+        **_pos_screen_context(request),
         **_pop_preserved(request.session),
         **_cashier_today(request.user),
     })
@@ -805,7 +952,7 @@ def resume_sale(request, pk):
         pending_cart.append(line)
 
     return render(request, 'sales/create_sale.html', {
-        **_pos_screen_context(),
+        **_pos_screen_context(request),
         'pending_sale': sale,
         'pending_cart': pending_cart,
         'pending_removed': pending_removed,
