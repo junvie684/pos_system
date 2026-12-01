@@ -28,14 +28,15 @@
         <tr class="{% if not line.left %}is-done{% endif %}">
           <th scope="row">
             <span class="rf-name">{{ line.item.product.name }}</span>
-            <span class="rf-sub fig">{{ line.item.quantity }}{% if line.item.unit_factor != 1 %} {{ line.item.unit_name }}{% endif %} × ₱{{ line.item.unit_price|floatformat:"2g" }}{% if line.refunded %} · <span class="rf-was">{{ line.refunded }} already refunded</span>{% endif %}</span>
+            <span class="rf-sub fig">{{ line.item.quantity }}{% if line.item.unit_factor != 1 %} {{ line.item.unit_name }}{% endif %} × ₱{{ line.item.unit_price|floatformat:"2g" }}{% if line.paid_each %} · <span class="rf-paid">Paid per unit ₱{{ line.paid_each|floatformat:"2g" }}</span>{% endif %}{% if line.refunded %} · <span class="rf-was">{{ line.refunded }} already refunded</span>{% endif %}</span>
           </th>
           <td class="num">
             {% if line.left %}
             <div class="rf-step">
               <button type="button" class="rf-btn" data-step="-1" aria-label="One fewer {{ line.item.product.name }}"><i class="bi bi-dash" aria-hidden="true"></i></button>
               <input type="number" name="qty_{{ line.item.pk }}" id="qty_{{ line.item.pk }}" value="0" min="0" max="{{ line.left }}" step="1" inputmode="numeric"
-                     data-price="{{ line.item.unit_price }}" aria-label="Quantity of {{ line.item.product.name }} to refund, up to {{ line.left }}">
+                     data-price="{{ line.item.unit_price }}" data-disc="{{ line.item.discount }}" data-iqty="{{ line.item.quantity }}" data-rqty="{{ line.refunded }}" data-rdisc="{{ line.refunded_discount }}"
+                     aria-label="Quantity of {{ line.item.product.name }} to refund, up to {{ line.left }}">
               <button type="button" class="rf-btn" data-step="1" aria-label="One more {{ line.item.product.name }}"><i class="bi bi-plus" aria-hidden="true"></i></button>
             </div>
             <span class="rf-max fig">of {{ line.left }}</span>
@@ -158,7 +159,9 @@
       const v = parseInt(input.value, 10);
       if (input.value !== '' && (isNaN(v) || v < 0 || v > +input.max)) valid = false;
       const q = clamp(input);
-      const amt = q * parseFloat(input.dataset.price);
+      const d = input.dataset;
+      const share = (+d.rqty + q === +d.iqty) ? (+d.disc - +d.rdisc) : Math.round(+d.disc * q / +d.iqty * 100 + 1e-9) / 100;
+      const amt = q * parseFloat(d.price) - share;
       const cell = document.querySelector('.rf-amt[data-for="' + input.id + '"]');
       cell.textContent = peso(amt);
       cell.classList.toggle('is-on', q > 0);

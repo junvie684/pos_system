@@ -103,3 +103,9 @@ def needs_approval(total_discount, gross, tenant):
     if gross <= 0:
         return True
     return total_discount / gross * 100 > tenant.discount_limit_percent
+
+def refund_share(item_discount, item_qty, already_refunded_qty, already_refunded_discount, qty):
+    """Discount to give back with `qty` units of a line; the last units take the remainder."""
+    if already_refunded_qty + qty == item_qty:
+        return _money(item_discount - already_refunded_discount)
+    return _money(item_discount * qty / item_qty)

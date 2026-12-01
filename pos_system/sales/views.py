@@ -10,7 +10,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from customers.models import Customer
 from products.models import Product, Category, ProductUnit
 from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
-from .discounts import DiscountError, compute, needs_approval, parse_discount
+from .discounts import DiscountError, _money, compute, needs_approval, parse_discount, refund_share
 from .models import REASONS, Sale, SaleDiscount, SaleItem
 from .pins import ApprovalError, approvers, verify_approval
 from django.db import IntegrityError, transaction
@@ -1110,12 +1110,14 @@ def refund_sale(request, pk):
         return redirect('sales:sale_history')
 
     def lines_for(sale_id):
-        done = dict(
+        done = {sid: (q, d) for sid, q, d in
             RefundItem.objects.filter(sale_item__sale_id=sale_id).order_by()
-            .values('sale_item_id').annotate(q=Sum('quantity')).values_list('sale_item_id', 'q')
-        )
+            .values('sale_item_id').annotate(q=Sum('quantity'), d=Sum('discount')).values_list('sale_item_id', 'q', 'd')}
         return [
-            {'item': item, 'refunded': done.get(item.pk, 0), 'left': item.quantity - done.get(item.pk, 0)}
+            {'item': item, 'refunded': done.get(item.pk, (0, 0))[0],
+             'refunded_discount': done.get(item.pk, (0, 0))[1] or Decimal('0.00'),
+             'left': item.quantity - done.get(item.pk, (0, 0))[0],
+             'paid_each': (_money(item.subtotal / item.quantity) if item.discount else None)}
             for item in SaleItem.objects.filter(sale_id=sale_id).select_related('product').order_by('pk')
         ]
 
@@ -1150,7 +1152,9 @@ def refund_sale(request, pk):
                     RefundItem.objects.bulk_create([
                         RefundItem(tenant_id=locked.tenant_id, refund=refund, sale_item=line['item'],
                                    quantity=qty, unit_price=line['item'].unit_price, restocked=restock,
-                                   base_quantity=qty * line['item'].unit_factor)
+                                   base_quantity=qty * line['item'].unit_factor,
+                                   discount=refund_share(line['item'].discount, line['item'].quantity,
+                                                         line['refunded'], line['refunded_discount'], qty))
                         for line, qty, restock in picked
                     ])
                     for line, qty, restock in picked:
@@ -1163,7 +1167,9 @@ def refund_sale(request, pk):
                         Sale.objects.filter(pk=locked.pk).update(
                             status='refunded', refunded_by=request.user, refunded_at=now,
                         )
-                    amount = sum((line['item'].unit_price * qty for line, qty, _ in picked), Decimal('0'))
+                    amount = sum((line['item'].unit_price * qty - refund_share(
+                        line['item'].discount, line['item'].quantity, line['refunded'],
+                        line['refunded_discount'], qty) for line, qty, _ in picked), Decimal('0'))
                     units = sum(qty for _, qty, _ in picked)
                     restocked = sum(qty for _, qty, r in picked if r)
 
@@ -1186,7 +1192,8 @@ def refund_sale(request, pk):
         'sale': sale,
         'lines': lines,
         'refunds': refunds,
-        'left_total': sum((l['item'].unit_price * l['left'] for l in lines), Decimal('0')),
+        'left_total': sum((l['item'].unit_price * l['left'] - (l['item'].discount - l['refunded_discount'])
+                          for l in lines), Decimal('0')),
     })
 
 
