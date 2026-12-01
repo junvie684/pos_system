@@ -92,7 +92,7 @@ const ACCESS = [
 ];
 function editCall(u) {
   const role = u.is_superuser ? 'admin' : (u.is_staff ? 'manager' : 'cashier');
-  return `openEditModal(${Number(u.pk)},${arg(u.username)},${arg(u.first_name)},${arg(u.last_name)},${arg(u.email === '—' ? '' : u.email)},${arg(role)},${!!u.can_access_products},${!!u.can_access_categories},${!!u.can_access_reports},${!!u.can_access_user_management},${!!u.can_access_pending_sales},${!!u.can_access_shift_report},${!!u.is_active},${!!u.can_access_dashboard},${!!u.can_access_receiving},${!!u.can_access_stock})`;
+  return `openEditModal(${Number(u.pk)},${arg(u.username)},${arg(u.first_name)},${arg(u.last_name)},${arg(u.email === '—' ? '' : u.email)},${arg(role)},${!!u.can_access_products},${!!u.can_access_categories},${!!u.can_access_reports},${!!u.can_access_user_management},${!!u.can_access_pending_sales},${!!u.can_access_shift_report},${!!u.is_active},${!!u.can_access_dashboard},${!!u.can_access_receiving},${!!u.can_access_stock},${!!u.has_discount_pin})`;
 }
 function userCells(u) {
   const name = u.full_name && u.full_name !== '—' ? u.full_name : u.username;
@@ -199,7 +199,7 @@ function appendUserRow(u) {
 /* ── Edit user ─────────────────────────────────── */
 function openEditModal(pk, username, firstName, lastName, email, role,
                        permProducts, permCategories, permReports, permUsers,
-                       permPending, permShift, isActive, permDashboard, permReceiving, permStock) {
+                       permPending, permShift, isActive, permDashboard, permReceiving, permStock, hasPin) {
   const row = document.getElementById(`user-row-${pk}`);
   document.getElementById('edit-pk').value = pk;
   document.getElementById('edit-url').value = row ? row.dataset.editUrl : '';
@@ -219,6 +219,8 @@ function openEditModal(pk, username, firstName, lastName, email, role,
   document.getElementById('edit-perm-receiving').checked = !!permReceiving;
   document.getElementById('edit-perm-stock').checked = !!permStock;
   document.getElementById('edit-is-active').checked = isActive;
+  document.getElementById('edit-clear-pin').checked = false;
+  document.getElementById('edit-pin-row').style.display = hasPin ? '' : 'none';
   clearModalAlert('edit');
   openModal('modal-edit');
 }
@@ -236,6 +238,7 @@ async function submitEdit() {
       role:       document.getElementById('edit-role').value,
       is_active:  document.getElementById('edit-is-active').checked ? '1' : 'false',
       ...getPermissions('edit'),
+      ...(document.getElementById('edit-clear-pin').checked ? {clear_discount_pin: '1'} : {}),
     });
     if (data.success) {
       closeModal('modal-edit');

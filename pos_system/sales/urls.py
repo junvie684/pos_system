@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import views, views_discounts
 
 app_name = 'sales'
 urlpatterns = [
@@ -14,4 +14,6 @@ urlpatterns = [
     path('refund/<int:pk>/',    views.refund_sale,     name='refund_sale'),
     path('receipt/<int:sale_id>/', views.receipt, name='receipt'),
     path('api/products/',       views.product_lookup,  name='product_lookup'),
+    path('discounts/settings/', views_discounts.discount_settings, name='discount_settings'),
+    path('discounts/pin/',      views_discounts.my_pin, name='my_pin'),
 ]

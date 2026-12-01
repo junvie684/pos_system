@@ -61,6 +61,7 @@ def payload(user, profile, urls):
         'is_superuser': user.is_superuser,
         'is_staff': user.is_staff,
         'is_active': user.is_active,
+        'has_discount_pin': bool(profile.discount_pin),
         **{field: getattr(profile, field) for field in PERMISSION_FIELDS},
     }
     data.update(urls(user))
@@ -145,6 +146,8 @@ def edit_user(tenant, user, profile, data, acting_user):
         user.save()
         for field, value in perms.items():
             setattr(profile, field, value)
+        if _flag(data, 'clear_discount_pin'):
+            profile.discount_pin = ''   # can be cleared here, never read or set
         profile.save()
     return True, (user, profile)
 

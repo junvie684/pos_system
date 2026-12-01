@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}My discount PIN — POS{% endblock %}
+{% block page_title %}My discount PIN{% endblock %}
+{% block content %}
+<div style="max-width:520px;">
+  <div class="card">
+    <h2 style="font-size:16px; font-weight:700; margin-bottom:6px;">{% if has_pin %}Change{% else %}Set{% endif %} your discount PIN</h2>
+    <p style="font-size:13.5px; color:var(--ink-2); margin-bottom:14px;">Cashiers ask you to type this PIN when a discount is above the limit. Use 4 to 6 digits. {% if not has_pin %}You have no PIN yet, so you can't approve discounts.{% endif %}</p>
+    {% if error %}<div class="alert alert-error" role="alert"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+    <form method="post" novalidate autocomplete="off">
+      {% csrf_token %}
+      <div class="form-group">
+        <label class="form-label" for="id_current_password">Your password</label>
+        <input class="form-control" type="password" name="current_password" id="id_current_password" autocomplete="current-password" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_pin">New PIN</label>
+        <input class="form-control" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" name="pin" id="id_pin" autocomplete="off" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_pin_again">New PIN again</label>
+        <input class="form-control" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" name="pin_again" id="id_pin_again" autocomplete="off" required>
+      </div>
+      <div style="display:flex; gap:10px; margin-top:6px;">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Save PIN</button>
+        <a href="{% url 'sales:dashboard' %}" class="btn btn-ghost">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

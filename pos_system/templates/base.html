@@ -756,6 +756,13 @@
     </a>
     {% endif %}
 
+    {# ── DISCOUNTS: managers and admins ── #}
+    {% if user.is_staff or user.is_superuser %}
+    <a href="{% url 'sales:discount_settings' %}" class="nav-item {% if request.resolver_match.url_name == 'discount_settings' %}active{% endif %}">
+      <i class="bi bi-percent"></i><span class="nav-text">Discount settings</span>
+    </a>
+    {% endif %}
+
     {# ── ADMINISTRATION: store admins manage their own store's users ── #}
     {% if user.is_superuser and user.profile.can_access_user_management %}
     <div class="nav-section-label">Administration</div>

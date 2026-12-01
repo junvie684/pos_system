@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Discount settings — POS{% endblock %}
+{% block page_title %}Discount settings{% endblock %}
+{% block content %}
+<div style="max-width:520px;">
+  <div class="card">
+    <h2 style="font-size:16px; font-weight:700; margin-bottom:6px;">Discount limits</h2>
+    <p style="font-size:13.5px; color:var(--ink-2); margin-bottom:14px;">Discounts above either limit need a manager's PIN. Managers and admins ringing up a sale need no PIN.</p>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      <div class="form-group">
+        <label class="form-label" for="id_discount_limit_percent">Percent limit (0 to 100)</label>
+        <input class="form-control" type="text" inputmode="decimal" name="discount_limit_percent" id="id_discount_limit_percent" value="{{ values.discount_limit_percent }}">
+        {% if errors.discount_limit_percent %}<div role="alert" style="color:var(--red-ink); font-size:12px; margin-top:4px;">{{ errors.discount_limit_percent }}</div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_discount_limit_amount">Amount limit (&#8369;)</label>
+        <input class="form-control" type="text" inputmode="decimal" name="discount_limit_amount" id="id_discount_limit_amount" value="{{ values.discount_limit_amount }}">
+        {% if errors.discount_limit_amount %}<div role="alert" style="color:var(--red-ink); font-size:12px; margin-top:4px;">{{ errors.discount_limit_amount }}</div>{% endif %}
+      </div>
+      <div style="display:flex; gap:10px; margin-top:6px;">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Save limits</button>
+        <a href="{% url 'sales:dashboard' %}" class="btn btn-ghost">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
