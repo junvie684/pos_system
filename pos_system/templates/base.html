@@ -749,6 +749,9 @@
     <a href="{% url 'reports:analytics' %}" class="nav-item {% if request.resolver_match.url_name == 'analytics' %}active{% endif %}">
       <i class="bi bi-bar-chart-line"></i><span class="nav-text">Analytics</span>
     </a>
+    <a href="{% url 'reports:discounts' %}" class="nav-item {% if request.resolver_match.url_name == 'discounts' %}active{% endif %}">
+      <i class="bi bi-percent"></i><span class="nav-text">Discounts</span>
+    </a>
     {% endif %}
     {% if user.profile.can_access_shift_report %}
     <a href="{% url 'reports:shift_report' %}" class="nav-item {% if request.resolver_match.url_name == 'shift_report' %}active{% endif %}">
