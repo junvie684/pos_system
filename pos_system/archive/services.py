@@ -16,10 +16,12 @@ from django.db import DatabaseError, transaction
 from django.db.models import F, Prefetch, Sum
 from django.utils import timezone
 
-from sales.models import Refund, RefundItem, Sale, SaleItem
+from sales.models import Refund, RefundItem, Sale, SaleDiscount, SaleItem
 from tenants.models import Tenant
 
-from .models import ArchivedRefund, ArchivedRefundItem, ArchivedSale, ArchivedSaleItem
+from .models import (
+    ArchivedRefund, ArchivedRefundItem, ArchivedSale, ArchivedSaleDiscount, ArchivedSaleItem,
+)
 from .routers import ARCHIVE_DB
 
 logger = logging.getLogger(__name__)
@@ -40,8 +42,10 @@ def eligible_sales(store, now=None):
 
 
 def _copy(sales):
-    """Archive rows (sales, items) for fully loaded Sale objects."""
-    archived, lines = [], []
+    """Archive rows (sales, items, discounts) for fully loaded Sale objects.
+    discounts is [(ArchivedSaleDiscount, live SaleItem pk or None)]; the caller
+    points each at its archived line once the lines have their ids."""
+    archived, lines, discounts = [], [], []
     for sale in sales:
         items = list(sale.items.all())
         archived.append(ArchivedSale(
@@ -53,7 +57,7 @@ def _copy(sales):
             reference_number=sale.reference_number,
             cash_tendered=sale.cash_tendered,
             change_given=sale.change_given,
-            total=sum((i.quantity * i.unit_price for i in items), start=Decimal('0.00')),
+            total=sum((i.quantity * i.unit_price - i.discount for i in items), start=Decimal('0.00')),
             created_at=sale.created_at,
             refunded_at=sale.refunded_at,
             customer_id=sale.customer_id,
@@ -75,8 +79,22 @@ def _copy(sales):
                 unit_name=item.unit_name,
                 unit_factor=item.unit_factor,
                 base_quantity=item.base_quantity,
+                discount=item.discount,
             ))
-    return archived, lines
+        for d in sale.discounts.all():
+            discounts.append((ArchivedSaleDiscount(
+                tenant_id=sale.tenant_id,
+                sale_id=sale.pk,
+                kind=d.kind,
+                value=d.value,
+                amount=d.amount,
+                reason=d.reason,
+                note=d.note,
+                given_by_name=d.given_by.get_username() if d.given_by else '',
+                approved_by_name=d.approved_by.get_username() if d.approved_by else '',
+                created_at=d.created_at,
+            ), d.sale_item_id))
+    return archived, lines, discounts
 
 
 def _copy_refunds(sales):
@@ -93,6 +111,7 @@ def _copy_refunds(sales):
                     base_quantity=ri.base_quantity,
                     unit_price=ri.unit_price,
                     restocked=ri.restocked,
+                    discount=ri.discount,
                 )
                 for ri in refund.items.all()
             ]
@@ -101,9 +120,28 @@ def _copy_refunds(sales):
                 sale_id=sale.pk,
                 refunded_at=refund.refunded_at,
                 refunded_by_name=refund.refunded_by.get_username() if refund.refunded_by else '',
-                total=sum((i.quantity * i.unit_price for i in items), start=Decimal('0.00')),
+                total=sum((i.quantity * i.unit_price - i.discount for i in items), start=Decimal('0.00')),
             ), items))
     return out
+
+
+def _save_discounts(lines, discounts, live_pks):
+    """Save the discount rows, pointing each line discount at its archived line.
+    Ids are read back (not taken from bulk_create) so this doesn't depend on the
+    backend returning them; lines are inserted in order, so within a sale the
+    n-th archived line (by id) is the n-th line copied."""
+    if not discounts:
+        return
+    by_sale = {}
+    for line in ArchivedSaleItem.all_objects.filter(sale_id__in={l.sale_id for l in lines}).order_by('pk'):
+        by_sale.setdefault(line.sale_id, []).append(line)
+    archived_for = {}
+    for sale_id, saved in by_sale.items():
+        for line, live_pk in zip(saved, live_pks[sale_id]):
+            archived_for[live_pk] = line.pk
+    for row, live_item_pk in discounts:
+        row.sale_item_id = archived_for[live_item_pk] if live_item_pk else None
+    ArchivedSaleDiscount.all_objects.bulk_create([row for row, _ in discounts])
 
 
 def archive_store(store, now=None, batch_size=BATCH_SIZE):
@@ -123,13 +161,15 @@ def archive_store(store, now=None, batch_size=BATCH_SIZE):
                 Sale.all_objects.filter(pk__in=ids)
                 .select_related('customer', 'cashier', 'refunded_by')
                 .prefetch_related(
+                    Prefetch('discounts', queryset=SaleDiscount.all_objects.select_related('given_by', 'approved_by')),
                     Prefetch('items', queryset=SaleItem.all_objects.select_related('product')),
                     Prefetch('refunds', queryset=Refund.all_objects.select_related('refunded_by').prefetch_related(
                         Prefetch('items', queryset=RefundItem.all_objects.select_related('sale_item__product')))),
                 )
             )
-            archived, lines = _copy(sales)
+            archived, lines, discounts = _copy(sales)
             refunds = _copy_refunds(sales)
+            items_live_order = {sale.pk: [i.pk for i in sale.items.all()] for sale in sales}
             in_main = SaleItem.all_objects.filter(sale_id__in=ids).count()
             if len(lines) != in_main:
                 # Never delete lines that weren't copied; roll the batch back.
@@ -137,12 +177,14 @@ def archive_store(store, now=None, batch_size=BATCH_SIZE):
 
             with transaction.atomic(using=ARCHIVE_DB):
                 # Replace any copy left by an earlier run that stopped halfway.
+                ArchivedSaleDiscount.all_objects.filter(sale_id__in=ids).delete()
                 ArchivedRefundItem.all_objects.filter(refund__sale_id__in=ids).delete()
                 ArchivedRefund.all_objects.filter(sale_id__in=ids).delete()
                 ArchivedSaleItem.all_objects.filter(sale_id__in=ids).delete()
                 ArchivedSale.all_objects.filter(pk__in=ids).delete()
                 ArchivedSale.all_objects.bulk_create(archived)
                 ArchivedSaleItem.all_objects.bulk_create(lines)
+                _save_discounts(lines, discounts, items_live_order)
                 for refund, items in refunds:
                     refund.save()
                     for item in items:

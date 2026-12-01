@@ -98,6 +98,14 @@ class ArchivedSale(TenantModel):
         return self.status == 'completed' and bool(self.refunded_amount)
 
     @property
+    def gross_total(self):
+        return sum((i.gross for i in self.items.all()), start=Decimal('0.00'))
+
+    @property
+    def discount_total(self):
+        return sum((i.discount for i in self.items.all()), start=Decimal('0.00'))
+
+    @property
     def kept_total(self):
         """What the customer paid, less everything refunded."""
         return self.total - self.refunded_amount
