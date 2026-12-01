@@ -3,12 +3,14 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
+from django.views.decorators.debug import sensitive_post_parameters
 
 from accounts.decorators import manager_or_admin_required, pos_login_required
 from tenants.middleware import get_current_tenant_id
 from tenants.models import Tenant
 
 from .pins import set_pin
+from .views import MAX_AMOUNT
 
 
 def _decimal(raw, label, low, high=None):
@@ -36,7 +38,7 @@ def discount_settings(request):
         cleaned = {}
         for key, label, low, high in (
                 ('discount_limit_percent', 'Percent limit', Decimal('0'), Decimal('100')),
-                ('discount_limit_amount', 'Amount limit', Decimal('0'), None)):
+                ('discount_limit_amount', 'Amount limit', Decimal('0'), MAX_AMOUNT)):
             try:
                 cleaned[key] = _decimal(values[key], label, low, high)
             except ValueError as exc:
@@ -50,6 +52,7 @@ def discount_settings(request):
     return render(request, 'sales/discount_settings.html', {'values': values, 'errors': errors})
 
 
+@sensitive_post_parameters('pin', 'pin_again', 'current_password')
 @pos_login_required
 def my_pin(request):
     if not (request.user.is_staff or request.user.is_superuser):

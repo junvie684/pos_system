@@ -56,7 +56,7 @@ def discounts_report(request):
     total, by_reason, by_cashier = totals(rows)
     for r in rows:
         r['when'] = timezone.localtime(r['when'])
-    cashier_ids = set(Sale.objects.values_list('cashier_id', flat=True))
+    cashier_ids = Sale.objects.order_by().values_list('cashier_id', flat=True).distinct()
     return render(request, 'reports/discounts.html', {
         'rows': rows, 'total': total, 'by_reason': by_reason, 'by_cashier': by_cashier,
         'attempts': failed_attempts(start, end),

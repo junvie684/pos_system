@@ -191,3 +191,20 @@ class PageTests(TestCase):
         resp = self.client.post(url, {**base, 'clear_discount_pin': '1'})
         self.assertTrue(resp.json()['success'])
         self.assertEqual(profile_of(self.manager).discount_pin, '')
+
+    def test_settings_page_refuses_amount_too_big_for_the_column(self):
+        pos_login(self.client, self.manager)
+        resp = self.client.post(reverse('sales:discount_settings'),
+                                {'discount_limit_percent': '12', 'discount_limit_amount': '1000000000'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Amount limit: enter 0 to 99999999.99.')
+        self.tenant.refresh_from_db()
+        self.assertEqual((self.tenant.discount_limit_percent, self.tenant.discount_limit_amount),
+                         (Decimal('10.00'), Decimal('100.00')))
+
+    def test_my_pin_page_hides_pin_and_password_from_error_reports(self):
+        pos_login(self.client, self.manager)
+        resp = self.client.post(reverse('sales:my_pin'),
+                                {'current_password': 'nope', 'pin': '1234', 'pin_again': '1234'})
+        self.assertEqual(set(resp.wsgi_request.sensitive_post_parameters),
+                         {'pin', 'pin_again', 'current_password'})

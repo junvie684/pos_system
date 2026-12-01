@@ -280,3 +280,31 @@ class DiscountCheckoutTests(TestCase):
         self.assertIn('data-limit-amount="100.00"', html)
         # The approval list offers the store's managers with a PIN.
         self.assertIn(f'<option value="{self.manager.pk}">mgr</option>', html)
+
+    # -- nothing worth recording --
+    def test_discount_that_rounds_to_zero_writes_no_row(self):
+        coin = make_product(self.tenant, name='Candy', price='0.40', stock=10)
+        pos_login(self.client, self.cashier)
+        data = sale_post([(coin, 1, '0.40')], cash_tendered='1.00')
+        sale_disc(data, 'percent', '1')       # 1% of 0.40 = 0.004 -> 0.00
+        self.post(data)
+        sale = Sale.all_objects.get()
+        self.assertEqual(sale.status, 'completed')
+        self.assertEqual(self.total(sale), Decimal('0.40'))
+        self.assertFalse(SaleDiscount.all_objects.exists())
+
+    def test_line_discount_that_rounds_to_zero_writes_no_row(self):
+        coin = make_product(self.tenant, name='Candy', price='0.40', stock=10)
+        pos_login(self.client, self.cashier)
+        self.post(line_disc(sale_post([(coin, 1, '0.40')], cash_tendered='1.00'), 0, 'percent', '1'))
+        self.assertEqual(Sale.all_objects.get().status, 'completed')
+        self.assertFalse(SaleDiscount.all_objects.exists())
+
+    # -- PIN kept out of error reports --
+    def test_checkout_hides_approver_pin_from_error_reports(self):
+        pending = make_sale(self.tenant, self.cashier, self.product, status='pending')
+        pos_login(self.client, self.cashier)
+        for url in ('/new/', f'/pending/{pending.pk}/resume/'):
+            with self.subTest(url=url):
+                resp = self.post({'approver_pin': '1234'}, url=url)
+                self.assertEqual(list(resp.wsgi_request.sensitive_post_parameters), ['approver_pin'])

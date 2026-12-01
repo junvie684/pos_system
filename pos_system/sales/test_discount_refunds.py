@@ -17,6 +17,24 @@ class RefundShareMathTests(SimpleTestCase):
         self.assertEqual(refund_share(D('10.00'), 3, 1, D('3.33'), 1), D('3.33'))
         self.assertEqual(refund_share(D('10.00'), 3, 2, D('6.66'), 1), D('3.34'))
 
+    def test_refund_share_one_unit_at_a_time_never_negative(self):
+        shares, done = [], D('0.00')
+        for n in range(4):
+            share = refund_share(D('0.02'), 4, n, done, 1)
+            shares.append(share)
+            done += share
+        self.assertEqual(shares, [D('0.00'), D('0.01'), D('0.00'), D('0.01')])
+        self.assertEqual(done, D('0.02'))
+
+    def test_refund_share_mixed_quantities_sum_exactly(self):
+        done, refunded = D('0.00'), 0
+        for qty in (2, 1, 3, 1):
+            share = refund_share(D('0.05'), 7, refunded, done, qty)
+            self.assertGreaterEqual(share, D('0'))
+            done += share
+            refunded += qty
+        self.assertEqual(done, D('0.05'))
+
 
 class DiscountRefundTests(TestCase):
     def setUp(self):

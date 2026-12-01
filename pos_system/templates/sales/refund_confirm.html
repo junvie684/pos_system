@@ -160,8 +160,11 @@
       if (input.value !== '' && (isNaN(v) || v < 0 || v > +input.max)) valid = false;
       const q = clamp(input);
       const d = input.dataset;
-      const share = (+d.rqty + q === +d.iqty) ? (+d.disc - +d.rdisc) : Math.round(+d.disc * q / +d.iqty * 100 + 1e-9) / 100;
-      const amt = q * parseFloat(d.price) - share;
+      // Integer centavos, same rule as sales.discounts.refund_share.
+      const cents = s => Math.round(parseFloat(s) * 100);
+      const disc = cents(d.disc), done = cents(d.rdisc), upto = +d.rqty + q;
+      const share = q === 0 ? 0 : (upto === +d.iqty ? disc - done : Math.max(0, Math.floor(disc * upto / +d.iqty) - done));
+      const amt = (q * cents(d.price) - share) / 100;
       const cell = document.querySelector('.rf-amt[data-for="' + input.id + '"]');
       cell.textContent = peso(amt);
       cell.classList.toggle('is-on', q > 0);

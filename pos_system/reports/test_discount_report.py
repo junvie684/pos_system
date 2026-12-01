@@ -124,3 +124,29 @@ class DiscountReportTests(TestCase):
         self.assertEqual((arch['or_display'], arch['cashier'], arch['approved_by']),
                          ('OR-000077', 'cash1', 'mgr'))
         self.assertFalse(ctx['archive_unavailable'])
+
+    def test_other_store_discounts_and_attempts_stay_out(self):
+        other = make_tenant('store-b')
+        o_mgr = make_user(other, 'mgr-b', role='manager')
+        o_cash = make_user(other, 'cash-b')
+        o_prod = make_product(other, name='Bleach', price='80.00', stock=10)
+        o_sale = make_sale(other, o_cash, o_prod)
+        Sale.all_objects.filter(pk=o_sale.pk).update(created_at=at(10), or_number=o_sale.pk)
+        SaleDiscount.all_objects.create(
+            tenant_id=other.id, sale=o_sale, sale_item=SaleItem.all_objects.get(sale=o_sale),
+            kind='amount', value=Decimal('40.00'), amount=Decimal('40.00'), reason='promo',
+            given_by=o_cash, approved_by=o_mgr)
+        DiscountPinAttempt.all_objects.create(tenant_id=other.id, cashier=o_cash, manager=o_mgr,
+                                              succeeded=False, pin_cleared=True)
+        self.discount(self.cashier, '5.00')
+        resp = self.get()
+        ctx = resp.context
+        self.assertEqual([r['amount'] for r in ctx['rows']], [Decimal('5.00')])
+        self.assertEqual(ctx['total'], Decimal('5.00'))
+        self.assertEqual(dict(ctx['by_cashier']), {'cash1': Decimal('5.00')})
+        self.assertNotIn(o_cash, list(ctx['cashiers']))
+        self.assertNotContains(resp, 'Bleach')
+        today = timezone.localdate().isoformat()
+        resp = self.client.get('/reports/discounts/', {'from': today, 'to': today})
+        self.assertEqual(len(resp.context['attempts']), 0)
+        self.assertNotContains(resp, 'cash-b')

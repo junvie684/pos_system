@@ -36,6 +36,28 @@ class ComputeTests(SimpleTestCase):
         self.assertEqual(sum(c.line_total), D('10.00'))
         self.assertEqual(c.total, D('10.00'))
 
+    def spread(self, grosses, amount):
+        c = compute([D(g) for g in grosses], [None] * len(grosses), di('amount', amount))
+        return [t - o for t, o in zip(c.line_total, c.line_own)]
+
+    def test_spread_never_negative_on_tiny_amount(self):
+        shares = self.spread(['1.00'] * 4, '0.02')
+        self.assertEqual(shares, [D('0.01'), D('0.01'), D('0.00'), D('0.00')])
+
+    def test_spread_never_negative_with_many_lines(self):
+        shares = self.spread(['10.00'] * 10, '0.15')
+        self.assertEqual(shares, [D('0.02')] * 5 + [D('0.01')] * 5)
+        self.assertEqual(sum(shares), D('0.15'))
+
+    def test_spread_stays_within_each_line(self):
+        for grosses, amount in ((['0.01', '0.01', '99.98'], '50.00'), (['0.03', '7.00', '0.05'], '7.08'),
+                                (['1.00', '2.00', '3.00'], '0.05')):
+            with self.subTest(grosses=grosses, amount=amount):
+                shares = self.spread(grosses, amount)
+                self.assertEqual(sum(shares), D(amount))
+                for share, gross in zip(shares, grosses):
+                    self.assertTrue(D('0') <= share <= D(gross), (share, gross))
+
     def test_spread_skips_free_lines(self):
         c = compute([D('10.00'), D('20.00')], [di('percent', 100), None], di('amount', 5))
         self.assertEqual(c.line_total[0], D('10.00'))

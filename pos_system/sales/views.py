@@ -36,6 +36,7 @@ from decimal import Decimal, InvalidOperation
 import logging
 
 from django.urls import reverse
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET
 
 
@@ -530,11 +531,12 @@ def _discount_approver(request, tenant, discount, gross):
 
 
 def _record_discounts(sale, items, line_inputs, sale_input, computed, given_by, approved_by):
-    """One SaleDiscount per discount entered: each line's own, then the whole-sale one."""
+    """One SaleDiscount per discount entered: each line's own, then the whole-sale one.
+    A discount that rounds to P0.00 gave nothing away, so it leaves no row."""
     rows = [(item, line_inputs.get(_line_key(item.product, item.unit)), own)
             for item, own in zip(items, computed.line_own)]
-    rows = [row for row in rows if row[1]]
-    if sale_input:
+    rows = [row for row in rows if row[1] and row[2] > 0]
+    if sale_input and computed.sale_amount > 0:
         rows.append((None, sale_input, computed.sale_amount))
     for item, inp, amount in rows:
         SaleDiscount.objects.create(
@@ -865,6 +867,7 @@ def product_lookup(request):
 
 
 # ─── Create Sale (POS) ───────────────────────────────────────
+@sensitive_post_parameters('approver_pin')
 @pos_login_required
 def create_sale(request):
     if request.method == 'POST':
@@ -895,6 +898,7 @@ def pending_sales(request):
     })
 
 
+@sensitive_post_parameters('approver_pin')
 @pos_login_required
 def resume_sale(request, pk):
     sale = get_object_or_404(Sale, pk=pk)
