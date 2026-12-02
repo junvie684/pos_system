@@ -11,7 +11,7 @@ from sales.models import Sale, SaleItem
 from tenants.middleware import tenant_context
 from tenants.test_utils import make_product, make_refund, make_sale, make_tenant, make_user, pos_login
 
-from .pnl import build_pnl
+from .pnl import build_pnl, fmt
 
 TODAY = date(2026, 11, 20)
 KEYS = ['sales', 'units', 'txns', 'refunds', 'refund_cost', 'net', 'discounts', 'cogs', 'gross',
@@ -85,6 +85,22 @@ class PnlProfitTests(TestCase):
         self.assertEqual(row(t, 'roi')['values'][1], -100)
         self.assertIsNone(row(t, 'margin')['values'][2])
         self.assertIsNone(row(t, 'roi')['values'][2])
+
+    def test_roi_is_none_when_cost_base_is_negative(self):
+        p = make_product(self.store, name='Thing', price='100.00', stock=100)
+        old = self.sale(p, 5, at(8), unit_cost='60')  # before the 3-month window
+        self.sale(p, 2, at(11), unit_cost='60')
+        make_refund(old, when=at(11, 12), qty=5, restocked=True)
+        t = self.pnl()
+        self.assertLess(row(t, 'net_profit')['values'][0], 0)
+        self.assertGreater(row(t, 'cogs')['values'][0], 0)  # shown negated: cost of goods is negative
+        self.assertIsNone(row(t, 'roi')['values'][0])
+        self.assertIsNone(row(t, 'roi')['total'])
+
+    def test_fmt_negative_pct_and_dec_use_minus_sign(self):
+        self.assertEqual(fmt(Decimal('-12.5'), 'pct'), '−12.50%')
+        self.assertEqual(fmt(Decimal('-1.5'), 'dec'), '−1.50')
+        self.assertEqual(fmt(Decimal('12.5'), 'pct'), '12.50%')
 
     def test_unknown_category_counts_as_other(self):
         e = self.expense(date(2026, 11, 5), 'rent', '70')

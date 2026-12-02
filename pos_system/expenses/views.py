@@ -41,7 +41,7 @@ def expense_list(request):
     category = request.GET.get('category', '')
     q = request.GET.get('q', '').strip()
 
-    expenses = Expense.objects.filter(date__range=(start, end)).select_related('created_by')
+    expenses = Expense.objects.filter(date__range=(start, end)).select_related('created_by', 'updated_by')
     if category in CATEGORY_LABELS:
         expenses = expenses.filter(category=category)
     else:

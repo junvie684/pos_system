@@ -59,6 +59,16 @@ class ExpenseViewTests(TestCase):
         self.assertTrue(data['success'])
         self.assertEqual(Expense.all_objects.count(), 0)
 
+    def test_list_shows_who_changed_an_expense(self):
+        exp = self.add(self.a, self.today, 'rent', 'Shop rent', '100')
+        Expense.all_objects.filter(pk=exp.pk).update(created_by=self.manager, updated_by=self.manager)
+        pos_login(self.client, self.admin)
+        page = self.client.get('/expenses/')
+        self.assertContains(page, 'Added by mgr-a')
+        self.assertNotContains(page, 'changed by')
+        self.client.post(f'/expenses/{exp.pk}/edit/', self.payload(name='Rent Dec'))
+        self.assertContains(self.client.get('/expenses/'), 'changed by adm-a')
+
     def test_add_refuses_bad_input(self):
         pos_login(self.client, self.manager)
         data = self.client.post('/expenses/add/', self.payload(amount='0')).json()

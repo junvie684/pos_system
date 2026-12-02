@@ -57,7 +57,7 @@
           <td class="ex-name-cell">
             <span class="rx-name">{{ e.name }}</span>
             {% if e.note %}<span class="rx-sub">{{ e.note }}</span>{% endif %}
-            {% if e.created_by %}<span class="rx-sub">Added by {{ e.created_by.get_full_name|default:e.created_by.username }}</span>{% endif %}
+            {% if e.created_by %}<span class="rx-sub">Added by {{ e.created_by.get_full_name|default:e.created_by.username }}{% if e.updated_by_id and e.updated_by_id != e.created_by_id %} · changed by {{ e.updated_by.get_full_name|default:e.updated_by.username }}{% endif %}</span>{% endif %}
           </td>
           <td class="num fig">₱{{ e.amount|floatformat:"2g" }}</td>
           <td>

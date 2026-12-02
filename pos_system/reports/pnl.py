@@ -202,7 +202,8 @@ def build_pnl(today, months=DEFAULT_PERIOD):
         return net_profit(c) * 100 / net(c) if net(c) > 0 else None
 
     def roi(c):
-        return _ratio(net_profit(c) * 100, c['cogs'] + c['expenses'])
+        base = c['cogs'] + c['expenses']
+        return net_profit(c) * 100 / base if base > 0 else None
 
     # Expense categories with any amount in the period, biggest first. A code
     # we no longer know counts as Other.
@@ -263,7 +264,7 @@ def fmt(value, kind):
         sign = '−' if value < 0 else ''
         return f"{sign}₱{abs(value):,.2f}"
     if kind == 'pct':
-        return f"{value:.2f}%"
+        return f"{'−' if value < 0 else ''}{abs(value):.2f}%"
     if kind == 'dec':
-        return f"{value:,.2f}"
+        return f"{'−' if value < 0 else ''}{abs(value):,.2f}"
     return f"{value:,}"
