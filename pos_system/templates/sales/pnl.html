@@ -16,6 +16,13 @@
 </div>
 {% endif %}
 
+{% if missing_cost %}
+<div class="alert alert-warning" role="status">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  <span>Missing cost for {{ missing_cost.units }} unit{{ missing_cost.units|pluralize }} (₱{{ missing_cost.sales|floatformat:"2g" }} of sales) in {{ missing_cost.months|join:", " }}. Profit is overstated. <a href="{% url 'products:product_list' %}">Add product costs</a></span>
+</div>
+{% endif %}
+
 <section class="card pl" aria-labelledby="pl-h">
   <h2 id="pl-h" class="sr-only">Profit and loss by month</h2>
   <form class="pl-bar" method="get" action="{% url 'sales:pnl' %}">
@@ -51,7 +58,7 @@
             {% if r.children %}<button type="button" class="pl-toggle" aria-expanded="false" aria-controls="{% for ch in r.children %}pl-{{ ch.key }} {% endfor %}"><i class="bi bi-chevron-right" aria-hidden="true"></i>{{ r.label }}</button>
             {% else %}<span class="pl-name">{{ r.label }}</span>{% endif %}
           </th>
-          {% for v in r.cells %}<td class="num fig{% if forloop.first %} is-cur{% endif %}">{{ v }}</td>{% endfor %}
+          {% for v, miss in r.marked_cells %}<td class="num fig{% if forloop.first %} is-cur{% endif %}">{{ v }}{% if miss %}<span class="pl-miss" title="Some sales this month have no product cost">*</span>{% endif %}</td>{% endfor %}
           <td class="num fig pl-tot">{{ r.total_text }}</td>
         </tr>
         {% for ch in r.children %}
@@ -66,7 +73,7 @@
       </tbody>
     </table>
   </div>
-  <p class="pl-note">Sales count in the month they were made, refunds in the month the money went back. Sales and refunds are after discount; "Discounts given" is shown for information and is already taken off. The POS doesn't record product costs or expenses, so there are no cost or profit rows.</p>
+  <p class="pl-note">Sales count in the month they were made, refunds in the month the money went back. Sales and refunds are after discount; "Discounts given" is shown for information and is already taken off. Cost of goods uses each sale's cost when it was made, else the product's cost today. Refunded items put back on the shelf take their cost back. Indirect expenses come from Records › Expenses.</p>
 </section>
 
 <style>
@@ -107,6 +114,7 @@
 .pl-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .pl-table tr[hidden] { display: none; }
 .pl-none td { text-align: center; color: var(--ink-3); height: 64px; }
+.pl-miss { margin-left: 2px; color: var(--ink-3); }
 .pl-note { padding: 10px 16px; font-size: 12.5px; color: var(--ink-3); }
 
 @media (max-width: 600px) {

@@ -252,6 +252,7 @@ def pnl(request):
     for row in table['rows']:
         for r in (row, *row['children']):
             r['cells'] = [fmt(v, r['kind']) for v in r['values']]
+            r['marked_cells'] = list(zip(r['cells'], r.get('missing') or [False] * len(r['cells'])))
             r['total_text'] = fmt(r['total'], r['kind'])
 
     if request.GET.get('format') == 'csv':

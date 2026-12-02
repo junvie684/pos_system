@@ -7,8 +7,11 @@ in the month it was made, a refund in the month the money went back. Sales
 moved to the archive database are included; if it can't be reached the table
 covers the main database only and says so.
 
-The POS records no product costs, fees or expenses, so the table stops at net
-sales: there is no cost of goods or profit line to show.
+Below net sales come cost of goods (reports/cogs.py: what each sale cost when
+it was made, else the product's cost today), gross profit, the store's
+indirect expenses (expenses/, by category, in the month they were incurred),
+net profit, margin and ROI. Sales with no known cost count at nothing, and the
+table says profit is overstated for those months.
 """
 import logging
 from collections import defaultdict
@@ -18,9 +21,12 @@ from django.db import DatabaseError
 from django.db.models import Count, Max, Sum
 from django.db.models.functions import TruncMonth
 
+from expenses.models import CATEGORY_LABELS
+from expenses.totals import totals_by_month
 from sales.models import RefundItem, Sale, SaleDiscount, SaleItem
 from sales.money import line_net
 
+from .cogs import costs_by_month
 from .ledger import (
     ZERO, archived_refunds_given, archived_refunds_not_in_main, archived_sales_made, refunds_given, sales_made,
 )
@@ -149,18 +155,70 @@ def build_pnl(today, months=DEFAULT_PERIOD):
             label = f"{m:%B %Y}"
         columns.append({'label': label, 'current': m == starts[0]})
 
-    cells = [data.get(m) or data.default_factory() for m in starts]
+    costs, costs_missing_archive = costs_by_month(starts[-1], today)
+    archive_unavailable = archive_unavailable or costs_missing_archive
+    spent = totals_by_month(starts[-1], today)
+    no_cost = {'cogs': ZERO, 'missing_units': 0, 'missing_sales': ZERO}
+
+    cells = []
+    for m in starts:
+        c = dict(data.get(m) or data.default_factory())
+        cost = costs.get(m, no_cost)
+        c['cogs'] = cost['cogs']
+        c['expenses'] = sum(spent.get(m, {}).values(), ZERO)
+        cells.append(c)
     total = {
-        k: sum((c[k] for c in cells), ZERO if k in ('sales', 'refund_cost', 'discounts') else 0)
-        for k in ('sales', 'units', 'txns', 'refunds', 'refund_cost', 'discounts')
+        k: sum((c[k] for c in cells), ZERO if k in ('sales', 'refund_cost', 'discounts', 'cogs', 'expenses') else 0)
+        for k in ('sales', 'units', 'txns', 'refunds', 'refund_cost', 'discounts', 'cogs', 'expenses')
     }
 
-    def row(key, label, kind, fn, children=None, strong=False):
+    missing_months = [(col['label'], costs[m]) for m, col in zip(starts, columns)
+                      if costs.get(m, no_cost)['missing_units'] > 0]
+    missing_cost = {
+        'units': sum(c['missing_units'] for _, c in missing_months),
+        'sales': sum((c['missing_sales'] for _, c in missing_months), ZERO),
+        'months': [label for label, _ in missing_months],
+    } if missing_months else None
+    cogs_missing = [costs.get(m, no_cost)['missing_units'] > 0 for m in starts]
+
+    def row(key, label, kind, fn, children=None, strong=False, missing=None):
         return {
             'key': key, 'label': label, 'kind': kind, 'strong': strong,
             'values': [fn(c) for c in cells], 'total': fn(total),
             'children': children or [],
+            'missing': missing or [False] * len(cells),
         }
+
+    def net(c):
+        return c['sales'] - c['refund_cost']
+
+    def gross(c):
+        return net(c) - c['cogs']
+
+    def net_profit(c):
+        return gross(c) - c['expenses']
+
+    def margin(c):
+        return net_profit(c) * 100 / net(c) if net(c) > 0 else None
+
+    def roi(c):
+        return _ratio(net_profit(c) * 100, c['cogs'] + c['expenses'])
+
+    # Expense categories with any amount in the period, biggest first. A code
+    # we no longer know counts as Other.
+    by_cat = defaultdict(lambda: [ZERO] * len(starts))
+    for i, m in enumerate(starts):
+        for code, amount in spent.get(m, {}).items():
+            by_cat[code if code in CATEGORY_LABELS else 'other'][i] += amount
+    expense_rows = []
+    for code, values in sorted(by_cat.items(), key=lambda kv: -sum(kv[1], ZERO)):
+        if not any(values):
+            continue
+        expense_rows.append({
+            'key': f'expenses-{code}', 'label': CATEGORY_LABELS[code], 'kind': 'money',
+            'values': [-v for v in values], 'total': -sum(values, ZERO), 'children': [], 'strong': False,
+            'missing': [False] * len(starts),
+        })
 
     methods = sorted(
         {code for c in cells for code, amount in c['by_method'].items() if amount},
@@ -180,14 +238,21 @@ def build_pnl(today, months=DEFAULT_PERIOD):
         row('txns', 'Transactions', 'int', lambda c: c['txns']),
         row('refunds', 'Refunds', 'int', lambda c: c['refunds']),
         row('refund_cost', 'Refund cost', 'money', lambda c: -c['refund_cost']),
-        row('net', 'Net sales', 'money', lambda c: c['sales'] - c['refund_cost'], strong=True),
+        row('net', 'Net sales', 'money', net, strong=True),
         # Information only: Sales are already after discount, so this isn't taken off again.
         row('discounts', 'Discounts given', 'money', lambda c: c['discounts']),
+        row('cogs', 'Cost of goods', 'money', lambda c: -c['cogs'], missing=cogs_missing),
+        row('gross', 'Gross profit', 'money', gross, strong=True),
+        row('expenses', 'Indirect expenses', 'money', lambda c: -c['expenses'], children=expense_rows),
+        row('net_profit', 'Net profit', 'money', net_profit, strong=True),
+        row('margin', 'Margin', 'pct', margin),
+        row('roi', 'ROI', 'pct', roi),
         row('avg', 'Average sale', 'money', lambda c: _ratio(c['sales'], c['txns'])),
         row('units_per', 'Units per sale', 'dec', lambda c: _ratio(c['units'], c['txns'])),
         row('refund_rate', 'Refund rate', 'pct', lambda c: _ratio(c['refunds'] * 100, c['txns'])),
     ]
-    return {'columns': columns, 'rows': rows, 'archive_unavailable': archive_unavailable}
+    return {'columns': columns, 'rows': rows, 'archive_unavailable': archive_unavailable,
+            'missing_cost': missing_cost}
 
 
 def fmt(value, kind):
