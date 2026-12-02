@@ -1,0 +1,313 @@
+{% extends 'base.html' %}
+{% block title %}Expenses — POS{% endblock %}
+{% block page_title %}Records{% endblock %}
+
+{% block topbar_actions %}
+  <button type="button" class="btn btn-primary" onclick="openAddModal()">
+    <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">Add expense</span>
+  </button>
+{% endblock %}
+
+{% block content %}
+<div class="card rx-box">
+{% include 'partials/records_tabs.html' %}
+
+<form class="rx-toolbar" method="get" id="filter-form" role="search">
+  <div class="rx-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label for="search-input" class="sr-only">Search expenses</label>
+    <input type="text" id="search-input" name="q" value="{{ q }}" class="form-control" placeholder="Search name or note" autocomplete="off">
+  </div>
+  <label class="sr-only" for="f-start">From</label>
+  <input type="date" id="f-start" name="start" value="{{ start|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" class="form-control ex-date" onchange="this.form.submit()">
+  <span class="rx-muted" aria-hidden="true">to</span>
+  <label class="sr-only" for="f-end">To</label>
+  <input type="date" id="f-end" name="end" value="{{ end|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" class="form-control ex-date" onchange="this.form.submit()">
+  <label class="sr-only" for="f-category">Category</label>
+  <select id="f-category" name="category" class="form-control ex-select" onchange="this.form.submit()">
+    <option value="">All categories</option>
+    {% for code, label in categories %}<option value="{{ code }}"{% if code == category %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <div class="rx-seg" aria-label="Quick periods">
+    <a href="?start={{ this_month.0|date:'Y-m-d' }}&end={{ this_month.1|date:'Y-m-d' }}{% if category %}&category={{ category }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}"{% if start == this_month.0 and end == this_month.1 %} class="is-on"{% endif %}>This month</a>
+    <a href="?start={{ last_month.0|date:'Y-m-d' }}&end={{ last_month.1|date:'Y-m-d' }}{% if category %}&category={{ category }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}"{% if start == last_month.0 and end == last_month.1 %} class="is-on"{% endif %}>Last month</a>
+    <a href="?start={{ this_year.0|date:'Y-m-d' }}&end={{ this_year.1|date:'Y-m-d' }}{% if category %}&category={{ category }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}"{% if start == this_year.0 and end == this_year.1 %} class="is-on"{% endif %}>This year</a>
+  </div>
+  <button type="submit" class="sr-only">Apply filters</button>
+  <span class="rx-count"><span class="fig">{{ count }}</span> expense{{ count|pluralize }} · <span class="fig">₱{{ total|floatformat:"2g" }}</span></span>
+</form>
+
+<div class="table-card rx-card">
+  <div class="table-wrap">
+    <table class="rx-table ex-table">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Category</th>
+          <th scope="col">Name</th>
+          <th scope="col" class="num">Amount</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in expenses %}
+        <tr id="expense-row-{{ e.pk }}" data-date="{{ e.date|date:'Y-m-d' }}" data-category="{{ e.category }}" data-name="{{ e.name }}" data-amount="{{ e.amount }}" data-note="{{ e.note }}">
+          <td class="fig rx-muted">{{ e.date|date:"M j, Y" }}</td>
+          <td>{{ e.get_category_display }}</td>
+          <td class="ex-name-cell">
+            <span class="rx-name">{{ e.name }}</span>
+            {% if e.note %}<span class="rx-sub">{{ e.note }}</span>{% endif %}
+            {% if e.created_by %}<span class="rx-sub">Added by {{ e.created_by.get_full_name|default:e.created_by.username }}</span>{% endif %}
+          </td>
+          <td class="num fig">₱{{ e.amount|floatformat:"2g" }}</td>
+          <td>
+            <div class="rx-actions">
+              <button type="button" class="rx-icon" onclick="openEditModal({{ e.pk }})" aria-label="Edit {{ e.name }}" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+              <button type="button" class="rx-icon is-danger" onclick="openDelModal({{ e.pk }})" aria-label="Delete {{ e.name }}" title="Delete"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="rx-empty"><i class="bi bi-receipt" aria-hidden="true"></i>No expenses in this period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if count %}
+  <nav class="rx-foot" aria-label="Pages">
+    <span>Showing <b class="fig">{{ page_obj.start_index }}–{{ page_obj.end_index }}</b> of <span class="fig">{{ count }}</span></span>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pager-links">
+      {% if page_obj.has_previous %}<a class="pg" href="?{{ filter_qs }}&page={{ page_obj.previous_page_number }}" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>{% endif %}
+      <span class="pg is-on fig" aria-current="page">{{ page_obj.number }}</span>
+      {% if page_obj.has_next %}<a class="pg" href="?{{ filter_qs }}&page={{ page_obj.next_page_number }}" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+    </div>
+    {% endif %}
+  </nav>
+  {% endif %}
+</div>
+</div>
+
+<style>
+.ex-date { width: 150px; min-height: 36px; height: 36px; padding: 0 8px; font-size: 14px; }
+.ex-select { width: 190px; min-height: 36px; height: 36px; padding: 0 8px; font-size: 14px; }
+.ex-name-cell { white-space: normal !important; min-width: 200px; max-width: 360px; }
+.ex-name-cell .rx-sub { font-family: inherit; }
+.ex-table tbody td { height: auto; }
+.pager-links { display: flex; align-items: center; gap: 4px; }
+.field-error { color: var(--red-ink); font-size: 12.5px; margin-top: 4px; }
+@media (max-width: 760px) {
+  .ex-date, .ex-select { flex: 1 1 40%; width: auto; }
+  .ex-table thead { display: none; }
+  .ex-table, .ex-table tbody { display: block; width: 100%; }
+  .ex-table tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+  .ex-table tbody td { display: block; height: auto; padding: 0 !important; border: 0; white-space: normal; }
+  .ex-table td:nth-child(3) { grid-column: 1; grid-row: 1; max-width: none; }
+  .ex-table td:nth-child(2) { grid-column: 1; grid-row: 2; font-size: 13px; }
+  .ex-table td:nth-child(1) { grid-column: 1; grid-row: 3; }
+  .ex-table td:nth-child(4) { grid-column: 2; grid-row: 1; }
+  .ex-table td:nth-child(5) { grid-column: 2; grid-row: 2 / 4; }
+  .ex-table td.rx-empty { grid-column: 1 / -1; }
+}
+</style>
+{% endblock content %}
+
+{% block modals %}
+<div class="modal-backdrop" id="modal-form" role="dialog" aria-modal="true" aria-labelledby="form-title">
+  <div class="modal-box" style="max-width:480px;">
+    <div class="modal-header">
+      <span id="form-title">Add expense</span>
+      <button type="button" class="modal-close" onclick="closeModal('modal-form')" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form class="modal-body" id="expense-form" onsubmit="submitForm(); return false;" novalidate>
+      <input type="hidden" id="f-pk">
+      <div id="form-alert" style="display:none;" class="alert alert-error"><i class="bi bi-x-circle" aria-hidden="true"></i> <span id="form-alert-msg"></span></div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="x-date">Date</label>
+          <input type="date" id="x-date" class="form-control" max="{{ today|date:'Y-m-d' }}">
+          <div class="field-error" id="err-date"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="x-category">Category</label>
+          <select id="x-category" class="form-control">
+            {% for code, label in categories %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+          </select>
+          <div class="field-error" id="err-category"></div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="x-name">Name <span class="req">required</span></label>
+        <input type="text" id="x-name" class="form-control" maxlength="120" placeholder="e.g. Shop rent">
+        <div class="field-error" id="err-name"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="x-amount">Amount (₱)</label>
+        <input type="number" id="x-amount" class="form-control fig" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" onblur="fmtAmount(this)">
+        <div class="field-error" id="err-amount"></div>
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="x-note">Note</label>
+        <textarea id="x-note" class="form-control" rows="2" maxlength="500"></textarea>
+        <div class="field-error" id="err-note"></div>
+      </div>
+    </form>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeModal('modal-form')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="form-btn" onclick="submitForm()">Save expense</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-del" role="dialog" aria-modal="true" aria-labelledby="del-heading">
+  <div class="modal-box" style="max-width:440px;">
+    <div class="modal-header">
+      <span id="del-heading">Delete expense</span>
+      <button type="button" class="modal-close" onclick="closeModal('modal-del')" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="del-pk">
+      <div id="del-alert" style="display:none;" class="alert alert-error"><i class="bi bi-x-circle" aria-hidden="true"></i> <span id="del-alert-msg"></span></div>
+      <p class="del-q">Delete this expense?</p>
+      <p class="del-note"><b id="del-name"></b> · <span class="fig" id="del-amount"></span>. This can't be undone.</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeModal('modal-del')">Cancel</button>
+      <button type="button" class="btn btn-danger" id="del-btn" onclick="submitDel()"><i class="bi bi-trash" aria-hidden="true"></i> Delete expense</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const CSRF = '{{ csrf_token }}';
+const TODAY = '{{ today|date:"Y-m-d" }}';
+const FIELDS = ['date', 'category', 'name', 'amount', 'note'];
+
+// ── Modals ────────────────────────────────────────────
+let lastFocus = null;
+function openModal(id) {
+  const el = document.getElementById(id);
+  lastFocus = document.activeElement;
+  el.classList.add('open');
+  const first = el.querySelector('input:not([type=hidden]), textarea, .btn-ghost');
+  if (first) setTimeout(() => first.focus(), 30);
+}
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+  if (lastFocus) lastFocus.focus();
+}
+document.querySelectorAll('.modal-backdrop').forEach(el => {
+  el.addEventListener('click', e => { if (e.target === el) closeModal(el.id); });
+});
+document.addEventListener('keydown', e => {
+  const dlg = document.querySelector('.modal-backdrop.open');
+  if (!dlg) return;
+  if (e.key === 'Escape') { closeModal(dlg.id); return; }
+  if (e.key !== 'Tab') return;
+  const items = [...dlg.querySelectorAll('button, input:not([type=hidden]), select, textarea')].filter(el => !el.disabled && el.offsetParent !== null);
+  const first = items[0], last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
+// ── Helpers ───────────────────────────────────────────
+function showAlert(prefix, msg) {
+  document.getElementById(prefix + '-alert-msg').textContent = msg;
+  document.getElementById(prefix + '-alert').style.display = 'flex';
+}
+function clearAlert(prefix) { document.getElementById(prefix + '-alert').style.display = 'none'; }
+function setLoading(btnId, loading) {
+  const btn = document.getElementById(btnId);
+  btn.disabled = loading;
+  if (loading) { btn._orig = btn.innerHTML; btn.textContent = 'Saving…'; }
+  else if (btn._orig) { btn.innerHTML = btn._orig; }
+}
+async function postAjax(url, data) {
+  const fd = new FormData();
+  Object.entries(data).forEach(([k, v]) => fd.append(k, v));
+  fd.append('csrfmiddlewaretoken', CSRF);
+  const res = await fetch(url, { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: fd, credentials: 'same-origin' });
+  if (!res.ok) throw new Error('The server returned an error (' + res.status + '). Please try again.');
+  return res.json();
+}
+function fmtAmount(input) {
+  const n = parseFloat(input.value);
+  if (!isNaN(n)) input.value = n.toFixed(2);
+}
+function clearFieldErrors() {
+  FIELDS.forEach(f => { document.getElementById('err-' + f).textContent = ''; });
+  clearAlert('form');
+}
+function showFieldErrors(errors) {
+  const stray = [];
+  Object.entries(errors).forEach(([field, errs]) => {
+    const msg = errs.map(e => e.message).join(' ');
+    const slot = document.getElementById('err-' + field);
+    if (slot) slot.textContent = msg; else stray.push(msg);
+  });
+  if (stray.length) showAlert('form', stray.join(' '));
+}
+
+// ── Add / edit (one modal) ────────────────────────────
+function openAddModal() {
+  document.getElementById('f-pk').value = '';
+  document.getElementById('form-title').textContent = 'Add expense';
+  document.getElementById('x-date').value = TODAY;
+  document.getElementById('x-category').selectedIndex = 0;
+  ['name', 'amount', 'note'].forEach(f => { document.getElementById('x-' + f).value = ''; });
+  clearFieldErrors();
+  openModal('modal-form');
+}
+function openEditModal(pk) {
+  const row = document.getElementById('expense-row-' + pk);
+  if (!row) return;
+  const d = row.dataset;
+  document.getElementById('f-pk').value = pk;
+  document.getElementById('form-title').textContent = 'Edit expense';
+  FIELDS.forEach(f => { document.getElementById('x-' + f).value = d[f] || ''; });
+  fmtAmount(document.getElementById('x-amount'));
+  clearFieldErrors();
+  openModal('modal-form');
+}
+async function submitForm() {
+  clearFieldErrors();
+  const pk = document.getElementById('f-pk').value;
+  const sent = {};
+  FIELDS.forEach(f => { sent[f] = document.getElementById('x-' + f).value; });
+  setLoading('form-btn', true);
+  try {
+    const data = await postAjax(pk ? '/expenses/' + pk + '/edit/' : '/expenses/add/', sent);
+    if (data.success) { window.location.reload(); return; }
+    showFieldErrors(data.errors);
+  } catch (e) {
+    showAlert('form', e.message || 'Something went wrong. Please try again.');
+  }
+  setLoading('form-btn', false);
+}
+
+// ── Delete ────────────────────────────────────────────
+function openDelModal(pk) {
+  const row = document.getElementById('expense-row-' + pk);
+  if (!row) return;
+  document.getElementById('del-pk').value = pk;
+  document.getElementById('del-name').textContent = row.dataset.name;
+  document.getElementById('del-amount').textContent = '₱' + Number(row.dataset.amount).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  clearAlert('del');
+  openModal('modal-del');
+}
+async function submitDel() {
+  clearAlert('del');
+  const pk = document.getElementById('del-pk').value;
+  setLoading('del-btn', true);
+  try {
+    const data = await postAjax('/expenses/' + pk + '/delete/', {});
+    if (data.success) { window.location.reload(); return; }
+    showAlert('del', 'Could not delete this expense.');
+  } catch (e) {
+    showAlert('del', e.message || 'Something went wrong. Please try again.');
+  }
+  setLoading('del-btn', false);
+}
+</script>
+{% endblock modals %}

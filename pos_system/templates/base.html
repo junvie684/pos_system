@@ -737,7 +737,7 @@
     {% endif %}
 
     {# Records: customers, products and categories in one module (tabs inside) #}
-    <a href="{% url 'customers:customer_list' %}" class="nav-item {% if request.resolver_match.app_name == 'customers' or request.resolver_match.app_name == 'products' %}active{% endif %}">
+    <a href="{% url 'customers:customer_list' %}" class="nav-item {% if request.resolver_match.app_name == 'customers' or request.resolver_match.app_name == 'products' or request.resolver_match.app_name == 'expenses' %}active{% endif %}">
       <i class="bi bi-journal-text"></i><span class="nav-text">Records</span>
     </a>
 

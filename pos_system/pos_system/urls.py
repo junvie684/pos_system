@@ -12,6 +12,7 @@ urlpatterns = [
     path('receiving/', include('receiving.urls')),
     path('stock/', include('stock.urls')),
     path('customers/', include('customers.urls')),
+    path('expenses/', include('expenses.urls')),
     path('reports/', include('reports.urls')),
     path('price-check/', include('price_checker.urls')),
     path('archive/',        include('archive.urls')),

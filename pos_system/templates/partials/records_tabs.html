@@ -1,4 +1,4 @@
-{# Shared tab bar + list styles for the Records module: Customers · Products · Categories. #}
+{# Shared tab bar + list styles for the Records module: Customers · Products · Categories · Expenses. #}
 {% with url_name=request.resolver_match.url_name %}
 <nav class="module-tabs" aria-label="Records">
   <a href="{% url 'customers:customer_list' %}" class="module-tab{% if url_name == 'customer_list' %} is-on{% endif %}"{% if url_name == 'customer_list' %} aria-current="page"{% endif %}>
@@ -12,6 +12,11 @@
   {% if user.profile.can_access_categories %}
   <a href="{% url 'products:category_list' %}" class="module-tab{% if url_name == 'category_list' %} is-on{% endif %}"{% if url_name == 'category_list' %} aria-current="page"{% endif %}>
     <i class="bi bi-tags" aria-hidden="true"></i>Categories
+  </a>
+  {% endif %}
+  {% if user.is_staff or user.is_superuser %}
+  <a href="{% url 'expenses:expense_list' %}" class="module-tab{% if url_name == 'expense_list' %} is-on{% endif %}"{% if url_name == 'expense_list' %} aria-current="page"{% endif %}>
+    <i class="bi bi-receipt" aria-hidden="true"></i>Expenses
   </a>
   {% endif %}
 </nav>
