@@ -28,6 +28,7 @@ from archive.services import archive_store, retention_status
 logger = logging.getLogger(__name__)
 from accounts.models import UserProfile
 from sales.models import Sale
+from expenses.models import Expense
 from products.models import Product
 from receiving.models import Delivery, Supplier
 from stock.models import StockAdjustment, StockCount
@@ -368,6 +369,7 @@ def delete_store(request, tenant_id):
             StockCount.all_objects.filter(tenant_id=tenant.id).delete()
             Supplier.all_objects.filter(tenant_id=tenant.id).delete()
             Product.all_objects.filter(tenant_id=tenant.id).delete()
+            Expense.all_objects.filter(tenant_id=tenant.id).delete()
             tenant.delete()
         messages.success(request, f'Store "{name}" and all its data deleted.')
         return redirect('platform_admin:dashboard')

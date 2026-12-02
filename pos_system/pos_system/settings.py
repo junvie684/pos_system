@@ -105,6 +105,7 @@ INSTALLED_APPS = [
     'stock',
     'sales',
     'customers',
+    'expenses',
     'reports',
     'accounts',
     'price_checker',
