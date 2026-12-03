@@ -9,8 +9,8 @@ Deploy the `main` branch.
 ```powershell
 $pgBin    = "C:\Program Files\PostgreSQL\17\bin"
 $py       = "C:\POS\venv\Scripts\python.exe"
-$HostName = "pos.yourcompany.com"
-$DbPass   = "MyStrongPassword2026abcXYZ"
+$HostName = "POS-SRV"
+$DbPass   = "C3ntral@143"
 ```
 
 ## 1. Install software
