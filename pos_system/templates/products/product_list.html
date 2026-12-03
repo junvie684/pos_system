@@ -500,6 +500,14 @@ function debounceSearch() {
   searchTimer = setTimeout(() => document.getElementById('search-form').submit(), 400);
 }
 
+// Leaving a price box turns "50" or "50.5" into "50.00" / "50.50".
+['add-price', 'edit-price'].forEach(id => {
+  document.getElementById(id).addEventListener('blur', e => {
+    const v = e.target.value.trim();
+    if (v !== '' && isFinite(v)) e.target.value = Number(v).toFixed(2);
+  });
+});
+
 // ── Add ───────────────────────────────────────────────
 function resetAddForm() {
   ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category', 'add-base-unit'].forEach(id => { document.getElementById(id).value = ''; });

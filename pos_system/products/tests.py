@@ -40,6 +40,12 @@ class ProductCostTests(TestCase):
         product.refresh_from_db()
         self.assertIsNone(product.cost)
 
+    def test_whole_peso_price_comes_back_with_centavos(self):
+        added = self.post('/products/add/', price='50')
+        self.assertEqual(added['product']['price'], '50.00')
+        edited = self.post(f'/products/edit/{added["product"]["pk"]}/', price='75.5')
+        self.assertEqual(edited['product']['price'], '75.50')
+
     def test_negative_cost_is_refused(self):
         data = self.post('/products/add/', cost='-1')
         self.assertFalse(data['success'])
