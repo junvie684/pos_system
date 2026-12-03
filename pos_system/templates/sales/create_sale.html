@@ -838,6 +838,31 @@ let cartOrder = [];   // keys in the order they were added, so the receipt reads
 let cartTotal = 0;
 let lastAddedId = null;
 
+// ── Draft: the sale in progress survives a browser refresh ──
+// Kept in this tab's sessionStorage (gone when the tab closes), per user. A completed
+// or held sale wipes it, so a refresh can never ring the same sale twice.
+const DRAFT_KEY = 'safepos-till-draft-{{ request.user.pk }}';
+let draftReady = false;   // off until the page has restored, so start-up renders don't wipe it
+function saveDraft() {
+  if (!draftReady) return;
+  try {
+    if (!Object.keys(cart).length) { sessionStorage.removeItem(DRAFT_KEY); return; }
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+      cart, order: cartOrder, saleDisc,
+      customer: document.getElementById('customer-select').value,
+      payment: document.getElementById('payment-method-select').value,
+      reference: document.getElementById('reference-number-input').value,
+      tendered: document.getElementById('cash-tendered').value
+    }));
+  } catch (e) {}
+}
+// The sale is done (completed or held): wipe the draft and stop saving, so nothing that
+// re-renders while the receipt is open can write the finished sale back.
+function clearDraft() {
+  draftReady = false;
+  try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+}
+
 const lineKey = (id, unitId) => id + ':' + (unitId || 'base');
 
 // Base units of product `id` in the cart, leaving out line `exceptKey`.
@@ -1286,6 +1311,7 @@ function renderCart() {
   renderDiscountSums(totalItems);
   if (changed) { totalEl.classList.remove('bump'); void totalEl.offsetWidth; totalEl.classList.add('bump'); }
   cartTotal = total;
+  saveDraft();
   const fresh = container.querySelector('.line.is-new');
   if (fresh) fresh.scrollIntoView({ block: 'nearest' });
   updateSheetFade();
@@ -1344,6 +1370,7 @@ function calcChange() {
   document.getElementById('cash-needed').hidden = !needsCash;
   // A ₱0.00 sale (everything discounted) can still be completed; an empty cart can't.
   btn.disabled = Object.keys(cart).length === 0 || short || needsCash || discBlocksPay();
+  saveDraft();
 }
 
 function clearQuick() { document.querySelectorAll('.quick-btn').forEach(b => b.classList.remove('active')); }
@@ -1503,6 +1530,7 @@ function submitSale() {
   .then(r => r.json())
   .then(data => {
     if (data.success && data.sale_id) {
+      clearDraft();
       openReceiptModal(data.sale_id);
     } else if (data.redirect) {
       window.location.href = data.redirect;
@@ -1510,7 +1538,7 @@ function submitSale() {
       window.location.reload();
     }
   })
-  .catch(() => { form.submit(); });
+  .catch(() => { clearDraft(); form.submit(); });   // a refused sale comes back with its cart
 }
 
 function saveAsPending() {
@@ -1525,6 +1553,7 @@ function saveAsPending() {
   document.getElementById('form-payment-method').value = document.getElementById('payment-method-select').value;
   document.getElementById('form-reference-number').value = document.getElementById('reference-number-input').value;
   buildItemFields(false);
+  clearDraft();
   document.getElementById('sale-form').submit();
 }
 
@@ -1660,6 +1689,51 @@ function serverDiscount(raw) {
   scanInput.focus();
 })();
 {% endif %}
+
+// ── Restore the draft after a refresh ───────────────────────────────────────
+// Only on a plain visit: a held sale being resumed or a refused checkout brings its own cart.
+// Prices and stock come from today's product cards, as the server charges today's prices.
+{% if not pending_sale and not preserved_cart %}
+(function() {
+  let draft = null;
+  try { draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) {}
+  if (!draft || !draft.cart || new URLSearchParams(window.location.search).get('completed') === '1') return;
+  const dropped = [];
+  (draft.order || Object.keys(draft.cart)).forEach(key => {
+    const line = draft.cart[key];
+    if (!line || cart[key]) return;
+    const card = document.querySelector('.product-card[data-id="' + line.id + '"]');
+    const unit = card && line.unit ? cardUnits(card).find(u => String(u.id) === String(line.unit)) : null;
+    if (!card || (line.unit && !unit)) { dropped.push(line.name); return; }
+    line.price = parseFloat(unit ? unit.price : card.dataset.price);
+    line.factor = unit ? unit.factor : 1;
+    line.stock = parseInt(card.dataset.stock) || 0;
+    line.hasError = false;
+    cart[key] = line;
+    cartOrder.push(key);
+  });
+  if (!cartOrder.length) return;
+  // Flag every line of a product whose lines together now need more than its stock.
+  Object.values(cart).forEach(line => { line.hasError = baseInCart(line.id) > line.stock; });
+  saleDisc = draft.saleDisc || null;
+  const customer = document.getElementById('customer-select');
+  if ([...customer.options].some(o => o.value === draft.customer)) customer.value = draft.customer;
+  document.getElementById('payment-method-select').value = draft.payment || 'cash';
+  document.getElementById('reference-number-input').value = draft.reference || '';
+  onPaymentMethodChange();
+  if (document.getElementById('payment-method-select').value === 'cash') {
+    document.getElementById('cash-tendered').value = draft.tendered || '';
+  }
+  renderCart();
+  calcChange();
+  showToast(dropped.length ? 'Sale restored. Removed (no longer sold): ' + dropped.join(', ')
+                           : 'Sale restored after refresh', dropped.length ? 'warn' : 'info');
+})();
+{% endif %}
+draftReady = true;
+saveDraft();
+document.getElementById('customer-select').addEventListener('change', saveDraft);
+document.getElementById('reference-number-input').addEventListener('input', saveDraft);
 </script>
 
 {% endblock content %}

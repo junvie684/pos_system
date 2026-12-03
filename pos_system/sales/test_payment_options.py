@@ -49,3 +49,24 @@ class TillPaymentOptionsTests(TestCase):
         item = SaleItem.all_objects.get(sale=sale)
         self.client.post(f'/refund/{sale.pk}/', {f'qty_{item.pk}': '1'})
         self.assertTrue(Refund.all_objects.filter(sale=sale).exists())
+
+
+class TillDraftTests(TestCase):
+    """The sale in progress is kept in the tab's sessionStorage so a refresh doesn't lose it."""
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.cashier = make_user(self.tenant, 'cash1')
+        self.product = make_product(self.tenant, price='50.00', stock=20)
+        pos_login(self.client, self.cashier)
+
+    def test_plain_visit_restores_the_draft_for_this_user(self):
+        resp = self.client.get('/new/')
+        self.assertContains(resp, f"const DRAFT_KEY = 'safepos-till-draft-{self.cashier.pk}';")
+        self.assertContains(resp, 'Sale restored after refresh')
+
+    def test_resumed_held_sale_skips_the_draft(self):
+        pending = make_sale(self.tenant, self.cashier, self.product, qty=2, status='pending')
+        resp = self.client.get(f'/pending/{pending.pk}/resume/')
+        self.assertContains(resp, 'const DRAFT_KEY')
+        self.assertNotContains(resp, 'Sale restored after refresh')
