@@ -13,6 +13,11 @@ RETENTION_DEFAULT_DAYS = 365
 # How often automatic archiving runs for a store, in days (1 = every night).
 ARCHIVE_EVERY_MIN_DAYS = 1
 ARCHIVE_EVERY_MAX_DAYS = 90
+# Deleting archived sales: off unless the platform admin turns it on. Sales are tax
+# records, so the shortest period allowed is 5 years.
+ARCHIVE_KEEP_MIN_DAYS = 1825
+ARCHIVE_KEEP_MAX_DAYS = 36500
+ARCHIVE_KEEP_DEFAULT_DAYS = 3650
 # Tax and low-stock defaults (the old fixed rules) for store settings.
 TAX_VAT = 'vat'
 TAX_NON_VAT = 'non_vat'
@@ -51,6 +56,17 @@ class Tenant(models.Model):
     )
     last_archived_at = models.DateTimeField(null=True, blank=True)
     last_archive_count = models.PositiveIntegerField(default=0)
+
+    # ── Archive retention: permanently delete archived sales past this age ──
+    purge_archive    = models.BooleanField(
+        default=False, help_text='Delete archived sales older than archive_keep_days (runs with automatic archiving).')
+    archive_keep_days = models.PositiveIntegerField(
+        default=ARCHIVE_KEEP_DEFAULT_DAYS,
+        validators=[MinValueValidator(ARCHIVE_KEEP_MIN_DAYS), MaxValueValidator(ARCHIVE_KEEP_MAX_DAYS)],
+        help_text='Archived sales older than this many days are deleted, when purge_archive is on.',
+    )
+    last_purged_at   = models.DateTimeField(null=True, blank=True)
+    last_purge_count = models.PositiveIntegerField(default=0)
 
     # Highest OR number ever issued. Archived sales leave the main database, so
     # the next number can't be read from the sales table alone.

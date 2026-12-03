@@ -17,7 +17,7 @@ from django.db.models import F, Prefetch, Sum
 from django.utils import timezone
 
 from sales.models import Refund, RefundItem, Sale, SaleDiscount, SaleItem
-from tenants.models import Tenant
+from tenants.models import ARCHIVE_KEEP_MIN_DAYS, Tenant
 
 from .models import (
     ArchivedRefund, ArchivedRefundItem, ArchivedSale, ArchivedSaleDiscount, ArchivedSaleItem,
@@ -206,6 +206,43 @@ def archive_store(store, now=None, batch_size=BATCH_SIZE):
     return moved
 
 
+# ── Deleting old archived sales ─────────────────────────────────────────────
+# Archived sales are tax records: they're deleted only when the platform admin
+# turned it on for the store, and never before ARCHIVE_KEEP_MIN_DAYS (5 years),
+# whatever the stored setting says.
+
+def purge_cutoff_for(store, now=None):
+    """Archived sales made before this moment are past the store's archive retention."""
+    return (now or timezone.now()) - timedelta(days=max(store.archive_keep_days, ARCHIVE_KEEP_MIN_DAYS))
+
+
+def purgeable_sales(store, now=None):
+    return ArchivedSale.all_objects.filter(tenant_id=store.id, created_at__lt=purge_cutoff_for(store, now))
+
+
+def purge_archive(store, now=None, batch_size=BATCH_SIZE):
+    """Permanently delete the store's archived sales past its archive retention, with
+    their lines, discounts and refunds. Does nothing unless deletion is on for the
+    store. Returns how many sales were deleted."""
+    if not store.purge_archive:
+        return 0
+    deleted = 0
+    while True:
+        with transaction.atomic(using=ARCHIVE_DB):
+            ids = list(purgeable_sales(store, now).order_by('pk').values_list('pk', flat=True)[:batch_size])
+            if not ids:
+                break
+            ArchivedSaleDiscount.all_objects.filter(sale_id__in=ids).delete()
+            ArchivedRefundItem.all_objects.filter(refund__sale_id__in=ids).delete()
+            ArchivedRefund.all_objects.filter(sale_id__in=ids).delete()
+            ArchivedSaleItem.all_objects.filter(sale_id__in=ids).delete()
+            ArchivedSale.all_objects.filter(pk__in=ids).delete()
+        deleted += len(ids)
+    Tenant.objects.filter(pk=store.pk).update(last_purged_at=timezone.now(), last_purge_count=deleted)
+    logger.info('Deleted %s archived sale(s) for store %s', deleted, store.slug)
+    return deleted
+
+
 def retention_status(store, now=None):
     """Figures for the store's Data retention card. Archive figures are None
     when the archive database can't be reached."""
@@ -215,6 +252,9 @@ def retention_status(store, now=None):
         'archived': None,
         'archived_total': None,
         'oldest_archived': None,
+        'purge_cutoff': purge_cutoff_for(store, now),
+        'purge_waiting': None,
+        'purge_oldest': None,
         'archive_error': False,
     }
     try:
@@ -223,6 +263,9 @@ def retention_status(store, now=None):
         status['archived'] = qs.count()
         status['archived_total'] = agg['total']
         status['oldest_archived'] = qs.order_by('created_at').values_list('created_at', flat=True).first()
+        old = purgeable_sales(store, now)
+        status['purge_waiting'] = old.count()
+        status['purge_oldest'] = old.order_by('created_at').values_list('created_at', flat=True).first()
     except DatabaseError:
         logger.exception('Archive database unavailable')
         status['archive_error'] = True

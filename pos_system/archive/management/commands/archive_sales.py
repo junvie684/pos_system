@@ -5,11 +5,13 @@ Run it every hour (e.g. a Railway cron service with schedule `0 * * * *`:
 `python manage.py archive_sales`). Each store with automatic archiving on is
 archived only at its own hour (archive_hour, store time) and only on days its
 run is due (every archive_every_days days, counted from its last run).
+A store with "Delete old archived sales" on then has its archived sales past
+archive_keep_days deleted, in the same run.
 """
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from archive.services import archive_store, eligible_sales
+from archive.services import archive_store, eligible_sales, purge_archive, purgeable_sales
 from tenants.models import Tenant
 
 
@@ -40,9 +42,17 @@ class Command(BaseCommand):
                 n = eligible_sales(tenant).count()
                 self.stdout.write(f'{tenant.slug}: {n} sale(s) would move '
                                   f'(retention {tenant.retention_days} days)')
+                if tenant.purge_archive:
+                    gone = purgeable_sales(tenant).count()
+                    self.stdout.write(f'{tenant.slug}: {gone} archived sale(s) would be deleted '
+                                      f'(archive retention {tenant.archive_keep_days} days)')
             else:
                 n = archive_store(tenant)
                 self.stdout.write(f'{tenant.slug}: moved {n} sale(s)')
+                if tenant.purge_archive:
+                    gone = purge_archive(tenant)
+                    self.stdout.write(f'{tenant.slug}: deleted {gone} archived sale(s) older than '
+                                      f'{tenant.archive_keep_days} days')
             total += n
         verb = 'would move' if dry_run else 'moved'
         self.stdout.write(self.style.SUCCESS(f'Done: {verb} {total} sale(s) in total.'))
