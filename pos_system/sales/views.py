@@ -15,6 +15,7 @@ from .models import REASONS, Sale, SaleDiscount, SaleItem
 from .money import line_net
 from .payments import METHOD_LABELS, till_buttons
 from .pins import ApprovalError, approvers, verify_approval
+from .tax import receipt_tax
 from django.db import IntegrityError, transaction
 from django.db.models import F, DecimalField, Prefetch
 
@@ -750,6 +751,9 @@ def _checkout(request, pending_sale=None):
             sale.customer = customer
             sale.status = status
             sale.payment_method = payment_method
+            # The store's tax as it stands now; a held sale gets it again when completed.
+            sale.tax_type, sale.vat_rate = Tenant.objects.values_list(
+                'tax_type', 'vat_rate').get(pk=get_current_tenant_id())
             if idempotency_key:
                 sale.idempotency_key = idempotency_key  # unique: a concurrent duplicate fails here
             sale.save()
@@ -1233,8 +1237,6 @@ def receipt(request, sale_id):
     for item in sale.items.all():
         item.line_discount = line_discounts.get(item.pk)
 
-    vatable_sale = sale.total / Decimal('1.12')
-    vat_amount = sale.total - vatable_sale
     # Lines name their unit only for products sold in units, so plain products read as before.
     unit_products = set(ProductUnit.objects.filter(product__saleitem__sale=sale)
                         .values_list('product_id', flat=True))
@@ -1244,6 +1246,5 @@ def receipt(request, sale_id):
         'tenant': tenant,
         'unit_products': unit_products,
         'sale_discounts': sale_discounts,
-        'vatable_sale': vatable_sale,
-        'vat_amount': vat_amount,
+        'tax': receipt_tax(sale),
     })

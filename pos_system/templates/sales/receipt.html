@@ -95,13 +95,15 @@
   </div>
   {% endif %}{% endwith %}
 
+  {% if tax %}{# a non-VAT store's receipt has no VAT lines #}
   <div class="rule"></div>
   <div class="tax">
-    <div class="row"><span>VATable sale</span><span class="fig">₱{{ vatable_sale|floatformat:2 }}</span></div>
-    <div class="row"><span>VAT (12%)</span><span class="fig">₱{{ vat_amount|floatformat:2 }}</span></div>
+    <div class="row"><span>VATable sale</span><span class="fig">₱{{ tax.vatable_sale|floatformat:2 }}</span></div>
+    <div class="row"><span>VAT ({{ tax.vat_label }}%)</span><span class="fig">₱{{ tax.vat_amount|floatformat:2 }}</span></div>
     <div class="row"><span>VAT-exempt sale</span><span class="fig">₱0.00</span></div>
     <div class="row"><span>Zero-rated sale</span><span class="fig">₱0.00</span></div>
   </div>
+  {% endif %}
 
   <div class="rule"></div>
   <div class="pay">

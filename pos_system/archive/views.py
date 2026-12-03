@@ -1,6 +1,5 @@
 """Archived sales are listed in Sales History; this reprints one's receipt."""
 import logging
-from decimal import Decimal
 
 from django.contrib import messages
 from django.db import DatabaseError
@@ -8,6 +7,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from accounts.decorators import pos_login_required
 from tenants.models import Tenant
+
+from sales.tax import receipt_tax
 
 from .models import ArchivedSale
 
@@ -33,12 +34,10 @@ def archived_receipt(request, sale_id):
     for item in sale.items.all():
         item.line_discount = line_discounts.get(item.pk)
     tenant = Tenant.objects.filter(id=sale.tenant_id).first()
-    vatable_sale = sale.total / Decimal('1.12')
     return render(request, 'sales/receipt.html', {
         'sale': sale,
         'tenant': tenant,
         'sale_discounts': sale_discounts,
-        'vatable_sale': vatable_sale,
-        'vat_amount': sale.total - vatable_sale,
+        'tax': receipt_tax(sale),
         'archived': True,
     })

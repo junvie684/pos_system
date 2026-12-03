@@ -1,14 +1,13 @@
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Max
-from django.db.models import Count, F, Q, Value
-from django.db.models.functions import Coalesce
+from django.db.models import Count, Q
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from .models import Product, Category
 from .forms import ProductForm
 from .units import format_stock
-from .stock_levels import DEFAULT_REORDER_LEVEL
+from .stock_levels import level_expression
 from django.core.paginator import Paginator
 from django.contrib import messages
 from accounts.decorators import feature_required
@@ -34,7 +33,7 @@ def product_list(request):
     # Stock filter chips
     stock_filter = request.GET.get('stock', '')
     # Low = at or below each product's own reorder level (blank level: 5).
-    low_level = Q(stock__lte=Coalesce(F('reorder_level'), Value(DEFAULT_REORDER_LEVEL)))
+    low_level = Q(stock__lte=level_expression())
     low_count = products.filter(low_level, stock__gt=0).count()
     out_count = products.filter(stock=0).count()
     all_count = products.count()

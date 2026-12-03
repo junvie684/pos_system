@@ -6,6 +6,7 @@ from django.contrib.auth.models import User
 from products.models import Product
 from customers.models import Customer
 from tenants.base_model import TenantModel
+from tenants.models import DEFAULT_VAT_RATE, TAX_TYPES, TAX_VAT
 
 
 REASONS = [
@@ -61,6 +62,10 @@ class Sale(TenantModel):
     # Official receipt serial: one running number per store, given only when a
     # sale is completed (held sales don't use one up, so there are no gaps).
     or_number        = models.PositiveIntegerField(null=True, blank=True, editable=False)
+    # The store's tax when the sale was rung, so a later rate change never alters
+    # its receipt. Sales from before store settings existed were 12% VAT.
+    tax_type         = models.CharField(max_length=10, choices=TAX_TYPES, default=TAX_VAT)
+    vat_rate         = models.DecimalField(max_digits=5, decimal_places=2, default=DEFAULT_VAT_RATE)
 
     class Meta:
         constraints = [

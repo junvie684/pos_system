@@ -2,7 +2,7 @@
 The restock list: every active product at or below its reorder level, grouped by
 the supplier of its latest (non-voided) delivery. Unit cost is the product's own
 cost throughout, so the list, its estimates, the CSV and a pre-filled delivery
-agree. Three queries, however many products.
+agree. Four queries (one is the store's default level), however many products.
 """
 from decimal import Decimal
 from math import ceil
@@ -10,7 +10,8 @@ from math import ceil
 from django.db.models import OuterRef, Subquery
 
 from products.models import Product, ProductUnit
-from products.stock_levels import DEFAULT_REORDER_LEVEL, needs_reorder_filter, suggested_order
+from products.stock_levels import effective_level, needs_reorder_filter, store_default_level, suggested_order
+from tenants.middleware import get_current_tenant_id
 from .models import DeliveryLine, Supplier
 from .services import LATEST_FIRST
 
@@ -22,7 +23,8 @@ def restock_groups(*, supplier_id=None, out_only=False):
     suppliers by name, 'No supplier yet' (None) last."""
     latest = (DeliveryLine.objects.filter(product=OuterRef('pk'), delivery__voided_at__isnull=True)
               .order_by(*LATEST_FIRST))
-    products = (Product.objects.filter(needs_reorder_filter())
+    default = store_default_level(get_current_tenant_id())   # read once, not per product
+    products = (Product.objects.filter(needs_reorder_filter(default))
                 .annotate(last_supplier_id=Subquery(latest.values('delivery__supplier_id')[:1]),
                           last_delivered_on=Subquery(latest.values('delivery__delivered_on')[:1]))
                 .order_by('name'))
@@ -44,12 +46,12 @@ def restock_groups(*, supplier_id=None, out_only=False):
         group = groups.setdefault(p.last_supplier_id, {
             'supplier': suppliers.get(p.last_supplier_id), 'rows': [], 'estimate': ZERO, 'uncosted': 0,
         })
-        suggested = suggested_order(p)
+        suggested = suggested_order(p, default)
         order_unit = order_units.get(p.pk)
         group['rows'].append({
             'product': p,
             'stock': p.stock,
-            'level': DEFAULT_REORDER_LEVEL if p.reorder_level is None else p.reorder_level,
+            'level': effective_level(p, default),
             'level_is_default': p.reorder_level is None,
             'suggested': suggested,
             'order_unit': order_unit,

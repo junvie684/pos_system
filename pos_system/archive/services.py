@@ -65,6 +65,8 @@ def _copy(sales):
             cashier_id=sale.cashier_id,
             cashier_name=sale.cashier.get_username() if sale.cashier else '',
             refunded_by_name=sale.refunded_by.get_username() if sale.refunded_by else '',
+            tax_type=sale.tax_type,
+            vat_rate=sale.vat_rate,
         ))
         for item in items:
             lines.append(ArchivedSaleItem(

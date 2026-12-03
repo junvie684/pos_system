@@ -15,6 +15,7 @@ from django.db import models
 
 from sales.models import REASONS, DiscountLabelMixin, Sale
 from tenants.base_model import TenantModel
+from tenants.models import DEFAULT_VAT_RATE, TAX_TYPES, TAX_VAT
 
 
 class Name(str):
@@ -48,6 +49,8 @@ class ArchivedSale(TenantModel):
     cashier_id       = models.BigIntegerField(null=True, blank=True)
     cashier_name     = models.CharField(max_length=150, blank=True)
     refunded_by_name = models.CharField(max_length=150, blank=True)
+    tax_type         = models.CharField(max_length=10, choices=TAX_TYPES, default=TAX_VAT)   # see Sale
+    vat_rate         = models.DecimalField(max_digits=5, decimal_places=2, default=DEFAULT_VAT_RATE)
 
     archived_at      = models.DateTimeField(auto_now_add=True)
 

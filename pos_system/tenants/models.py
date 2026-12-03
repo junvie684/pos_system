@@ -13,6 +13,12 @@ RETENTION_DEFAULT_DAYS = 365
 # How often automatic archiving runs for a store, in days (1 = every night).
 ARCHIVE_EVERY_MIN_DAYS = 1
 ARCHIVE_EVERY_MAX_DAYS = 90
+# Tax and low-stock defaults (the old fixed rules) for store settings.
+TAX_VAT = 'vat'
+TAX_NON_VAT = 'non_vat'
+TAX_TYPES = [(TAX_VAT, 'VAT-registered'), (TAX_NON_VAT, 'Non-VAT')]
+DEFAULT_VAT_RATE = Decimal('12.00')
+DEFAULT_REORDER_LEVEL = 5
 
 
 class Tenant(models.Model):
@@ -56,6 +62,16 @@ class Tenant(models.Model):
     # Payment methods the platform admin switched off for this store (codes from
     # Sale.PAYMENT_METHODS). Empty = every method on. Cash is never in here.
     disabled_payment_methods = models.JSONField(default=list, blank=True)
+
+    # ── Store settings (platform admin only) ──
+    # Tax: a VAT-registered store's receipts break the VAT out of the (VAT-inclusive)
+    # total at vat_rate; a non-VAT store's receipts show no VAT lines. Each sale keeps
+    # the tax it was rung with (Sale.tax_type / vat_rate).
+    tax_type = models.CharField(max_length=10, choices=TAX_TYPES, default=TAX_VAT)
+    vat_rate = models.DecimalField(max_digits=5, decimal_places=2, default=DEFAULT_VAT_RATE,
+                                   validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('100'))])
+    # Low stock: products without their own reorder level use this.
+    default_reorder_level = models.PositiveIntegerField(default=DEFAULT_REORDER_LEVEL)
 
     class Meta:
         # Remove the custom permissions list entirely.

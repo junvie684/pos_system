@@ -26,6 +26,7 @@ class TenantMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        from products.stock_levels import end_request_memo, start_request_memo  # avoids an import cycle
         _thread_locals.tenant_id = None
 
         # The store comes only from the signed-in session, set at POS login.
@@ -44,8 +45,10 @@ class TenantMiddleware:
                 pass
 
         _thread_locals.tenant_id = tenant_id
+        start_request_memo()
         try:
             return self.get_response(request)
         finally:
             # Never let one request's store leak into whatever runs next on this thread.
             _thread_locals.tenant_id = None
+            end_request_memo()
