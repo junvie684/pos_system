@@ -130,13 +130,10 @@
       <span class="cart-label" id="pm-label">Payment</span>
       <input type="hidden" id="payment-method-select" value="cash">
       <div class="pm-grid" role="radiogroup" aria-labelledby="pm-label">
-        <button type="button" class="pm" role="radio" data-pm="cash" aria-checked="true">Cash</button>
-        <button type="button" class="pm" role="radio" data-pm="gcash" aria-checked="false">GCash</button>
-        <button type="button" class="pm" role="radio" data-pm="maya" aria-checked="false">Maya</button>
-        <button type="button" class="pm" role="radio" data-pm="grabpay" aria-checked="false">GrabPay</button>
-        <button type="button" class="pm" role="radio" data-pm="bank_transfer" aria-checked="false">Bank</button>
-        <button type="button" class="pm" role="radio" data-pm="credit_card" aria-checked="false">Credit</button>
-        <button type="button" class="pm" role="radio" data-pm="debit_card" aria-checked="false">Debit</button>
+        {# Only the methods the platform admin left on for this store; cash is always there. #}
+        {% for b in payment_buttons %}
+        <button type="button" class="pm" role="radio" data-pm="{{ b.code }}" aria-checked="{% if b.code == 'cash' %}true{% else %}false{% endif %}">{{ b.label }}</button>
+        {% endfor %}
       </div>
 
       <div id="reference-number-group" hidden>
@@ -1389,7 +1386,10 @@ pmButtons.forEach((b, i) => {
 });
 
 function onPaymentMethodChange() {
-  const value = document.getElementById('payment-method-select').value;
+  const select = document.getElementById('payment-method-select');
+  // A held sale may carry a method this store has since switched off: fall back to cash.
+  if (!pmButtons.some(b => b.dataset.pm === select.value)) select.value = 'cash';
+  const value = select.value;
   const referenceInput = document.getElementById('reference-number-input');
   const needsReference = EWALLET_METHODS.includes(value);
   pmButtons.forEach(b => {

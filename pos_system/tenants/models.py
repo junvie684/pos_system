@@ -53,6 +53,9 @@ class Tenant(models.Model):
     # Discounts: above either limit, a manager must approve.
     discount_limit_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('10.00'))
     discount_limit_amount  = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('100.00'))
+    # Payment methods the platform admin switched off for this store (codes from
+    # Sale.PAYMENT_METHODS). Empty = every method on. Cash is never in here.
+    disabled_payment_methods = models.JSONField(default=list, blank=True)
 
     class Meta:
         # Remove the custom permissions list entirely.

@@ -750,3 +750,10 @@ class DashboardPdfExportTests(SaleTestBase):
                 self.assertContains(page, 'class="print-head"')
                 self.assertIn(timezone.localdate().isoformat(), page.context['print_filename_json'])
                 self.assertNotContains(page, 'PDF export for the Dashboard')   # comment stays hidden
+
+
+class PaymentButtonTests(SaleTestBase):
+    def test_card_button_is_not_mistaken_for_utang(self):
+        pos_login(self.client, self.cashier)
+        resp = self.client.get('/new/')
+        self.assertContains(resp, 'data-pm="credit_card" aria-checked="false">Credit card</button>', html=False)

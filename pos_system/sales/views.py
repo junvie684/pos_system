@@ -13,6 +13,7 @@ from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
 from .discounts import DiscountError, _money, compute, needs_approval, parse_discount, refund_share
 from .models import REASONS, Sale, SaleDiscount, SaleItem
 from .money import line_net
+from .payments import METHOD_LABELS, till_buttons
 from .pins import ApprovalError, approvers, verify_approval
 from django.db import IntegrityError, transaction
 from django.db.models import F, DecimalField, Prefetch
@@ -336,6 +337,7 @@ def _pos_screen_context(request):
         # Fresh per screen load; the page reloads after every finished sale.
         'idempotency_key': str(uuid.uuid4()),
         'product_api_url': reverse('sales:product_lookup'),
+        'payment_buttons': till_buttons(Tenant.objects.get(pk=get_current_tenant_id())),
         **_discount_screen_context(request),
     }
 
@@ -696,6 +698,12 @@ def _checkout(request, pending_sale=None):
 
     if bad_units:
         return fail(UNAVAILABLE, cart)
+
+    if payment_method in Tenant.objects.get(pk=get_current_tenant_id()).disabled_payment_methods:
+        # The platform admin switched it off, perhaps after this till was opened.
+        form_state['payment_method'] = 'cash'
+        return fail(f"{METHOD_LABELS[payment_method]} isn't accepted at this store. "
+                    'Choose another payment method.', cart)
 
     if short:
         if not is_ajax:
