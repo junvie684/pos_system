@@ -16,6 +16,7 @@ from .money import line_net
 from .payments import METHOD_LABELS, till_buttons
 from .pins import ApprovalError, approvers, verify_approval
 from .tax import receipt_tax
+from products.images import images_on
 from django.db import IntegrityError, transaction
 from django.db.models import F, DecimalField, Prefetch
 
@@ -339,6 +340,7 @@ def _pos_screen_context(request):
         'idempotency_key': str(uuid.uuid4()),
         'product_api_url': reverse('sales:product_lookup'),
         'payment_buttons': till_buttons(Tenant.objects.get(pk=get_current_tenant_id())),
+        'images_on': images_on(get_current_tenant_id()),
         **_discount_screen_context(request),
     }
 
@@ -830,8 +832,9 @@ def _checkout(request, pending_sale=None):
 PRODUCT_SEARCH_LIMIT = 20
 
 
-def _product_payload(product):
+def _product_payload(product, with_image=False):
     return {
+        'image': product.image.url if with_image and product.image else '',
         'id': product.pk,
         'name': product.name,
         'price': str(product.price),
@@ -873,7 +876,8 @@ def product_lookup(request):
     else:
         products = []
 
-    payloads = [_product_payload(p) for p in products]
+    show = images_on(get_current_tenant_id())
+    payloads = [_product_payload(p, show) for p in products]
     if scan_unit:
         payloads[0]['scan_unit'] = scan_unit
     return JsonResponse({'products': payloads})

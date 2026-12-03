@@ -88,6 +88,9 @@ class Tenant(models.Model):
                                    validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('100'))])
     # Low stock: products without their own reorder level use this.
     default_reorder_level = models.PositiveIntegerField(default=DEFAULT_REORDER_LEVEL)
+    # Product photos: off = no upload box and no photos on the till, Products list or
+    # price checker. Photos already uploaded are kept for when it's turned on again.
+    product_images = models.BooleanField(default=False)
 
     class Meta:
         # Remove the custom permissions list entirely.

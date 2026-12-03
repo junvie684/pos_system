@@ -44,6 +44,7 @@ def api_lookup(request, store_slug, barcode):
         'base_unit'     : product.base_unit,
         'units'         : [{'name': u.name, 'price': str(u.price)} for u in units],
         'stock_status'  : stock_status(product),
-        'image'         : request.build_absolute_uri(product.image.url) if product.image else None,
+        'image'         : (request.build_absolute_uri(product.image.url)
+                           if tenant.product_images and product.image else None),
         'promo_text'    : None,
     })

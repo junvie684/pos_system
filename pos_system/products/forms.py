@@ -1,6 +1,7 @@
 from django import forms
 from tenants.middleware import get_current_tenant_id
 from .models import Category, Product, ProductUnit
+from .images import images_on, process_upload
 from .units import barcode_in_use
 
 MAX_FACTOR = 10000
@@ -9,12 +10,37 @@ MAX_FACTOR = 10000
 class ProductForm(forms.ModelForm):
     # Blank means "keep what it is" (a new product starts as 'piece').
     base_unit = forms.CharField(max_length=30, required=False)
+    # Photo: only read when the store has product images on (see products/images.py).
+    # No photo sent keeps the current one; remove_photo clears it.
+    photo = forms.FileField(required=False)
+    remove_photo = forms.BooleanField(required=False)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # The class-level queryset is built at import time, outside any store.
         # Rebuild it per form so it is scoped to the current store.
         self.fields['category'].queryset = Category.objects.all()
+        self.images_on = images_on(get_current_tenant_id())
+
+    def clean_photo(self):
+        upload = self.cleaned_data.get('photo')
+        if not upload or not self.images_on:
+            return None
+        return process_upload(upload)
+
+    def save(self, commit=True):
+        product = super().save(commit=False)
+        if self.images_on:
+            new = self.cleaned_data.get('photo')
+            if (new or self.cleaned_data.get('remove_photo')) and product.image:
+                product.image.delete(save=False)   # the old file goes; nothing else points at it
+                product.image = None
+            if new:
+                product.image.save(new.name, new, save=False)
+        if commit:
+            product.save()
+            self.save_m2m()
+        return product
 
     def clean_barcode(self):
         code = (self.cleaned_data.get('barcode') or '').strip()

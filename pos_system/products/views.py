@@ -6,6 +6,8 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from .models import Product, Category
 from .forms import ProductForm
+from .images import images_on
+from tenants.middleware import get_current_tenant_id
 from .units import format_stock
 from .stock_levels import level_expression
 from django.core.paginator import Paginator
@@ -83,6 +85,7 @@ def product_list(request):
         'all_count': all_count,
         'max_stock': max_stock,
         'overview': overview,
+        'images_on': images_on(get_current_tenant_id()),
     })
 
 
@@ -110,6 +113,7 @@ def add_product(request):
                         'effective_level': product.effective_reorder_level,
                         'barcode': product.barcode or '',
                         'is_active': product.is_active,
+                        'image': product.image.url if form.images_on and product.image else '',
                     }
                 })
             messages.success(request, 'Product added successfully.')
@@ -178,6 +182,7 @@ def edit_product(request, pk):
                         'effective_level': product.effective_reorder_level,
                         'barcode': product.barcode or '',
                         'is_active': product.is_active,
+                        'image': product.image.url if form.images_on and product.image else '',
                     }
                 })
             messages.success(request, 'Product updated successfully.')

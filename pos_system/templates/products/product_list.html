@@ -85,10 +85,15 @@
       </thead>
       <tbody id="product-tbody" data-max-stock="{{ max_stock }}" data-filter="{{ stock_filter }}"{% if overview %} data-profit="1"{% endif %}>
         {% for p in products %}
-        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}">
+        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
           <td>
-            <span class="rx-name row-name">{{ p.name }}</span>
-            <span class="rx-sub row-code">{{ p.barcode|default:"No barcode" }}</span>
+            <div class="pr-who">
+              {% if images_on %}<span class="row-thumb">{% if p.image %}<img src="{{ p.image.url }}" alt="" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i>{% endif %}</span>{% endif %}
+              <span class="pr-names">
+                <span class="rx-name row-name">{{ p.name }}</span>
+                <span class="rx-sub row-code">{{ p.barcode|default:"No barcode" }}</span>
+              </span>
+            </div>
           </td>
           <td class="row-category">{{ p.category|default:"—" }}</td>
           <td class="fig num row-price">₱{{ p.price }}</td>
@@ -179,6 +184,18 @@
 .prod-table .row-name { display: block; }
 .prod-table .row-price { color: var(--ink); font-weight: 700; font-size: 14px; }
 .prod-table .row-cost { color: var(--ink-2); font-size: 14px; }
+/* Product photos (when the store has them on) */
+.pr-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pr-names { min-width: 0; }
+.row-thumb { width: 36px; height: 36px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--rule); border-radius: 4px; background: #fff; color: var(--rule-strong); font-size: 15px; }
+.row-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.photo-row { display: flex; align-items: center; gap: 12px; }
+.photo-preview { width: 72px; height: 72px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--rule); border-radius: 6px; background: #fff; color: var(--rule-strong); font-size: 24px; }
+.photo-preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.photo-actions .form-hint { flex-basis: 100%; margin: 0; }
+.photo-actions label.btn { cursor: pointer; }
+.photo-actions input:focus-visible + .btn { outline: 2px solid var(--ink); outline-offset: 2px; }
 .prod-table .row-profit .gp { display: block; color: var(--ink); font-weight: 700; font-size: 14px; }
 .prod-table .row-profit .gp.is-loss { color: var(--red-ink); }
 .prod-table .row-profit .rx-sub { margin-top: 0; }
@@ -272,6 +289,20 @@
         <input type="text" id="add-base-unit" class="form-control" maxlength="30" placeholder="piece" aria-describedby="add-base-unit-hint">
         <span class="form-hint" id="add-base-unit-hint">What one unit of stock is called (kilo, bottle, piece). Add cases or sacks from the Units page.</span>
       </div>
+      {% if images_on %}
+      <div class="form-group photo-field" style="margin-top:12px;" role="group" aria-labelledby="add-photo-label">
+        <span class="form-label" id="add-photo-label">Photo <span class="req">optional</span></span>
+        <div class="photo-row">
+          <span class="photo-preview" id="add-photo-preview"><i class="bi bi-image" aria-hidden="true"></i></span>
+          <div class="photo-actions">
+            <input type="file" id="add-photo" class="sr-only" accept="image/jpeg,image/png,image/webp" onchange="photoPicked('add')" aria-describedby="add-photo-hint">
+            <label class="btn btn-ghost btn-sm" for="add-photo"><i class="bi bi-upload" aria-hidden="true"></i> Choose photo</label>
+            <button type="button" class="btn btn-ghost btn-sm" id="add-photo-remove" onclick="photoRemove('add')" hidden>Remove</button>
+            <span class="form-hint" id="add-photo-hint">JPG, PNG or WebP, up to 5 MB. Shown on the till.</span>
+          </div>
+        </div>
+      </div>
+      {% endif %}
       <div class="form-grid" style="margin-top:12px;">
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="add-reorder-level">Reorder level <span class="req">optional</span></label>
@@ -337,6 +368,20 @@
         <input type="text" id="edit-base-unit" class="form-control" maxlength="30" placeholder="piece" aria-describedby="edit-base-unit-hint">
         <span class="form-hint" id="edit-base-unit-hint">What one unit of stock is called (kilo, bottle, piece). Add cases or sacks from the Units page.</span>
       </div>
+      {% if images_on %}
+      <div class="form-group photo-field" style="margin-top:12px;" role="group" aria-labelledby="edit-photo-label">
+        <span class="form-label" id="edit-photo-label">Photo <span class="req">optional</span></span>
+        <div class="photo-row">
+          <span class="photo-preview" id="edit-photo-preview"><i class="bi bi-image" aria-hidden="true"></i></span>
+          <div class="photo-actions">
+            <input type="file" id="edit-photo" class="sr-only" accept="image/jpeg,image/png,image/webp" onchange="photoPicked('edit')" aria-describedby="edit-photo-hint">
+            <label class="btn btn-ghost btn-sm" for="edit-photo"><i class="bi bi-upload" aria-hidden="true"></i> Choose photo</label>
+            <button type="button" class="btn btn-ghost btn-sm" id="edit-photo-remove" onclick="photoRemove('edit')" hidden>Remove</button>
+            <span class="form-hint" id="edit-photo-hint">JPG, PNG or WebP, up to 5 MB. Shown on the till.</span>
+          </div>
+        </div>
+      </div>
+      {% endif %}
       <div class="form-grid" style="margin-top:12px;">
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="edit-reorder-level">Reorder level <span class="req">optional</span></label>
@@ -517,9 +562,63 @@ function debounceSearch() {
   });
 });
 
+// ── Photos (only when the store has product images on) ──
+const IMAGES_ON = {{ images_on|yesno:'true,false' }};
+const PHOTO_MAX = 5 * 1024 * 1024;
+const photo = { add: { file: null, remove: false }, edit: { file: null, remove: false } };
+let photoUrl = null;   // object URL of the picked file's preview, revoked on the next pick
+
+function setPhotoPreview(which, url) {
+  const box = document.getElementById(which + '-photo-preview');
+  if (!box) return;
+  box.innerHTML = url ? '<img src="' + escapeHtml(url) + '" alt="">' : '<i class="bi bi-image" aria-hidden="true"></i>';
+  document.getElementById(which + '-photo-remove').hidden = !url;
+}
+
+function resetPhoto(which, url) {
+  photo[which] = { file: null, remove: false };
+  const input = document.getElementById(which + '-photo');
+  if (input) input.value = '';
+  setPhotoPreview(which, url || '');
+}
+
+function photoPicked(which) {
+  const input = document.getElementById(which + '-photo');
+  const file = input.files[0];
+  if (!file) return;
+  clearModalAlert(which);
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    input.value = ''; showModalAlert(which, 'Choose a JPG, PNG or WebP picture.'); return;
+  }
+  if (file.size > PHOTO_MAX) {
+    input.value = ''; showModalAlert(which, 'Choose a picture of 5 MB or less.'); return;
+  }
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(file);
+  photo[which] = { file, remove: false };
+  setPhotoPreview(which, photoUrl);
+}
+
+function photoRemove(which) {
+  resetPhoto(which, '');
+  photo[which].remove = true;
+}
+
+function appendPhoto(which, fd) {
+  if (!IMAGES_ON) return;
+  if (photo[which].file) fd.append('photo', photo[which].file);
+  else if (photo[which].remove) fd.append('remove_photo', '1');
+}
+
+function thumbHtml(url) {
+  return '<span class="row-thumb">' + (url ? '<img src="' + escapeHtml(url) + '" alt="" loading="lazy">'
+                                           : '<i class="bi bi-image" aria-hidden="true"></i>') + '</span>';
+}
+
 // ── Add ───────────────────────────────────────────────
 function resetAddForm() {
   ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category', 'add-base-unit'].forEach(id => { document.getElementById(id).value = ''; });
+  resetPhoto('add');
   clearModalAlert('add');
 }
 
@@ -537,6 +636,7 @@ async function submitAdd() {
     fd.append('base_unit', document.getElementById('add-base-unit').value);
     fd.append('reorder_level', document.getElementById('add-reorder-level').value);
     fd.append('reorder_quantity', document.getElementById('add-reorder-quantity').value);
+    appendPhoto('add', fd);
     const data = await postForm('/products/add/', fd);
     if (data.success) {
       closeModal('modal-add');
@@ -556,7 +656,8 @@ async function submitAdd() {
 }
 
 function rowHtml(p) {
-  return '<td><span class="rx-name row-name">' + escapeHtml(p.name) + '</span><span class="rx-sub row-code">' + escapeHtml(p.barcode || 'No barcode') + '</span></td>'
+  return '<td><div class="pr-who">' + (IMAGES_ON ? thumbHtml(p.image) : '')
+    + '<span class="pr-names"><span class="rx-name row-name">' + escapeHtml(p.name) + '</span><span class="rx-sub row-code">' + escapeHtml(p.barcode || 'No barcode') + '</span></span></div></td>'
     + '<td class="row-category">' + escapeHtml(p.category || '—') + '</td>'
     + '<td class="fig num row-price">₱' + escapeHtml(p.price) + '</td>'
     + '<td class="fig num row-cost">' + costCell(p.cost) + '</td>'
@@ -594,6 +695,7 @@ function setRowData(tr, p) {
   tr.dataset.reorderQuantity = p.reorder_quantity;
   tr.dataset.price = p.price;
   tr.dataset.cost = p.cost || '';
+  tr.dataset.image = p.image || '';
 }
 
 function appendProductRow(p) {
@@ -631,6 +733,7 @@ function openEditModal(pk) {
   // What the form was opened with, so the server can refuse to write old
   // numbers over a delivery or sale saved while it was open.
   editOriginal = { stock: row.dataset.stock || '0', cost: row.dataset.cost || '' };
+  resetPhoto('edit', row.dataset.image || '');
   clearModalAlert('edit');
   openModal('modal-edit');
 }
@@ -652,6 +755,7 @@ async function submitEdit() {
     fd.append('reorder_quantity', document.getElementById('edit-reorder-quantity').value);
     fd.append('original_stock', editOriginal.stock);
     fd.append('original_cost', editOriginal.cost);
+    appendPhoto('edit', fd);
     const data = await postForm('/products/edit/' + pk + '/', fd);
     if (data.success) {
       closeModal('modal-edit');
@@ -678,6 +782,8 @@ function refreshRow(p) {
   if (!row) return;
   row.querySelector('.row-name').textContent = p.name;
   row.querySelector('.row-code').textContent = p.barcode || 'No barcode';
+  const thumb = row.querySelector('.row-thumb');
+  if (thumb) thumb.outerHTML = thumbHtml(p.image);
   row.querySelector('.row-category').textContent = p.category || '—';
   row.querySelector('.row-price').textContent = '₱' + p.price;
   row.querySelector('.row-cost').innerHTML = costCell(p.cost);
