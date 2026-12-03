@@ -16,6 +16,8 @@ from django.core.paginator import Paginator
 
 from accounts.decorators import feature_required
 from sales.models import Refund, Sale
+from tenants.middleware import get_current_tenant_id
+from tenants.models import Tenant
 
 from .ledger import (
     archived_refunds_given, archived_refunds_not_in_main, archived_sales_made,
@@ -604,7 +606,10 @@ def shift_report(request):
             q += f"&cashier={cashier_id}"
         return q
 
+    store_name = Tenant.objects.filter(pk=get_current_tenant_id()).values_list('name', flat=True).first() or ''
+
     return render(request, 'reports/shift_report.html', {
+        'store_name': store_name,
         'date_label': date_label,
         'prev_day_query': day_query(selected_date - timedelta(days=1)),
         'next_day_query': day_query(selected_date + timedelta(days=1)),

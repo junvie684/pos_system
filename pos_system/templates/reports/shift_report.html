@@ -217,42 +217,40 @@
 <div class="pos-print-view" style="display:none;">
   <div class="pos-receipt">
     <div class="pos-header">
-      <h2>CASH CLOSING</h2>
-      <p>{{ date_label }}</p>
-      <p>{% if cashier_name %}Cashier: {{ cashier_name }}{% else %}All cashiers{% endif %}</p>
-      <p>Printed: {% now "M d, Y H:i" %}</p>
-      <div class="pos-divider">═══════════════════════</div>
+      {% if store_name %}<p class="pos-store">{{ store_name }}</p>{% endif %}
+      <h2>CASH CLOSING REPORT</h2>
     </div>
-    <div class="pos-section">
-      <div class="pos-line"><span>Starting cash</span><span>₱{{ starting_cash|floatformat:2 }}</span></div>
-      <div class="pos-line"><span>+ Cash sales</span><span>₱{{ cash_sales|floatformat:2 }}</span></div>
-      <div class="pos-line pos-bold"><span>= Gross cash</span><span>₱{{ total_gross|floatformat:2 }}</span></div>
-      <div class="pos-line"><span>− Cash refunds</span><span>₱{{ cash_refunds|floatformat:2 }}</span></div>
-      <div class="pos-line"><span>− Collection / drop</span><span>₱{{ less_collection|floatformat:2 }}</span></div>
-      <div class="pos-divider">───────────────────────</div>
-      <div class="pos-line pos-total"><span>EXPECTED</span><span>₱{{ net_amount|floatformat:2 }}</span></div>
-      <div class="pos-line pos-count" hidden><span>Counted</span><span class="pos-counted"></span></div>
-      <div class="pos-line pos-bold pos-count" hidden><span class="pos-var-label">Variance</span><span class="pos-var"></span></div>
+    <div class="pos-meta">
+      <div class="pos-line"><span>Date</span><span>{{ date_label }}</span></div>
+      <div class="pos-line"><span>{% if cashier_name %}Cashier: {{ cashier_name }}{% else %}All cashiers{% endif %}</span></div>
+      <div class="pos-line"><span>Printed</span><span>{% now "M d, Y g:i A" %}</span></div>
     </div>
-    <div class="pos-divider">═══════════════════════</div>
-    <div class="pos-section">
-      <p class="pos-center pos-bold">SALES</p>
-      <div class="pos-line"><span>Transactions</span><span>{{ transaction_count }}</span></div>
-      <div class="pos-line"><span>Average sale</span><span>₱{{ avg_transaction|floatformat:2 }}</span></div>
-      <div class="pos-line"><span>Cash</span><span>₱{{ cash_sales|floatformat:2 }}</span></div>
-      {% for row in non_cash_breakdown %}
-      <div class="pos-line"><span>{{ row.label }}</span><span>₱{{ row.amount|floatformat:2 }}</span></div>
-      {% endfor %}
-      <div class="pos-line pos-bold"><span>Total sales</span><span>₱{{ total_sales|floatformat:2 }}</span></div>
-      {% if refund_count %}<div class="pos-line"><span>Refunds given ({{ refund_count }})</span><span>−₱{{ total_refunds|floatformat:2 }}</span></div>{% endif %}
-      {% if discount_count %}<div class="pos-line"><span>Discounts ({{ discount_count }})</span><span>₱{{ discount_total|floatformat:2 }}</span></div>{% endif %}
-    </div>
-    <div class="pos-divider">═══════════════════════</div>
-    <div class="pos-footer">
-      <p>Counted by: ____________________</p>
-      <p>Checked by: ____________________</p>
-      <p>*** END OF REPORT ***</p>
-    </div>
+
+    <p class="pos-title">CASH DRAWER</p>
+    <div class="pos-line"><span>Starting cash</span><span>₱{{ starting_cash|floatformat:"2g" }}</span></div>
+    <div class="pos-line"><span>Add: cash sales</span><span>₱{{ cash_sales|floatformat:"2g" }}</span></div>
+    <div class="pos-line"><span>Less: cash refunds</span><span>₱{{ cash_refunds|floatformat:"2g" }}</span></div>
+    <div class="pos-line"><span>Less: collection</span><span>₱{{ less_collection|floatformat:"2g" }}</span></div>
+    <div class="pos-line pos-total"><span>EXPECTED CASH</span><span>₱{{ net_amount|floatformat:"2g" }}</span></div>
+    <div class="pos-line pos-write"><span>Cash counted</span><span class="pos-counted pos-blank"></span></div>
+    <div class="pos-line pos-write pos-var-row"><span class="pos-var-label">Over / short</span><span class="pos-var pos-blank"></span></div>
+
+    <p class="pos-title">SALES SUMMARY</p>
+    {% for m in method_rows %}
+    <div class="pos-line"><span>{{ m.label }} ({{ m.count }})</span><span>₱{{ m.amount|floatformat:"2g" }}</span></div>
+    {% empty %}
+    <div class="pos-line"><span>No sales</span><span>₱0.00</span></div>
+    {% endfor %}
+    <div class="pos-line pos-sub"><span>TOTAL SALES</span><span>₱{{ total_sales|floatformat:"2g" }}</span></div>
+    <div class="pos-line"><span>Transactions</span><span>{{ transaction_count }}</span></div>
+    <div class="pos-line"><span>Average sale</span><span>₱{{ avg_transaction|floatformat:"2g" }}</span></div>
+    {% if refund_count %}<div class="pos-line"><span>Refunds given ({{ refund_count }})</span><span>−₱{{ total_refunds|floatformat:"2g" }}</span></div>{% endif %}
+    {% if discount_count %}<div class="pos-line"><span>Discounts ({{ discount_count }})</span><span>₱{{ discount_total|floatformat:"2g" }}</span></div>{% endif %}
+
+    <p class="pos-title">SIGN-OFF</p>
+    <div class="pos-sign"><span>Counted by</span></div>
+    <div class="pos-sign"><span>Checked by</span></div>
+    <p class="pos-end">*** END OF REPORT ***</p>
   </div>
 </div>
 
@@ -278,30 +276,37 @@ function printShiftReport() {
   const receipt = document.querySelector('.pos-receipt').cloneNode(true);
   const raw = document.getElementById('cc-counted').value;
   if (raw !== '') {
+    // Counted on screen: print it. Otherwise the two lines stay blank to write in.
     const diff = Math.round((parseFloat(raw) - EXPECTED) * 100) / 100;
-    receipt.querySelectorAll('.pos-count').forEach(el => el.hidden = false);
-    receipt.querySelector('.pos-counted').textContent = peso(raw);
-    receipt.querySelector('.pos-var-label').textContent = diff === 0 ? 'Balanced' : (diff > 0 ? 'Over' : 'Short');
-    receipt.querySelector('.pos-var').textContent = (diff > 0 ? '+' : diff < 0 ? '−' : '') + peso(Math.abs(diff));
+    const counted = receipt.querySelector('.pos-counted');
+    const v = receipt.querySelector('.pos-var');
+    counted.classList.remove('pos-blank');
+    v.classList.remove('pos-blank');
+    counted.textContent = peso(raw);
+    receipt.querySelector('.pos-var-label').textContent = diff === 0 ? 'BALANCED' : (diff > 0 ? 'OVER' : 'SHORT');
+    v.textContent = (diff > 0 ? '+' : diff < 0 ? '−' : '') + peso(Math.abs(diff));
+    receipt.querySelector('.pos-var-row').classList.add('pos-strong');
   }
   const w = window.open('', '_blank', 'width=420,height=640');
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Cash Closing</title><style>
-    @page { size: 80mm auto; margin: 4mm; }
+    @page { size: 80mm auto; margin: 3mm; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .pos-receipt { width: 72mm; margin: 0 auto; font-family: 'Courier New', Consolas, monospace; font-size: 11px; line-height: 1.4; }
-    .pos-header { text-align: center; margin-bottom: 4px; }
-    .pos-header h2 { font-size: 13px; letter-spacing: .5px; }
-    .pos-header p { font-size: 10px; }
-    .pos-divider { text-align: center; font-size: 10px; margin: 4px 0; letter-spacing: -1px; }
-    .pos-line { display: flex; justify-content: space-between; gap: 6px; margin: 2px 0; }
-    .pos-line[hidden] { display: none; }
-    .pos-line span:last-child { white-space: nowrap; }
-    .pos-bold { font-weight: bold; }
-    .pos-total { font-size: 12px; font-weight: bold; border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 3px 0; margin: 4px 0; }
-    .pos-center { text-align: center; }
-    .pos-footer { margin-top: 8px; font-size: 10px; text-align: center; }
-    .pos-footer p { margin: 6px 0; }
+    .pos-receipt { width: 72mm; margin: 0 auto; font-family: Consolas, 'Courier New', monospace; font-size: 13px; line-height: 1.45; font-weight: 600; }
+    .pos-header { text-align: center; padding-bottom: 6px; border-bottom: 2px solid #000; }
+    .pos-store { font-size: 16px; font-weight: 800; }
+    .pos-header h2 { font-size: 15px; font-weight: 800; letter-spacing: .5px; }
+    .pos-meta { padding: 5px 0; font-size: 12px; }
+    .pos-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 3px 0; }
+    .pos-line span:last-child { white-space: nowrap; font-weight: 700; }
+    .pos-title { margin: 10px 0 4px; padding: 2px 0; border-top: 2px solid #000; border-bottom: 1px solid #000; font-size: 13px; font-weight: 800; letter-spacing: 1px; text-align: center; }
+    .pos-total { margin: 6px 0 4px; padding: 5px 0; border-top: 2px solid #000; border-bottom: 2px solid #000; font-size: 16px; font-weight: 800; }
+    .pos-sub { margin-top: 5px; padding-top: 4px; border-top: 1px dashed #000; font-weight: 800; }
+    .pos-write { margin-top: 10px; }
+    .pos-blank { flex: 0 0 34mm; border-bottom: 1px solid #000; height: 1.2em; }
+    .pos-strong { font-size: 15px; font-weight: 800; }
+    .pos-sign { margin-top: 24px; padding-top: 2px; border-top: 1px solid #000; font-size: 12px; }
+    .pos-end { margin-top: 14px; text-align: center; font-size: 12px; }
   </style></head><body>${receipt.outerHTML}</body></html>`);
   w.document.close();
   w.focus();

@@ -161,6 +161,17 @@ class CashClosingPageTests(TestCase):
         self.assertEqual(ctx['net_amount'], 600.0)
         self.assertNotContains(resp, '<table')
 
+    def test_printed_slip_is_easy_to_read(self):
+        resp = self.client.get('/reports/shift_report/', {'cashier': self.cashier.pk, 'starting_cash': '1500'})
+        slip = resp.content.decode().split('<!-- ── Printed slip')[1].split('<script>')[0]
+        self.assertIn(self.tenant.name, slip)                       # whose drawer
+        self.assertIn('₱1,600.00', slip)                            # thousands are grouped
+        self.assertIn('Cash (1)', slip)                             # method with its sale count
+        self.assertIn('GCash (1)', slip)
+        self.assertIn('Cash counted', slip)                         # write-in line even before counting
+        self.assertIn('Over / short', slip)
+        self.assertNotIn('═', slip)                                 # no box-drawing rules
+
 
 # ─── Analytics › Performance tab ────────────────────────────────
 class PerformanceTests(TestCase):
