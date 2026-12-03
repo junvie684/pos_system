@@ -232,3 +232,19 @@ class StorePageLayoutTests(TestCase):
         self.assertEqual(resp['Location'], f'{self.page}#settings')
         resp = self.client.post(f'/platform/store/{self.tenant.id}/archive/')
         self.assertIn('#data', resp['Location'])
+
+
+class UserMenuPinLinkTests(TestCase):
+    """The discount PIN belongs to the store screens; the platform menu doesn't offer it."""
+    databases = BOTH_DBS
+
+    def test_platform_menu_has_no_pin_link(self):
+        make_tenant('store-a')
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.assertNotContains(self.client.get('/platform/'), 'My discount PIN')
+
+    def test_store_manager_still_has_it(self):
+        tenant = make_tenant('store-a')
+        pos_login(self.client, make_user(tenant, 'mgr', role='manager'))
+        self.assertContains(self.client.get('/new/'), 'My discount PIN')

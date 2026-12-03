@@ -1,4 +1,4 @@
-{# Sidebar user menu: full name, role, and a dropdown with Sign out. Pass role_label and logout_url. #}
+{# Sidebar user menu with Sign out. Pass role_label and logout_url; pos=True (store screens only) adds the managers' discount PIN link. #}
 {% with full_name=user.get_full_name %}
 <div class="user-menu" id="userMenu">
   <button type="button" class="user-pill" id="userMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="userMenuList">
@@ -14,11 +14,11 @@
       <span class="user-dropdown-name">{{ full_name|default:user.username }}</span>
       <span class="user-dropdown-sub">@{{ user.username }}</span>
     </div>
-    {% if user.is_staff or user.is_superuser %}
+    {% if pos %}{% if user.is_staff or user.is_superuser %}
     <a href="{% url 'sales:my_pin' %}" class="user-dropdown-item" role="menuitem">
       <i class="bi bi-key" aria-hidden="true"></i> My discount PIN
     </a>
-    {% endif %}
+    {% endif %}{% endif %}
     <form method="post" action="{{ logout_url }}">
       {% csrf_token %}
       <button type="submit" class="user-dropdown-item is-danger" role="menuitem">

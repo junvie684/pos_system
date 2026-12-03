@@ -777,7 +777,7 @@
   </nav>
   <div class="sidebar-footer">
     {% url 'accounts:logout' as logout_url %}
-    {% if user.is_superuser %}{% include 'partials/user_menu.html' with role_label='Admin' %}{% elif user.is_staff %}{% include 'partials/user_menu.html' with role_label='Manager' %}{% else %}{% include 'partials/user_menu.html' with role_label='Cashier' %}{% endif %}
+    {% if user.is_superuser %}{% include 'partials/user_menu.html' with role_label='Admin' pos=True %}{% elif user.is_staff %}{% include 'partials/user_menu.html' with role_label='Manager' pos=True %}{% else %}{% include 'partials/user_menu.html' with role_label='Cashier' pos=True %}{% endif %}
   </div>
 </aside>
 <div class="sidebar-overlay" id="sidebarOverlay" aria-hidden="true"></div>
