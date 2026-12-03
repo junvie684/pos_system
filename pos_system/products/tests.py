@@ -46,6 +46,12 @@ class ProductCostTests(TestCase):
         edited = self.post(f'/products/edit/{added["product"]["pk"]}/', price='75.5')
         self.assertEqual(edited['product']['price'], '75.50')
 
+    def test_added_product_comes_back_with_its_barcode(self):
+        added = self.post('/products/add/', barcode='4800016644108')
+        self.assertTrue(added['success'])
+        self.assertEqual(added['product']['barcode'], '4800016644108')
+        self.assertTrue(added['product']['is_active'])
+
     def test_negative_cost_is_refused(self):
         data = self.post('/products/add/', cost='-1')
         self.assertFalse(data['success'])

@@ -109,6 +109,8 @@ def add_product(request):
                         'reorder_level': '' if product.reorder_level is None else product.reorder_level,
                         'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
                         'effective_level': product.effective_reorder_level,
+                        'barcode': product.barcode or '',
+                        'is_active': product.is_active,
                     }
                 })
             messages.success(request, 'Product added successfully.')

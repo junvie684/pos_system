@@ -508,6 +508,15 @@ function debounceSearch() {
   });
 });
 
+// Leaving a cost box does the same ("32" → "32.00"), but keeps real fractions of a
+// centavo ("12.345") since cost is stored to 4 places.
+['add-cost', 'edit-cost'].forEach(id => {
+  document.getElementById(id).addEventListener('blur', e => {
+    const v = e.target.value.trim();
+    if (v !== '' && isFinite(v)) e.target.value = costInputText(v);
+  });
+});
+
 // ── Add ───────────────────────────────────────────────
 function resetAddForm() {
   ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category', 'add-base-unit'].forEach(id => { document.getElementById(id).value = ''; });
@@ -562,6 +571,16 @@ function rowHtml(p) {
     + '</div></td>';
 }
 
+// Cost is stored to 4 places (delivery averaging): "45.0000" shows as "45.00",
+// "12.3450" as "12.345". Same rule as the server's _cost_text.
+function costInputText(cost) {
+  if (!cost) return '';
+  let s = String(cost);
+  if (s.includes('.')) s = s.replace(/0+$/, '');
+  const dec = s.split('.')[1] || '';
+  return dec.length < 2 ? Number(s).toFixed(2) : s;
+}
+
 function costCell(cost) {
   return cost ? '₱' + escapeHtml(Number(cost).toFixed(2)) : '<span class="rx-muted">—</span>';
 }
@@ -603,7 +622,7 @@ function openEditModal(pk) {
   document.getElementById('edit-name').value = name;
   document.getElementById('edit-category').value = categoryId;
   document.getElementById('edit-price').value = row.dataset.price || '';
-  document.getElementById('edit-cost').value = row.dataset.cost || '';
+  document.getElementById('edit-cost').value = costInputText(row.dataset.cost);
   document.getElementById('edit-stock').value = row.dataset.stock || 0;
   document.getElementById('edit-barcode').value = row.dataset.barcode || '';
   document.getElementById('edit-base-unit').value = row.dataset.baseUnit || '';

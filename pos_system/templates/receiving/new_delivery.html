@@ -153,6 +153,12 @@
     lines.push(line);
     tbody.appendChild(row);
     row.querySelectorAll('input').forEach(i => i.addEventListener('input', () => refresh(line)));
+    // Leaving the cost box turns "32" or "32.5" into "32.00" / "32.50". A third decimal is
+    // left as typed so the "2 decimals" error shows instead of a silent rounding.
+    row.querySelector('.rcv-cost').addEventListener('blur', e => {
+      const v = e.target.value.trim();
+      if (v !== '' && isFinite(v) && (v.split('.')[1] || '').length < 2) e.target.value = Number(v).toFixed(2);
+    });
     const sel = row.querySelector('.rcv-unit');
     if (sel) {
       // A scanned case barcode starts the line on that unit, else on the receiving unit.
