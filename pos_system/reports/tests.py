@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
@@ -276,6 +276,18 @@ class TrendsTests(TestCase):
         self.assertEqual([(q.label, q.start) for q in quarters],
                          [('Q4 2025', date(2025, 10, 1)), ('Q1 2026', date(2026, 1, 1)),
                           ('Q2 2026', date(2026, 4, 1)), ('Q3 2026', date(2026, 7, 1))])
+
+    def test_no_sales_shows_empty_message_not_flat_charts(self):
+        pos_login(self.client, self.manager)
+        resp = self.client.get('/reports/analytics/?tab=trends')
+        self.assertFalse(resp.context['pair_has_data'])
+        self.assertContains(resp, 'No sales in the last 8 complete weeks.')
+        self.assertNotContains(resp, 'class="tr-pair"')
+        self.assertNotContains(resp, '₱1<')
+        self.sale(timezone.now() - timedelta(days=10))
+        resp = self.client.get('/reports/analytics/?tab=trends')
+        self.assertTrue(resp.context['pair_has_data'])
+        self.assertContains(resp, 'class="tr-pair"')
 
     def test_totals_per_week_and_last_year_leave_out_this_week(self):
         from reports.trends import collect

@@ -599,6 +599,18 @@ class DashboardTilesTests(SaleTestBase):
         self.assertEqual(resp.context['groups'][0]['items'][0]['units'], 2)
         self.assertContains(resp, 'Show details')
 
+    def test_empty_day_says_no_sales_instead_of_minus_100(self):
+        from datetime import timedelta
+        from sales.models import Sale
+        old = make_sale(self.tenant, self.cashier, self.product, qty=1)
+        Sale.all_objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=2))
+        resp = self.client.get('/')
+        yesterday = resp.context['tiles'][1]
+        self.assertEqual(yesterday['no_sales_text'], 'No sales yesterday')
+        self.assertContains(resp, 'No sales yesterday')
+        self.assertIsNone(yesterday['delta'])
+        self.assertNotContains(resp, '−100.0%')
+
     def test_every_preset_renders(self):
         from reports.tiles import PRESETS
         for key in PRESETS:

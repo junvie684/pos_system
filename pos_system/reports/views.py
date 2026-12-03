@@ -460,6 +460,8 @@ def _trends(request):
         'pair_rows': [{'label': p.long_label, 'cells': [s['cells'][i] for s in pair]}
                       for i, p in enumerate(periods)],
         'yoy_has_data': any(cur_vals) or any(v for v in ly_vals if v),
+        # With no sales the charts would be flat lines on a ₱0–₱1 scale: say so instead.
+        'pair_has_data': any(s['chart']['has_data'] for s in pair),
         'hover': hover, 'now': now, 'n': n, 'span_label': f'Last {n} complete {T.PLURAL[cadence]}',
         'archive_unavailable': not data['archive_ok'],
         'print_section': 'Analytics', 'print_title': 'Sales trends',

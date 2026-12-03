@@ -57,7 +57,7 @@
     </span>
     <span class="tile-b">
       <span class="tile-k">Sales
-        {% if t.delta is not None %}<span class="tile-d {% if t.delta >= 0 %}up{% else %}down{% endif %} fig" title="Compared with the period before">{% if t.delta >= 0 %}+{% else %}−{% endif %}{{ t.delta_abs }}%</span>{% endif %}
+        {% if t.delta is not None %}<span class="tile-d {% if t.delta >= 0 %}up{% else %}down{% endif %} fig" title="Compared with the period before">{% if t.delta >= 0 %}+{% else %}−{% endif %}{{ t.delta_abs }}%</span>{% elif t.no_sales_text %}<span class="tile-d none">{{ t.no_sales_text }}</span>{% endif %}
       </span>
       <span class="tile-v fig">{% if t.forecast %}≈ {% endif %}₱{{ t.sales|floatformat:"2g" }}</span>
       <span class="tile-grid">
@@ -233,6 +233,7 @@
 .tile-d { font-size: 12px; font-weight: 700; }
 .tile-d.up { color: var(--green); }
 .tile-d.down { color: var(--red-ink); }
+.tile-d.none { color: var(--ink-2); font-weight: 600; }
 .tile-v { margin-top: -6px; font-size: 24px; font-weight: 700; letter-spacing: -.6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tile-grid > span { min-width: 0; }

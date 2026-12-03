@@ -210,8 +210,14 @@ def build_tiles(periods, today):
         if p.compare:
             prev = _sum_days(daily, *p.compare)
             delta = _pct_change(fig['sales'], prev['sales'])
+        # A period with no sales says so instead of a red "-100.0%".
+        no_sales_text = None
+        if not fig['txns']:
+            delta = None
+            no_sales_text = f'No sales {p.title.lower()}' if p.start == p.end else 'No sales'
         tiles.append({
             'title': p.title,
+            'no_sales_text': no_sales_text,
             'dates': date_label(p.start, p.forecast_end or p.end),
             'forecast': bool(p.forecast_end),
             'delta': delta,
