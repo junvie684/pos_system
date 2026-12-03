@@ -18,6 +18,7 @@ ARCHIVE_EVERY_MAX_DAYS = 90
 ARCHIVE_KEEP_MIN_DAYS = 1825
 ARCHIVE_KEEP_MAX_DAYS = 36500
 ARCHIVE_KEEP_DEFAULT_DAYS = 3650
+
 # Tax and low-stock defaults (the old fixed rules) for store settings.
 TAX_VAT = 'vat'
 TAX_NON_VAT = 'non_vat'

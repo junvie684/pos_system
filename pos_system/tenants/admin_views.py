@@ -4,6 +4,7 @@ from accounts.throttle import ThrottledAuthenticationForm
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 import datetime
+from decimal import Decimal, InvalidOperation
 import logging
 
 from django.db import DatabaseError, transaction
@@ -21,14 +22,15 @@ from django.views.decorators.http import require_POST
 from .decorators import is_platform_admin, platform_admin_required, platform_permission_required
 from . import store_users
 from .models import (
-    ARCHIVE_EVERY_MAX_DAYS, ARCHIVE_EVERY_MIN_DAYS, RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, Tenant,
+    ARCHIVE_EVERY_MAX_DAYS, ARCHIVE_EVERY_MIN_DAYS, ARCHIVE_KEEP_MAX_DAYS, ARCHIVE_KEEP_MIN_DAYS, RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, TAX_TYPES, TAX_VAT, Tenant,
 )
-from archive.services import archive_store, retention_status
+from archive.services import archive_store, purge_archive, retention_status
 
 logger = logging.getLogger(__name__)
 from accounts.models import UserProfile
 from sales.models import Sale
 from expenses.models import Expense
+from sales.payments import SWITCHABLE, disabled_from_ticked
 from products.models import Product
 from receiving.models import Delivery, Supplier
 from stock.models import StockAdjustment, StockCount
@@ -202,8 +204,12 @@ def store_detail(request, tenant_id):
         'retention_max': RETENTION_MAX_DAYS,
         'archive_every_min': ARCHIVE_EVERY_MIN_DAYS,
         'archive_every_max': ARCHIVE_EVERY_MAX_DAYS,
+        'archive_keep_min': ARCHIVE_KEEP_MIN_DAYS,
+        'archive_keep_max': ARCHIVE_KEEP_MAX_DAYS,
         'next_archive_run': _next_run_label(tenant),
         'archive_hours': [(h, _hour_label(h)) for h in range(24)],
+        'payment_options': [{'code': code, 'label': label, 'on': code not in tenant.disabled_payment_methods}
+                            for code, label in SWITCHABLE],
     })
 
 
@@ -233,7 +239,7 @@ def edit_store(request, tenant_id):
                 return JsonResponse({'success': False, 'errors': errors})
             for field, msg in errors.items():
                 messages.error(request, msg)
-            return redirect('platform_admin:store_detail', tenant_id=tenant_id)
+            return _store_tab(tenant_id, 'details')
 
         tenant.name    = name
         tenant.slug    = slug or tenant.slug
@@ -246,7 +252,12 @@ def edit_store(request, tenant_id):
         messages.success(request, 'Store updated.')
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return JsonResponse({'success': True})
-    return redirect('platform_admin:store_detail', tenant_id=tenant_id)
+    return _store_tab(tenant_id, 'details')
+
+
+def _store_tab(tenant_id, tab):
+    """Back to the store page, on the tab the change was made from (#users, #settings, #data, #details)."""
+    return redirect(reverse('platform_admin:store_detail', kwargs={'tenant_id': tenant_id}) + '#' + tab)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -263,7 +274,7 @@ def toggle_store(request, tenant_id):
         messages.success(request, f'Store "{tenant.name}" {status}.')
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return JsonResponse({'success': True, 'is_active': tenant.is_active})
-    return redirect('platform_admin:store_detail', tenant_id=tenant_id)
+    return _store_tab(tenant_id, 'details')
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -295,11 +306,30 @@ def update_retention(request, tenant_id):
         hour = None
     if hour is None or not 0 <= hour <= 23:
         return JsonResponse({'success': False, 'errors': {'archive_hour': 'Choose an hour of the day.'}})
+    # Deleting old archived sales: the days only have to be valid while it's on.
+    purge = request.POST.get('purge_archive') in ('1', 'true', 'on')
+    try:
+        keep = int(request.POST.get('archive_keep_days', tenant.archive_keep_days))
+    except ValueError:
+        keep = None
+    if purge:
+        if keep is None or not ARCHIVE_KEEP_MIN_DAYS <= keep <= ARCHIVE_KEEP_MAX_DAYS:
+            return JsonResponse({'success': False, 'errors': {'archive_keep_days': (
+                f'Keep archived sales for {ARCHIVE_KEEP_MIN_DAYS:,} days (5 years) to '
+                f'{ARCHIVE_KEEP_MAX_DAYS:,} days.')}})
+        if keep <= days:
+            return JsonResponse({'success': False, 'errors': {'archive_keep_days': (
+                f'Keep archived sales longer than sales stay in the main database: more than {days:,} days.')}})
+    elif keep is None or not ARCHIVE_KEEP_MIN_DAYS <= keep <= ARCHIVE_KEEP_MAX_DAYS:
+        keep = tenant.archive_keep_days   # off: an unused box can't block saving the rest
     tenant.retention_days = days
     tenant.archive_hour = hour
     tenant.archive_every_days = every
     tenant.auto_archive = request.POST.get('auto_archive') in ('1', 'true', 'on')
-    tenant.save(update_fields=['retention_days', 'archive_hour', 'archive_every_days', 'auto_archive'])
+    tenant.purge_archive = purge
+    tenant.archive_keep_days = keep
+    tenant.save(update_fields=['retention_days', 'archive_hour', 'archive_every_days', 'auto_archive',
+                               'purge_archive', 'archive_keep_days'])
     status = retention_status(tenant)
     return JsonResponse({
         'success': True,
@@ -309,6 +339,12 @@ def update_retention(request, tenant_id):
         'next_run': _next_run_label(tenant),
         'waiting': status['waiting'],
         'cutoff': dateformat.format(timezone.localtime(status['cutoff']), 'M j, Y'),
+        'purge_archive': tenant.purge_archive,
+        'archive_keep_days': tenant.archive_keep_days,
+        'purge_waiting': status['purge_waiting'],
+        'purge_cutoff': dateformat.format(timezone.localtime(status['purge_cutoff']), 'M j, Y'),
+        'purge_oldest': (dateformat.format(timezone.localtime(status['purge_oldest']), 'M j, Y')
+                         if status['purge_oldest'] else ''),
     })
 
 
@@ -329,6 +365,84 @@ def _next_run_label(tenant):
 
 @platform_permission_required('tenants.change_tenant')
 @require_POST
+def update_payment_options(request, tenant_id):
+    """Save which non-cash payment methods this store's till offers. Cash is always on."""
+    tenant = get_object_or_404(Tenant, id=tenant_id)
+    tenant.disabled_payment_methods = disabled_from_ticked(request.POST.getlist('method'))
+    tenant.save(update_fields=['disabled_payment_methods'])
+    messages.success(request, 'Payment options saved.')
+    return _store_tab(tenant_id, 'settings')
+
+
+MAX_REORDER_LEVEL = 999_999
+
+
+def _parse_store_settings(post, tenant):
+    """(tax_type, vat_rate, default_reorder_level), or raise ValueError with the message to show."""
+    tax_type = post.get('tax_type', '')
+    if tax_type not in dict(TAX_TYPES):
+        raise ValueError('Choose VAT-registered or Non-VAT.')
+    vat_rate = tenant.vat_rate   # a non-VAT store keeps its last rate for if it registers again
+    if tax_type == TAX_VAT:
+        try:
+            vat_rate = Decimal(post.get('vat_rate', '').strip())
+        except InvalidOperation:
+            vat_rate = None
+        if (vat_rate is None or not vat_rate.is_finite() or not Decimal('0') <= vat_rate <= Decimal('100')
+                or vat_rate.as_tuple().exponent < -2):
+            raise ValueError('Enter a VAT rate from 0 to 100, with at most 2 decimals.')
+    try:
+        level = int(post.get('default_reorder_level', '').strip())
+    except ValueError:
+        level = None
+    if level is None or not 0 <= level <= MAX_REORDER_LEVEL:
+        raise ValueError(f'Enter a low-stock level from 0 to {MAX_REORDER_LEVEL:,}, as a whole number.')
+    return tax_type, vat_rate.quantize(Decimal('0.01')), level
+
+
+@platform_permission_required('tenants.change_tenant')
+@require_POST
+def update_store_settings(request, tenant_id):
+    """Save the store's tax, default low-stock level and product images. Only the platform admin can.
+    Past sales keep the tax they were rung with."""
+    tenant = get_object_or_404(Tenant, id=tenant_id)
+    try:
+        tenant.tax_type, tenant.vat_rate, tenant.default_reorder_level = _parse_store_settings(request.POST, tenant)
+    except ValueError as exc:
+        messages.error(request, f'Store settings not saved. {exc}')
+    else:
+        # Off keeps uploaded photos; they come back when it's turned on again.
+        tenant.product_images = request.POST.get('product_images') in ('1', 'on', 'true')
+        tenant.save(update_fields=['tax_type', 'vat_rate', 'default_reorder_level', 'product_images'])
+        messages.success(request, 'Store settings saved.')
+    return _store_tab(tenant_id, 'settings')
+
+
+@platform_permission_required('tenants.change_tenant')
+@require_POST
+def purge_archive_now(request, tenant_id):
+    """Delete the store's archived sales past its archive retention now. Permanent, so
+    the store's name must be typed to confirm, and deletion must be on for the store."""
+    tenant = get_object_or_404(Tenant, id=tenant_id)
+    if not tenant.purge_archive:
+        messages.error(request, 'Turn on "Delete old archived sales" and save first. Nothing was deleted.')
+    elif request.POST.get('confirm_name', '').strip() != tenant.name:
+        messages.error(request, "The store name didn't match. Nothing was deleted.")
+    else:
+        try:
+            gone = purge_archive(tenant)
+        except DatabaseError:
+            logger.exception('Archive purge failed for store %s', tenant.slug)
+            messages.error(request, "Couldn't delete: the archive database isn't reachable. Nothing was deleted.")
+        else:
+            messages.success(request, f'Deleted {gone:,} archived sale{"s" if gone != 1 else ""} older than '
+                                      f'{tenant.archive_keep_days:,} days.' if gone else
+                             'Nothing to delete: no archived sales are past the archive retention period.')
+    return _store_tab(tenant_id, 'data')
+
+
+@platform_permission_required('tenants.change_tenant')
+@require_POST
 def archive_now(request, tenant_id):
     tenant = get_object_or_404(Tenant, id=tenant_id)
     try:
@@ -339,7 +453,7 @@ def archive_now(request, tenant_id):
     else:
         messages.success(request, f'Moved {moved} sale{"s" if moved != 1 else ""} to the archive.'
                          if moved else 'Nothing to archive: no paid sales are past the retention period.')
-    return redirect('platform_admin:store_detail', tenant_id=tenant_id)
+    return _store_tab(tenant_id, 'data')
 
 
 # ═══════════════════════════════════════════════════════════════

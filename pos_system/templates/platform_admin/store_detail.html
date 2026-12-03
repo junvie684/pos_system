@@ -20,10 +20,113 @@
   </div>
 </header>
 
-<div class="sd-grid">
-  <div class="sd-main">
-  {% include 'partials/store_users_table.html' %}
+    <dl class="card sd-figs" aria-label="Store totals">
+      <div><dt>Users</dt><dd class="fig" id="fig-users" data-user-count>{{ profiles|length }}</dd></div>
+      <div><dt>Products</dt><dd class="fig">{{ product_count }}</dd></div>
+      <div><dt>Sales</dt><dd class="fig">{{ sale_count }}</dd></div>
+      <div><dt>Last sale</dt><dd class="fig">{% if last_sale_at %}<time datetime="{{ last_sale_at|date:'c' }}" title="{{ last_sale_at|date:'M j, Y H:i' }}">{{ last_sale_at|date:"M j, Y" }}</time>{% else %}<span class="sd-none">None yet</span>{% endif %}</dd></div>
+    </dl>
 
+<nav class="sd-tabs" role="tablist" aria-label="Store sections">
+  <button type="button" class="sd-tab" role="tab" id="tab-users" aria-controls="panel-users" data-tab="users">
+    <i class="bi bi-people" aria-hidden="true"></i>Users <span class="sd-tab-count fig" data-user-count>{{ profiles|length }}</span>
+  </button>
+  <button type="button" class="sd-tab" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">
+    <i class="bi bi-sliders" aria-hidden="true"></i>Settings
+  </button>
+  <button type="button" class="sd-tab" role="tab" id="tab-data" aria-controls="panel-data" data-tab="data">
+    <i class="bi bi-archive" aria-hidden="true"></i>Data retention
+  </button>
+  <button type="button" class="sd-tab" role="tab" id="tab-details" aria-controls="panel-details" data-tab="details">
+    <i class="bi bi-shop" aria-hidden="true"></i>Store details
+  </button>
+</nav>
+
+<div class="sd-panel" role="tabpanel" id="panel-users" aria-labelledby="tab-users">
+  {% include 'partials/store_users_table.html' %}
+</div>
+
+<div class="sd-panel sd-pair" role="tabpanel" id="panel-settings" aria-labelledby="tab-settings">
+    <section class="card sd-card" id="payments-card" aria-labelledby="payments-h">
+      <div class="sd-sechead">
+        <h2 id="payments-h">Payment options</h2>
+      </div>
+      <p class="sd-hint">Buttons the store's till shows. Switching one off hides it from the till; past sales, refunds and reports are not affected.</p>
+      <form method="post" action="{% url 'platform_admin:update_payment_options' tenant.id %}">
+        {% csrf_token %}
+        <ul class="pay-opts">
+          <li><span class="pay-name">Cash</span><span class="pay-always">Always on</span></li>
+          {% for m in payment_options %}
+          <li>
+            <label class="pay-name" for="pay-{{ m.code }}">{{ m.label }}</label>
+            <input type="checkbox" class="pay-switch" role="switch" id="pay-{{ m.code }}" name="method" value="{{ m.code }}"
+                   {% if m.on %}checked{% endif %}{% if not perms.tenants.change_tenant %} disabled{% endif %}>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if perms.tenants.change_tenant %}
+        <div class="ret-actions">
+          <button type="submit" class="btn btn-primary btn-sm">Save payment options</button>
+        </div>
+        {% endif %}
+      </form>
+    </section>
+    <section class="card sd-card" id="settings-card" aria-labelledby="settings-h">
+      <div class="sd-sechead">
+        <h2 id="settings-h">Store settings</h2>
+      </div>
+      <p class="sd-hint">Only you can change these; the store's staff can't. Past sales keep the tax they were rung with.</p>
+      <form method="post" action="{% url 'platform_admin:update_store_settings' tenant.id %}" class="set-form">
+        {% csrf_token %}
+        <fieldset class="set-field"{% if not perms.tenants.change_tenant %} disabled{% endif %}>
+          <legend class="form-label">Tax</legend>
+          <div class="set-tax">
+            <label class="ret-check"><input type="radio" name="tax_type" value="vat" {% if tenant.tax_type == 'vat' %}checked{% endif %} onchange="syncTax()"> VAT-registered</label>
+            <label class="ret-check"><input type="radio" name="tax_type" value="non_vat" {% if tenant.tax_type == 'non_vat' %}checked{% endif %} onchange="syncTax()"> Non-VAT</label>
+          </div>
+          <div class="set-rate" id="set-rate-row"{% if tenant.tax_type != 'vat' %} hidden{% endif %}>
+            <label class="form-label" for="set-vat-rate">VAT rate</label>
+            <div class="ret-row">
+              <input type="number" id="set-vat-rate" name="vat_rate" class="form-control fig" value="{{ tenant.vat_rate }}"
+                     min="0" max="100" step="0.01" inputmode="decimal" aria-describedby="set-tax-hint">
+              <span class="ret-unit">%</span>
+            </div>
+          </div>
+          <p class="sd-hint" id="set-tax-hint">Prices include VAT. A VAT store's receipt shows the VATable sale and the VAT; a non-VAT store's receipt shows no VAT lines.</p>
+        </fieldset>
+        <div class="set-field">
+          <label class="form-label" for="set-level">Default low-stock level</label>
+          <div class="ret-row">
+            <input type="number" id="set-level" name="default_reorder_level" class="form-control fig" value="{{ tenant.default_reorder_level }}"
+                   min="0" max="999999" step="1" inputmode="numeric" aria-describedby="set-level-hint"{% if not perms.tenants.change_tenant %} disabled{% endif %}>
+            <span class="ret-unit">units or fewer</span>
+          </div>
+          <p class="sd-hint" id="set-level-hint">For products without their own reorder level: the low-stock warning and the restock list use this.</p>
+        </div>
+        <div class="set-field">
+          <div class="set-switch">
+            <label class="pay-name" for="set-images">Product images</label>
+            <input type="checkbox" class="pay-switch" role="switch" id="set-images" name="product_images" value="1"
+                   aria-describedby="set-images-hint"{% if tenant.product_images %} checked{% endif %}{% if not perms.tenants.change_tenant %} disabled{% endif %}>
+          </div>
+          <p class="sd-hint" id="set-images-hint">Lets the store add product photos and shows them on the till, the Products list and the price checker. Off hides them; photos already added are kept.</p>
+        </div>
+        {% if perms.tenants.change_tenant %}
+        <div class="ret-actions">
+          <button type="submit" class="btn btn-primary btn-sm">Save store settings</button>
+        </div>
+        {% endif %}
+      </form>
+      <script>
+        function syncTax() {
+          const vat = document.querySelector('#settings-card input[name="tax_type"][value="vat"]').checked;
+          document.getElementById('set-rate-row').hidden = !vat;
+        }
+      </script>
+    </section>
+</div>
+
+<div class="sd-panel" role="tabpanel" id="panel-data" aria-labelledby="tab-data">
     <section class="card sd-card ret-card" id="retention-card" aria-labelledby="retention-h">
       <div class="sd-sechead">
         <h2 id="retention-h">Data retention</h2>
@@ -65,8 +168,23 @@
               <p class="sd-hint" id="ret-every-hint">Store time. 1 day = every night, 7 = weekly, counted from the last run (including Archive now). Pick an hour when the store is closed.</p>
             </div>
           </div>
+
+          <div class="ret-field">
+            <label class="ret-check"><input type="checkbox" id="ret-purge" {% if tenant.purge_archive %}checked{% endif %} onchange="syncPurge()"> Delete old archived sales</label>
+            <div class="ret-every" id="ret-purge-row">
+              <label class="form-label" for="ret-keep">Delete archived sales older than</label>
+              <div class="ret-row">
+                <input type="number" id="ret-keep" class="form-control fig" value="{{ tenant.archive_keep_days }}"
+                       min="{{ archive_keep_min }}" max="{{ archive_keep_max }}" step="1" inputmode="numeric"
+                       aria-describedby="ret-keep-years ret-keep-hint" oninput="syncKeepYears()">
+                <span class="ret-unit">days</span>
+                <span class="ret-years" id="ret-keep-years"></span>
+              </div>
+              <p class="sd-hint" id="ret-keep-hint">Permanent: deleted sales and their receipts can't be brought back. Sales are tax records, so the minimum is {{ archive_keep_min }} days (5 years). Runs with automatic archiving.</p>
+            </div>
+          </div>
           {% else %}
-          <p class="sd-hint ret-readonly">Paid sales older than <span class="fig">{{ tenant.retention_days }}</span> days move to the archive database.</p>
+          <p class="sd-hint ret-readonly">Paid sales older than <span class="fig">{{ tenant.retention_days }}</span> days move to the archive database.{% if tenant.purge_archive %} Archived sales older than <span class="fig">{{ tenant.archive_keep_days }}</span> days are deleted.{% endif %}</p>
           {% endif %}
         </div>
 
@@ -75,6 +193,8 @@
           <div><dt>Archived</dt><dd>{% if retention.archive_error %}<span class="ret-error">Archive database not reachable</span>{% else %}<span class="fig">{{ retention.archived }}</span> sale{{ retention.archived|pluralize }}{% if retention.archived %} · <span class="fig">₱{{ retention.archived_total|floatformat:"2g" }}</span>{% endif %}{% endif %}</dd></div>
           <div><dt>Next run</dt><dd id="ret-next">{{ next_archive_run }}</dd></div>
           <div><dt>Last run</dt><dd>{% if tenant.last_archived_at %}<span class="fig">{{ tenant.last_archived_at|date:"M j, Y H:i" }}</span> · moved <span class="fig">{{ tenant.last_archive_count }}</span>{% else %}Never{% endif %}</dd></div>
+          <div><dt>To delete</dt><dd id="ret-purge-state">{% if not tenant.purge_archive %}Off · archived sales are kept{% elif retention.archive_error %}<span class="ret-error">Archive database not reachable</span>{% else %}<span class="fig">{{ retention.purge_waiting }}</span> archived sale{{ retention.purge_waiting|pluralize }} before <span class="fig">{{ retention.purge_cutoff|date:"M j, Y" }}</span>{% if retention.purge_oldest %} · oldest <span class="fig">{{ retention.purge_oldest|date:"M j, Y" }}</span>{% endif %}{% endif %}</dd></div>
+          <div><dt>Deleted</dt><dd>{% if tenant.last_purged_at %}<span class="fig">{{ tenant.last_purged_at|date:"M j, Y H:i" }}</span> · <span class="fig">{{ tenant.last_purge_count }}</span> sale{{ tenant.last_purge_count|pluralize }}{% else %}Never{% endif %}</dd></div>
         </dl>
       </div>
 
@@ -85,19 +205,15 @@
           <button type="submit" class="btn btn-ghost btn-sm" {% if not retention.waiting or retention.archive_error %}disabled{% endif %}
                   onclick="this.disabled=true;this.textContent='Archiving…';this.form.submit();">Archive now</button>
         </form>
+        <button type="button" class="btn btn-ghost btn-sm ret-purge-btn" id="ret-purge-btn" onclick="openModal('purgeModal')"
+                {% if not tenant.purge_archive or not retention.purge_waiting or retention.archive_error %}disabled{% endif %}>Delete now</button>
         <button type="button" class="btn btn-primary btn-sm" id="ret-save-btn" onclick="saveRetention()">Save retention</button>
       </div>
       {% endif %}
     </section>
-  </div>
+</div>
 
-  <aside class="sd-side">
-    <dl class="card sd-figs" aria-label="Store totals">
-      <div><dt>Users</dt><dd class="fig" id="fig-users" data-user-count>{{ profiles|length }}</dd></div>
-      <div><dt>Products</dt><dd class="fig">{{ product_count }}</dd></div>
-      <div><dt>Sales</dt><dd class="fig">{{ sale_count }}</dd></div>
-      <div><dt>Last sale</dt><dd class="fig">{% if last_sale_at %}<time datetime="{{ last_sale_at|date:'c' }}" title="{{ last_sale_at|date:'M j, Y H:i' }}">{{ last_sale_at|date:"M j, Y" }}</time>{% else %}<span class="sd-none">None yet</span>{% endif %}</dd></div>
-    </dl>
+<div class="sd-panel sd-pair" role="tabpanel" id="panel-details" aria-labelledby="tab-details">
     <section class="card sd-card" id="details-card" data-mode="view" aria-labelledby="store-info-h">
       <div class="sd-sechead">
         <h2 id="store-info-h">Store details</h2>
@@ -150,7 +266,6 @@
       </div>
       {% endif %}
     </section>
-
     {% if perms.tenants.change_tenant or perms.tenants.delete_tenant %}
     <section class="card sd-card sd-danger" aria-labelledby="status-h">
       <h2 id="status-h">Store status</h2>
@@ -168,7 +283,6 @@
       {% endif %}
     </section>
     {% endif %}
-  </aside>
 </div>
 
 
@@ -183,17 +297,25 @@
 .sd-status::before, .u-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
 .sd-status.is-off, .u-status.is-off { color: var(--ink-3); }
 .sd-status.is-off::before, .u-status.is-off::before { background: var(--rule-strong); }
-.sd-figs { display: grid; grid-template-columns: 1fr 1fr; padding: 0; }
+.sd-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; }
 .sd-figs div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 18px; }
-.sd-figs div:nth-child(odd) { border-right: 1px solid var(--rule); }
-.sd-figs div:nth-child(n+3) { border-top: 1px solid var(--rule); }
+.sd-figs div + div { border-left: 1px solid var(--rule); }
 .sd-figs dt { font-size: 12px; font-weight: 600; color: var(--ink-3); }
 .sd-figs dd { font-size: 20px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sd-none { font-family: var(--font-ui); font-size: 15px; font-weight: 400; color: var(--ink-3); }
 
-.sd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
-.sd-side { display: grid; gap: 16px; align-items: start; }
-.sd-main { display: grid; gap: 16px; align-items: start; min-width: 0; }
+/* Tabs: one section at a time. Without JavaScript every panel shows, one under another. */
+.sd-tabs { display: flex; gap: 2px; margin: 16px 0; border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; }
+.sd-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+.sd-tab:hover { color: var(--ink); }
+.sd-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.sd-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.sd-tab-count { min-width: 22px; padding: 0 6px; border-radius: 10px; background: var(--carbon); color: var(--carbon-ink); font-size: 12px; line-height: 20px; text-align: center; }
+.sd-panel { min-width: 0; }
+.sd-panel + .sd-panel { margin-top: 16px; }
+.js-tabs .sd-panel + .sd-panel { margin-top: 0; }
+.js-tabs .sd-panel[hidden] { display: none; }
+.sd-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 
 .sd-card { padding: 16px 18px; }
 .sd-dl { margin-top: 10px; }
@@ -233,6 +355,9 @@
 .ret-figs div { grid-template-columns: 76px minmax(0, 1fr); }
 .ret-figs div:first-child { padding-top: 0; border-top: 0; }
 .ret-error { color: var(--red-ink); font-weight: 600; }
+.ret-years { font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.ret-actions .ret-purge-btn:not(:disabled) { color: var(--red-ink); }
+.ret-figs div { grid-template-columns: 80px minmax(0, 1fr); }
 .ret-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .ret-now { display: contents; }
 @container (max-width: 620px) {
@@ -240,6 +365,25 @@
   .ret-figs { padding-top: 12px; border-top: 1px solid var(--rule); }
   .ret-figs div:first-child { padding-top: 7px; }
 }
+/* Payment options: one row per method, switch on the right. */
+.pay-opts { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 32px; }
+.pay-opts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--rule); }
+.pay-name { font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.pay-always { font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
+.pay-switch { appearance: none; -webkit-appearance: none; position: relative; flex-shrink: 0; width: 40px; height: 22px; margin: 0; border-radius: 11px; background: var(--rule-strong); cursor: pointer; transition: background .15s; }
+.pay-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.pay-switch:checked { background: var(--green); }
+.pay-switch:checked::after { transform: translateX(18px); }
+.pay-switch:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.pay-switch:disabled { opacity: .5; cursor: default; }
+/* Store settings */
+.set-form { display: grid; gap: 16px; margin-top: 12px; }
+.set-field { border: 0; margin: 0; padding: 0; min-width: 0; }
+.set-field .form-label { display: block; margin-bottom: 6px; padding: 0; }
+.set-tax { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.set-rate { margin-top: 8px; }
+.set-rate[hidden] { display: none; }
+.set-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
 .sd-danger { display: grid; gap: 0; }
 .sd-act { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--rule); }
 .sd-danger h2 { margin-bottom: 6px; }
@@ -248,13 +392,17 @@
 .sd-act .btn { flex-shrink: 0; min-width: 92px; justify-content: center; }
 
 
-@media (max-width: 1180px) {
-  .sd-grid { grid-template-columns: 1fr; }
-  .sd-side { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); order: -1; }
+@media (max-width: 960px) {
+  .sd-pair { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
+  .sd-figs { grid-template-columns: 1fr 1fr; }
   .sd-figs div { padding: 10px 14px; }
+  .sd-figs div + div { border-left: 0; }
+  .sd-figs div:nth-child(even) { border-left: 1px solid var(--rule); }
+  .sd-figs div:nth-child(n+3) { border-top: 1px solid var(--rule); }
   .sd-figs dd { font-size: 18px; }
+  .sd-tab { padding: 0 10px; }
 }
 </style>
 {% endblock content %}
@@ -279,6 +427,32 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" onclick="closeModal('toggleModal')">Cancel</button>
         <button type="submit" class="btn {% if tenant.is_active %}btn-warning{% else %}btn-primary{% endif %}">{% if tenant.is_active %}Deactivate store{% else %}Activate store{% endif %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# ── Delete old archived sales now ── #}
+<div class="modal-backdrop" id="purgeModal" role="dialog" aria-modal="true" aria-labelledby="purge-h">
+  <div class="modal-box small-box">
+    <form method="post" action="{% url 'platform_admin:purge_archive_now' tenant.id %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <span class="modal-title" id="purge-h">Delete old archived sales?</span>
+        <button type="button" class="modal-close" onclick="closeModal('purgeModal')" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-text">This permanently deletes {{ tenant.name }}'s archived sales older than <span class="fig" id="purge-days">{{ tenant.archive_keep_days }}</span> days, with their lines, discounts and refunds. Their receipts can't be reprinted afterwards.</p>
+        <p class="danger-note"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> This can't be undone.</p>
+        <div class="form-group">
+          <label class="form-label" for="purgeConfirmInput">Type <strong>{{ tenant.name }}</strong> to confirm</label>
+          <input type="text" id="purgeConfirmInput" name="confirm_name" class="form-control" autocomplete="off"
+                 oninput="document.getElementById('purgeConfirmBtn').disabled = this.value.trim() !== STORE_NAME">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('purgeModal')">Cancel</button>
+        <button type="submit" id="purgeConfirmBtn" class="btn btn-danger" disabled><i class="bi bi-trash" aria-hidden="true"></i> Delete archived sales</button>
       </div>
     </form>
   </div>
@@ -357,6 +531,20 @@ function syncEvery() {
   if (row) row.hidden = !document.getElementById('ret-auto').checked;
 }
 syncEvery();
+// The archive retention days only matter while deleting is on.
+function syncPurge() {
+  const row = document.getElementById('ret-purge-row');
+  if (row) row.hidden = !document.getElementById('ret-purge').checked;
+}
+function syncKeepYears() {
+  const input = document.getElementById('ret-keep');
+  if (!input) return;
+  const years = Number(input.value) / 365;
+  document.getElementById('ret-keep-years').textContent =
+    input.value && isFinite(years) && years > 0 ? '≈ ' + (Math.round(years * 10) / 10) + ' years' : '';
+}
+syncPurge();
+syncKeepYears();
 async function saveRetention() {
   setLoading('ret-save-btn', true);
   try {
@@ -365,6 +553,8 @@ async function saveRetention() {
       archive_every_days: document.getElementById('ret-every').value.trim(),
       archive_hour: document.getElementById('ret-hour').value,
       auto_archive: document.getElementById('ret-auto').checked ? '1' : 'false',
+      purge_archive: document.getElementById('ret-purge').checked ? '1' : 'false',
+      archive_keep_days: document.getElementById('ret-keep').value.trim(),
     });
     if (data.success) {
       document.getElementById('ret-waiting').textContent = data.waiting;
@@ -375,6 +565,13 @@ async function saveRetention() {
       state.classList.toggle('is-off', !data.auto_archive);
       const now = document.querySelector('.ret-now button');
       if (now) now.disabled = !data.waiting;
+      const purge = document.getElementById('ret-purge-state');
+      purge.textContent = !data.purge_archive ? 'Off · archived sales are kept'
+        : data.purge_waiting === null ? 'Archive database not reachable'
+        : data.purge_waiting + ' archived sale' + (data.purge_waiting === 1 ? '' : 's') + ' before ' + data.purge_cutoff
+          + (data.purge_oldest ? ' · oldest ' + data.purge_oldest : '');
+      document.getElementById('ret-purge-btn').disabled = !data.purge_archive || !data.purge_waiting;
+      document.getElementById('purge-days').textContent = data.archive_keep_days;
       showToast(`Retention set to ${data.retention_days} days.`, 'success');
     } else {
       showToast(formatErrors(data.errors), 'error');
@@ -384,6 +581,35 @@ async function saveRetention() {
   }
   setLoading('ret-save-btn', false);
 }
+
+/* ── Tabs: the open one is kept in the address (#users, #settings…) so a save
+      or a refresh comes back to it. ── */
+(function() {
+  const tabs = [...document.querySelectorAll('.sd-tab')];
+  const names = tabs.map(t => t.dataset.tab);
+  document.body.classList.add('js-tabs');
+  function show(name, focus) {
+    if (!names.includes(name)) name = names[0];
+    tabs.forEach(t => {
+      const on = t.dataset.tab === name;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      if (on && focus) t.focus();
+    });
+    history.replaceState(null, '', '#' + name);
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => show(t.dataset.tab));
+    t.addEventListener('keydown', e => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (step) { e.preventDefault(); show(names[(i + step + names.length) % names.length], true); }
+      else if (e.key === 'Home') { e.preventDefault(); show(names[0], true); }
+      else if (e.key === 'End') { e.preventDefault(); show(names[names.length - 1], true); }
+    });
+  });
+  show(location.hash.slice(1));
+})();
 
 /* ── Delete store: type the name to unlock ─────── */
 function checkDeleteConfirm(value) {

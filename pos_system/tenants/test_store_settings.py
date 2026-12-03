@@ -20,6 +20,70 @@ from tenants.test_utils import (PASSWORD, make_platform_admin, make_product, mak
 BOTH_DBS = {'default', 'archive'}
 
 
+class PlatformStoreSettingsTests(TestCase):
+    databases = BOTH_DBS   # the store page shows archive figures
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.other = make_tenant('store-b')
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.url = f'/platform/store/{self.tenant.id}/settings/'
+
+    def save(self, **fields):
+        data = {'tax_type': 'vat', 'vat_rate': '12', 'default_reorder_level': '5', **fields}
+        return self.client.post(self.url, data, follow=True)
+
+    def test_defaults_are_the_old_fixed_rules(self):
+        self.assertEqual((self.tenant.tax_type, self.tenant.vat_rate, self.tenant.default_reorder_level),
+                         ('vat', Decimal('12.00'), 5))
+
+    def test_store_page_shows_the_card(self):
+        resp = self.client.get(f'/platform/store/{self.tenant.id}/')
+        self.assertContains(resp, 'Store settings')
+        self.assertContains(resp, 'name="vat_rate"')
+        self.assertContains(resp, 'name="default_reorder_level"')
+
+    def test_saving_vat_rate_and_level(self):
+        resp = self.save(vat_rate='12.5', default_reorder_level='20')
+        self.assertContains(resp, 'Store settings saved.')
+        self.tenant.refresh_from_db()
+        self.assertEqual((self.tenant.tax_type, self.tenant.vat_rate, self.tenant.default_reorder_level),
+                         ('vat', Decimal('12.50'), 20))
+        other = Tenant.objects.get(pk=self.other.pk)
+        self.assertEqual((other.vat_rate, other.default_reorder_level), (Decimal('12.00'), 5))
+
+    def test_non_vat_keeps_the_last_rate(self):
+        self.save(vat_rate='10')
+        self.save(tax_type='non_vat', vat_rate='not used')
+        self.tenant.refresh_from_db()
+        self.assertEqual((self.tenant.tax_type, self.tenant.vat_rate), ('non_vat', Decimal('10.00')))
+
+    def test_bad_values_are_refused_and_nothing_saves(self):
+        for fields, message in [
+            ({'tax_type': 'bogus'}, 'Choose VAT-registered or Non-VAT.'),
+            ({'vat_rate': '101'}, 'Enter a VAT rate from 0 to 100, with at most 2 decimals.'),
+            ({'vat_rate': '12.345'}, 'Enter a VAT rate from 0 to 100, with at most 2 decimals.'),
+            ({'vat_rate': 'abc'}, 'Enter a VAT rate from 0 to 100, with at most 2 decimals.'),
+            ({'vat_rate': '-1'}, 'Enter a VAT rate from 0 to 100, with at most 2 decimals.'),
+            ({'default_reorder_level': '-1'}, 'Enter a low-stock level from 0 to 999,999, as a whole number.'),
+            ({'default_reorder_level': '1.5'}, 'Enter a low-stock level from 0 to 999,999, as a whole number.'),
+        ]:
+            with self.subTest(fields=fields):
+                resp = self.save(**{'default_reorder_level': '30', **fields})
+                self.assertContains(resp, message)
+                self.tenant.refresh_from_db()
+                self.assertEqual((self.tenant.tax_type, self.tenant.vat_rate, self.tenant.default_reorder_level),
+                                 ('vat', Decimal('12.00'), 5))
+
+    def test_store_staff_cannot_change_it(self):
+        self.client.logout()
+        pos_login(self.client, make_user(self.tenant, 'mgr', role='manager'))
+        self.client.post(self.url, {'tax_type': 'non_vat', 'default_reorder_level': '50'})
+        self.tenant.refresh_from_db()
+        self.assertEqual((self.tenant.tax_type, self.tenant.default_reorder_level), ('vat', 5))
+
+
 class ReceiptTaxTests(TestCase):
     def setUp(self):
         self.tenant = make_tenant('store-a')
@@ -141,3 +205,30 @@ class DefaultLowStockLevelTests(TestCase):
         Tenant.objects.filter(pk=self.tenant.pk).update(default_reorder_level=5)
         self.assertNotContains(self.client.get('/new/'), '15 left')
         self.assertNotContains(self.client.get('/receiving/restock/'), 'Noodles')
+
+
+class StorePageLayoutTests(TestCase):
+    databases = BOTH_DBS
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.page = f'/platform/store/{self.tenant.id}/'
+
+    def test_page_has_the_four_tabs_with_every_section(self):
+        resp = self.client.get(self.page)
+        for tab in ('users', 'settings', 'data', 'details'):
+            self.assertContains(resp, f'id="tab-{tab}"')
+            self.assertContains(resp, f'id="panel-{tab}"')
+        for card in ('Users', 'Payment options', 'Store settings', 'Data retention', 'Store details', 'Store status'):
+            self.assertContains(resp, card)
+
+    def test_saves_come_back_to_their_tab(self):
+        resp = self.client.post(f'{self.page}settings/',
+                                {'tax_type': 'vat', 'vat_rate': '12', 'default_reorder_level': '5'})
+        self.assertEqual(resp['Location'], f'{self.page}#settings')
+        resp = self.client.post(f'{self.page}payments/', {'method': ['gcash']})
+        self.assertEqual(resp['Location'], f'{self.page}#settings')
+        resp = self.client.post(f'/platform/store/{self.tenant.id}/archive/')
+        self.assertIn('#data', resp['Location'])

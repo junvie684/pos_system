@@ -167,3 +167,32 @@ class ProductImageTests(TestCase):
         self.client.logout()
         pos_login(self.client, make_user(other, 'mgr2', role='manager'))
         self.assertNotContains(self.client.get('/products/'), 'id="add-photo"')
+
+
+class PlatformProductImagesSwitchTests(TestCase):
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.url = f'/platform/store/{self.tenant.id}/settings/'
+        self.base = {'tax_type': 'vat', 'vat_rate': '12', 'default_reorder_level': '5'}
+
+    def test_card_shows_the_switch(self):
+        self.assertContains(self.client.get(f'/platform/store/{self.tenant.id}/'), 'name="product_images"')
+
+    def test_switch_turns_on_and_off(self):
+        self.client.post(self.url, {**self.base, 'product_images': '1'})
+        self.tenant.refresh_from_db()
+        self.assertTrue(self.tenant.product_images)
+        self.client.post(self.url, self.base)
+        self.tenant.refresh_from_db()
+        self.assertFalse(self.tenant.product_images)
+
+    def test_store_staff_cannot_change_it(self):
+        self.client.logout()
+        pos_login(self.client, make_user(self.tenant, 'mgr', role='manager'))
+        self.client.post(self.url, {**self.base, 'product_images': '1'})
+        self.tenant.refresh_from_db()
+        self.assertFalse(self.tenant.product_images)

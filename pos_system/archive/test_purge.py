@@ -112,3 +112,86 @@ class PurgeServiceTests(TestCase):
         call_command('archive_sales', store='store-a', dry_run=True, stdout=out)
         self.assertIn('1 archived sale(s) would be deleted', out.getvalue())
         self.assertEqual(self.remaining(self.store), {self.old.pk, self.recent.pk})
+
+
+class PlatformArchiveRetentionTests(TestCase):
+    databases = BOTH_DBS
+
+    def setUp(self):
+        self.store = make_tenant('store-a')
+        settings(self.store, retention_days=365)
+        self.old = archived_sale(self.store, 2000)
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.page = f'/platform/store/{self.store.id}/'
+
+    def save(self, **fields):
+        data = {'retention_days': '365', 'archive_every_days': '1', 'archive_hour': '2', 'auto_archive': '1',
+                'purge_archive': '1', 'archive_keep_days': '1825', **fields}
+        return self.client.post(f'{self.page}retention/', data, HTTP_X_REQUESTED_WITH='XMLHttpRequest').json()
+
+    def test_card_shows_the_setting(self):
+        resp = self.client.get(self.page)
+        self.assertContains(resp, 'Delete old archived sales')
+        self.assertContains(resp, 'Off · archived sales are kept')
+
+    def test_saving_turns_it_on(self):
+        data = self.save(archive_keep_days='2555')
+        self.assertTrue(data['success'])
+        self.assertEqual((data['purge_archive'], data['archive_keep_days'], data['purge_waiting']), (True, 2555, 0))
+        self.store.refresh_from_db()
+        self.assertEqual((self.store.purge_archive, self.store.archive_keep_days), (True, 2555))
+
+    def test_under_five_years_is_refused(self):
+        data = self.save(archive_keep_days='1824')
+        self.assertFalse(data['success'])
+        self.assertIn('1,825 days (5 years)', data['errors']['archive_keep_days'])
+        self.store.refresh_from_db()
+        self.assertFalse(self.store.purge_archive)
+
+    def test_must_be_longer_than_main_retention(self):
+        data = self.save(retention_days='3000', archive_keep_days='2000')
+        self.assertFalse(data['success'])
+        self.assertIn('more than 3,000 days', data['errors']['archive_keep_days'])
+
+    def test_off_ignores_a_bad_days_box(self):
+        data = self.save(purge_archive='false', archive_keep_days='oops', retention_days='400')
+        self.assertTrue(data['success'])
+        self.store.refresh_from_db()
+        self.assertEqual((self.store.purge_archive, self.store.archive_keep_days, self.store.retention_days),
+                         (False, 3650, 400))
+
+    def delete_now(self, name):
+        return self.client.post(f'{self.page}archive/purge/', {'confirm_name': name}, follow=True)
+
+    def test_delete_now_needs_the_store_name(self):
+        settings(self.store, purge_archive=True, archive_keep_days=1825)
+        resp = self.delete_now('wrong')
+        self.assertContains(resp, "The store name didn&#x27;t match. Nothing was deleted.")
+        self.assertTrue(ArchivedSale.all_objects.filter(pk=self.old.pk).exists())
+
+    def test_delete_now_needs_deletion_on(self):
+        resp = self.delete_now(self.store.name)
+        self.assertContains(resp, 'Nothing was deleted.')
+        self.assertTrue(ArchivedSale.all_objects.filter(pk=self.old.pk).exists())
+
+    def test_delete_now_deletes_and_returns_to_the_tab(self):
+        settings(self.store, purge_archive=True, archive_keep_days=1825)
+        resp = self.client.post(f'{self.page}archive/purge/', {'confirm_name': self.store.name})
+        self.assertEqual(resp['Location'], f'{self.page}#data')
+        self.assertFalse(ArchivedSale.all_objects.filter(pk=self.old.pk).exists())
+
+    def test_delete_now_with_archive_down_deletes_nothing(self):
+        settings(self.store, purge_archive=True, archive_keep_days=1825)
+        with mock.patch('tenants.admin_views.purge_archive', side_effect=DatabaseError):
+            resp = self.delete_now(self.store.name)
+        self.assertContains(resp, "the archive database isn&#x27;t reachable")
+
+    def test_store_staff_cannot(self):
+        settings(self.store, purge_archive=True, archive_keep_days=1825)
+        self.client.logout()
+        pos_login(self.client, make_user(self.store, 'mgr', role='manager'))
+        self.client.post(f'{self.page}archive/purge/', {'confirm_name': self.store.name})
+        self.client.post(f'{self.page}retention/', {'retention_days': '365', 'purge_archive': '1',
+                                                    'archive_keep_days': '1825'})
+        self.assertTrue(ArchivedSale.all_objects.filter(pk=self.old.pk).exists())

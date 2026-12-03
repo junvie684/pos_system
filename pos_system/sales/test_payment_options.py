@@ -8,6 +8,49 @@ from tenants.test_utils import (PASSWORD, make_platform_admin, make_product, mak
                                 make_user, pos_login, sale_post)
 
 
+class PlatformPaymentOptionsTests(TestCase):
+    databases = {'default', 'archive'}   # the store page shows archive figures
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.other = make_tenant('store-b')
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.url = f'/platform/store/{self.tenant.id}/payments/'
+
+    def test_every_method_starts_on(self):
+        self.assertEqual([c for c, _ in enabled_methods(self.tenant)],
+                         ['cash', 'gcash', 'maya', 'grabpay', 'bank_transfer', 'credit_card', 'debit_card'])
+
+    def test_store_page_shows_the_switches(self):
+        resp = self.client.get(f'/platform/store/{self.tenant.id}/')
+        self.assertContains(resp, 'Payment options')
+        self.assertContains(resp, 'value="grabpay"')
+        self.assertContains(resp, 'Always on')
+        self.assertNotContains(resp, 'id="pay-cash"')
+
+    def test_saving_turns_unticked_methods_off(self):
+        resp = self.client.post(self.url, {'method': ['gcash', 'credit_card']})
+        self.assertEqual(resp.status_code, 302)
+        self.tenant.refresh_from_db()
+        self.assertEqual([c for c, _ in enabled_methods(self.tenant)], ['cash', 'gcash', 'credit_card'])
+        # Another store is untouched.
+        self.assertEqual(len(enabled_methods(Tenant.objects.get(pk=self.other.pk))), 7)
+
+    def test_cash_cannot_be_switched_off_and_junk_is_ignored(self):
+        self.client.post(self.url, {'method': ['bogus']})
+        self.tenant.refresh_from_db()
+        self.assertEqual([c for c, _ in enabled_methods(self.tenant)], ['cash'])
+        self.assertNotIn('cash', self.tenant.disabled_payment_methods)
+
+    def test_store_users_cannot_change_it(self):
+        self.client.logout()
+        pos_login(self.client, make_user(self.tenant, 'mgr', role='manager'))
+        self.client.post(self.url, {'method': []})
+        self.tenant.refresh_from_db()
+        self.assertEqual(self.tenant.disabled_payment_methods, [])
+
+
 class TillPaymentOptionsTests(TestCase):
     def setUp(self):
         self.tenant = make_tenant('store-a')
