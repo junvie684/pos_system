@@ -16,6 +16,7 @@ from .money import line_net
 from .payments import METHOD_LABELS, till_buttons
 from .pins import ApprovalError, approvers, verify_approval
 from .tax import receipt_tax
+from .receipts import receipts_on
 from products.images import images_on
 from django.db import IntegrityError, transaction
 from django.db.models import F, DecimalField, Prefetch
@@ -33,7 +34,7 @@ from datetime import timedelta
 
 from tenants.middleware import get_current_tenant_id
 from tenants.models import Tenant
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 
 from decimal import Decimal, InvalidOperation
 import logging
@@ -604,6 +605,8 @@ def _sale_done_response(request, sale, message=None):
         return JsonResponse({'success': True, 'sale_id': sale.pk})
     if message:
         messages.success(request, message)
+    if not receipts_on(request.session.get('tenant_id')):
+        return redirect('sales:create_sale')
     return redirect('sales:receipt', sale_id=sale.pk)
 
 
@@ -1223,7 +1226,9 @@ def refund_sale(request, pk):
 
 @pos_login_required
 def receipt(request, sale_id):
-    sale = get_object_or_404(Sale.objects.prefetch_related('items__product', 'discounts'), pk=sale_id)
+    if not receipts_on(request.session.get('tenant_id')):
+        raise Http404('Receipts are turned off for this store.')
+    sale =get_object_or_404(Sale.objects.prefetch_related('items__product', 'discounts'), pk=sale_id)
 
     try:
         tenant_id = request.session.get('tenant_id')

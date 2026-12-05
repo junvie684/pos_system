@@ -77,9 +77,11 @@
           </td>
           <td>
             <div class="row-actions">
+              {% if current_tenant.receipts_enabled %}
               <button type="button" class="hx-icon" onclick="openReceiptModal('{% if sale.is_archived %}{% url 'archive:archived_receipt' sale.pk %}{% else %}{% url 'sales:receipt' sale.pk %}{% endif %}')" aria-label="View receipt for sale {{ sale.pk }}" title="Receipt">
                 <i class="bi bi-receipt" aria-hidden="true"></i>
               </button>
+              {% endif %}
               {% if sale.status == 'completed' and user.is_staff or sale.status == 'completed' and user.is_superuser %}
               {% if sale.is_archived %}
               <button type="button" class="hx-icon" disabled aria-label="Archived sales can't be refunded" title="Archived sales can't be refunded">

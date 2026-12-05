@@ -1537,7 +1537,12 @@ function submitSale() {
   .then(data => {
     if (data.success && data.sale_id) {
       clearDraft();
+      {% if current_tenant.receipts_enabled %}
       openReceiptModal(data.sale_id);
+      {% else %}
+      // Receipts are off for this store: no receipt window, straight to a new sale.
+      window.location.href = "{% url 'sales:create_sale' %}?completed=1";
+      {% endif %}
     } else if (data.redirect) {
       window.location.href = data.redirect;
     } else {

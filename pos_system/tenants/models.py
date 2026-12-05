@@ -92,6 +92,9 @@ class Tenant(models.Model):
     # Product photos: off = no upload box and no photos on the till, Products list or
     # price checker. Photos already uploaded are kept for when it's turned on again.
     product_images = models.BooleanField(default=False)
+    # Receipts: off = no receipt after a sale and no receipt links in Sales History, and the
+    # receipt pages answer 404. Sales (and their OR numbers) are recorded as usual.
+    receipts_enabled = models.BooleanField(default=True)
 
     class Meta:
         # Remove the custom permissions list entirely.

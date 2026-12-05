@@ -413,7 +413,9 @@ def update_store_settings(request, tenant_id):
     else:
         # Off keeps uploaded photos; they come back when it's turned on again.
         tenant.product_images = request.POST.get('product_images') in ('1', 'on', 'true')
-        tenant.save(update_fields=['tax_type', 'vat_rate', 'default_reorder_level', 'product_images'])
+        tenant.receipts_enabled = request.POST.get('receipts_enabled') in ('1', 'on', 'true')
+        tenant.save(update_fields=['tax_type', 'vat_rate', 'default_reorder_level', 'product_images',
+                                   'receipts_enabled'])
         messages.success(request, 'Store settings saved.')
     return _store_tab(tenant_id, 'settings')
 

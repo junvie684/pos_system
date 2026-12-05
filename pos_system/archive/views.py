@@ -3,11 +3,13 @@ import logging
 
 from django.contrib import messages
 from django.db import DatabaseError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from accounts.decorators import pos_login_required
 from tenants.models import Tenant
 
+from sales.receipts import receipts_on
 from sales.tax import receipt_tax
 
 from .models import ArchivedSale
@@ -18,6 +20,8 @@ logger = logging.getLogger(__name__)
 @pos_login_required
 def archived_receipt(request, sale_id):
     """Receipt of an archived sale of the signed-in store (read-only copy)."""
+    if not receipts_on(request.session.get('tenant_id')):
+        raise Http404('Receipts are turned off for this store.')
     try:
         sale = get_object_or_404(ArchivedSale.objects.prefetch_related('items', 'refunds__items', 'discounts'), pk=sale_id)
     except DatabaseError:

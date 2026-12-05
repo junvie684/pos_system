@@ -169,7 +169,7 @@
         {% for line in lines %}
         <tr class="dt-line" data-label="{{ line.product.name|lower }} {{ line.sale.or_display|lower }} {{ line.sale.cashier_display|lower }} {{ line.sale.get_payment_method_display|lower }}">
           <td class="fig">{{ line.sale.created_at|date:"M j, g:i A" }}</td>
-          <td class="fig">{% if line.sale.is_archived %}{{ line.sale.or_display|default:"—" }}{% else %}<a href="{% url 'sales:receipt' line.sale.pk %}">{{ line.sale.or_display|default:"—" }}</a>{% endif %}</td>
+          <td class="fig">{% if line.sale.is_archived or not current_tenant.receipts_enabled %}{{ line.sale.or_display|default:"—" }}{% else %}<a href="{% url 'sales:receipt' line.sale.pk %}">{{ line.sale.or_display|default:"—" }}</a>{% endif %}</td>
           <td class="dt-name">{{ line.product.name }}</td>
           <td class="num fig">{{ line.quantity }}</td>
           <td class="num fig">₱{{ line.unit_price|floatformat:"2g" }}</td>

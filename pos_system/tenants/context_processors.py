@@ -10,7 +10,7 @@ def current_tenant(request):
     if not tenant_id:
         return {'current_tenant': None}
     try:
-        tenant = Tenant.objects.only('name', 'tin').get(id=tenant_id)
+        tenant = Tenant.objects.only('name', 'tin', 'receipts_enabled').get(id=tenant_id)
     except (Tenant.DoesNotExist, ValueError, ValidationError):
         tenant = None
     return {'current_tenant': tenant}

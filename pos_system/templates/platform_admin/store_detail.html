@@ -111,6 +111,14 @@
           </div>
           <p class="sd-hint" id="set-images-hint">Lets the store add product photos and shows them on the till, the Products list and the price checker. Off hides them; photos already added are kept.</p>
         </div>
+        <div class="set-field">
+          <div class="set-switch">
+            <label class="pay-name" for="set-receipts">Receipts</label>
+            <input type="checkbox" class="pay-switch" role="switch" id="set-receipts" name="receipts_enabled" value="1"
+                   aria-describedby="set-receipts-hint"{% if tenant.receipts_enabled %} checked{% endif %}{% if not perms.tenants.change_tenant %} disabled{% endif %}>
+          </div>
+          <p class="sd-hint" id="set-receipts-hint">Shows the receipt after a sale and in Sales History, and lets the store print it. Off hides and blocks every receipt; sales are still recorded.</p>
+        </div>
         {% if perms.tenants.change_tenant %}
         <div class="ret-actions">
           <button type="submit" class="btn btn-primary btn-sm">Save store settings</button>
