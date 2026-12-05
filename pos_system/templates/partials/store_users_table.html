@@ -94,8 +94,10 @@
 .u-status.is-off::before { background: var(--rule-strong); }
 .u-role { white-space: nowrap; color: var(--ink); }
 .u-access { color: var(--ink-2); font-size: 13px; line-height: 1.4; max-width: 260px; }
-.u-access span { white-space: nowrap; }
-.u-access span + span::before { content: " · "; color: var(--ink-3); }
+/* inline-block labels give the list a place to wrap between them (a bare nowrap run never wraps and spills under Status) */
+.u-access { min-width: 180px; }
+.u-access span { display: inline-block; white-space: nowrap; }
+.u-access span:not(:last-child)::after { content: "·"; margin: 0 6px; color: var(--ink-3); }
 .u-access em { font-style: normal; color: var(--ink-3); }
 .u-table .row-actions { gap: 4px; }
 .u-table .icon-btn { width: 32px; padding: 0; justify-content: center; }
