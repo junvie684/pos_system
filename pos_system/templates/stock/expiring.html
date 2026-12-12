@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% block title %}Expiring — POS{% endblock %}
+{% block page_title %}Stock{% endblock %}
+
+{% block content %}
+<style>
+  .stk-note { padding: 8px 20px 0; font-size: 13px; color: var(--ink-3); }
+  .exp-group { padding: 14px 20px 6px; font-weight: 700; display: flex; gap: 8px; align-items: baseline; }
+  .exp-group .stk-muted { font-weight: 400; font-size: 13px; color: var(--ink-3); }
+  .exp-late { color: var(--red-ink); font-weight: 600; }
+</style>
+
+<div class="card table-card">
+  {% include 'stock/_tabs.html' %}
+
+  <p class="stk-note">Batches that have expired, or will within the store's window ({{ store_days }} day{{ store_days|pluralize }} unless a product sets its own). Expired stock can't be sold; log it as expired to take it off the shelf.</p>
+
+  <div class="exp-group">Expired <span class="stk-muted">{{ expired|length }} batch{{ expired|length|pluralize:",es" }}</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col">Batch no.</th>
+          <th scope="col">Expiry</th>
+          <th scope="col" style="text-align:right;">Left</th>
+          <th scope="col">Expired</th>
+          <th scope="col"><span class="sr-only">Action</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in expired %}
+        <tr>
+          <td><strong>{{ b.product.name }}</strong></td>
+          <td class="fig">{{ b.batch_number|default:"—" }}</td>
+          <td class="fig">{{ b.expiry_date|date:"M d, Y" }}</td>
+          <td class="fig" style="text-align:right;">{{ b.quantity_remaining }}</td>
+          <td class="exp-late">{% if b.days_left == 0 %}today{% else %}{{ b.days_left|cut:"-" }} day{{ b.days_left|cut:"-"|pluralize }} ago{% endif %}</td>
+          <td><a class="btn btn-ghost btn-sm" href="{% url 'stock:log_loss' %}?product={{ b.product_id }}&amp;batch={{ b.pk }}&amp;reason=expired">Log as expired</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="empty-cell"><i class="bi bi-check2-circle" aria-hidden="true"></i>Nothing has expired.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="exp-group">Expiring soon <span class="stk-muted">{{ soon|length }} batch{{ soon|length|pluralize:",es" }}</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col">Batch no.</th>
+          <th scope="col">Expiry</th>
+          <th scope="col" style="text-align:right;">Left</th>
+          <th scope="col" style="text-align:right;">Days left</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in soon %}
+        <tr>
+          <td><strong>{{ b.product.name }}</strong></td>
+          <td class="fig">{{ b.batch_number|default:"—" }}</td>
+          <td class="fig">{{ b.expiry_date|date:"M d, Y" }}</td>
+          <td class="fig" style="text-align:right;">{{ b.quantity_remaining }}</td>
+          <td class="fig" style="text-align:right;">{{ b.days_left }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty-cell"><i class="bi bi-check2-circle" aria-hidden="true"></i>Nothing is about to expire.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

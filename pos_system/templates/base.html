@@ -733,6 +733,7 @@
     {% if user.profile.can_access_stock %}
     <a href="{% url 'stock:loss_list' %}" class="nav-item {% if request.resolver_match.app_name == 'stock' %}active{% endif %}">
       <i class="bi bi-clipboard-check"></i><span class="nav-text">Stock</span>
+      {% if expiring_count %}<span class="nav-badge fig" aria-label="{{ expiring_count }} batch{{ expiring_count|pluralize:',es' }} expired or expiring soon" title="Batches expired or expiring soon">{{ expiring_count }}</span>{% endif %}
     </a>
     {% endif %}
 

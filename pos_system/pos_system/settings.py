@@ -146,6 +146,7 @@ TEMPLATES = [{
             'django.contrib.messages.context_processors.messages',
             'tenants.context_processors.current_tenant',
             'receiving.context_processors.reorder_alerts',
+            'batches.context_processors.expiring_alerts',
         ],
     },
 }]

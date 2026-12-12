@@ -10,5 +10,8 @@
   <a href="{% url 'stock:count_list' %}" class="module-tab{% if url_name == 'count_list' or url_name == 'start_count' or url_name == 'count_detail' or url_name == 'review_count' %} is-on{% endif %}"{% if url_name == 'count_list' %} aria-current="page"{% endif %}>
     <i class="bi bi-clipboard-check" aria-hidden="true"></i>Counts
   </a>
+  <a href="{% url 'stock:expiring' %}" class="module-tab{% if url_name == 'expiring' %} is-on{% endif %}"{% if url_name == 'expiring' %} aria-current="page"{% endif %}>
+    <i class="bi bi-hourglass-split" aria-hidden="true"></i>Expiring{% if expiring_count %} <span class="nav-badge fig">{{ expiring_count }}</span>{% endif %}
+  </a>
 </nav>
 {% endwith %}

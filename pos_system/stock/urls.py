@@ -1,11 +1,13 @@
 from django.urls import path
 
+from batches import views as batch_views
 from . import views_counts, views_losses
 
 app_name = 'stock'
 urlpatterns = [
     path('',                              views_losses.loss_list,      name='loss_list'),
     path('log/',                          views_losses.log_loss,       name='log_loss'),
+    path('expiring/',                     batch_views.expiring,        name='expiring'),
     path('adjustments/<int:pk>/void/',    views_losses.void,           name='void_adjustment'),
     path('counts/',                       views_counts.count_list,     name='count_list'),
     path('counts/new/',                   views_counts.start,          name='start_count'),

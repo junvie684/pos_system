@@ -104,6 +104,15 @@
           <p class="sd-hint" id="set-level-hint">For products without their own reorder level: the low-stock warning and the restock list use this.</p>
         </div>
         <div class="set-field">
+          <label class="form-label" for="set-expiring">"Expiring soon" window</label>
+          <div class="ret-row">
+            <input type="number" id="set-expiring" name="expiring_soon_days" class="form-control fig" value="{{ tenant.expiring_soon_days }}"
+                   min="1" max="365" step="1" inputmode="numeric" aria-describedby="set-expiring-hint"{% if not perms.tenants.change_tenant %} disabled{% endif %}>
+            <span class="ret-unit">days before expiry</span>
+          </div>
+          <p class="sd-hint" id="set-expiring-hint">Batches inside this window show on Stock &gt; Expiring. A product can set its own.</p>
+        </div>
+        <div class="set-field">
           <div class="set-switch">
             <label class="pay-name" for="set-images">Product images</label>
             <input type="checkbox" class="pay-switch" role="switch" id="set-images" name="product_images" value="1"

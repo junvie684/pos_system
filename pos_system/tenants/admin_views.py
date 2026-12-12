@@ -400,6 +400,16 @@ def _parse_store_settings(post, tenant):
     return tax_type, vat_rate.quantize(Decimal('0.01')), level
 
 
+def _parse_expiring_days(post, tenant):
+    """The store's "expiring soon" window, 1 to 365 whole days. Left out of the form: unchanged."""
+    if 'expiring_soon_days' not in post:
+        return tenant.expiring_soon_days
+    raw = post['expiring_soon_days'].strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= 365:
+        raise ValueError('Enter an expiring-soon window from 1 to 365 days.')
+    return int(raw)
+
+
 @platform_permission_required('tenants.change_tenant')
 @require_POST
 def update_store_settings(request, tenant_id):
@@ -408,14 +418,15 @@ def update_store_settings(request, tenant_id):
     tenant = get_object_or_404(Tenant, id=tenant_id)
     try:
         tenant.tax_type, tenant.vat_rate, tenant.default_reorder_level = _parse_store_settings(request.POST, tenant)
+        tenant.expiring_soon_days = _parse_expiring_days(request.POST, tenant)
     except ValueError as exc:
         messages.error(request, f'Store settings not saved. {exc}')
     else:
         # Off keeps uploaded photos; they come back when it's turned on again.
         tenant.product_images = request.POST.get('product_images') in ('1', 'on', 'true')
         tenant.receipts_enabled = request.POST.get('receipts_enabled') in ('1', 'on', 'true')
-        tenant.save(update_fields=['tax_type', 'vat_rate', 'default_reorder_level', 'product_images',
-                                   'receipts_enabled'])
+        tenant.save(update_fields=['tax_type', 'vat_rate', 'default_reorder_level', 'expiring_soon_days',
+                                   'product_images', 'receipts_enabled'])
         messages.success(request, 'Store settings saved.')
     return _store_tab(tenant_id, 'settings')
 
