@@ -15,6 +15,7 @@ from django.db import DatabaseError
 from django.db.models import Sum
 from django.db.models.functions import TruncDate
 
+from batches.queries import sellable_expression
 from products.models import Product
 from sales.models import RefundItem, SaleItem
 from sales.money import line_net
@@ -276,7 +277,7 @@ def product_rows(start, end):
 
     products = {
         p.pk: p for p in Product.objects.filter(pk__in=[k for k in rows if isinstance(k, int)])
-        .select_related('category')
+        .select_related('category').annotate(sellable=sellable_expression())
     }
     total_sales = sum((r['sales'] for r in rows.values()), ZERO)
     out = []

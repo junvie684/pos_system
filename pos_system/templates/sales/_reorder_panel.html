@@ -12,7 +12,7 @@
         {% for p in reorder_items %}
         <tr>
           <td>{{ p.name }}</td>
-          <td class="fig" style="text-align:right;">{% if p.stock == 0 %}<span class="dt-out" style="color:var(--red-ink); font-weight:700;">Out</span>{% else %}{{ p.stock }}{% endif %}</td>
+          <td class="fig" style="text-align:right;">{% if p.sellable_stock == 0 %}<span class="dt-out" style="color:var(--red-ink); font-weight:700;">Out</span>{% else %}{{ p.sellable_stock }}{% endif %}</td>
           <td class="fig" style="text-align:right;">{{ p.effective_reorder_level }}</td>
         </tr>
         {% endfor %}

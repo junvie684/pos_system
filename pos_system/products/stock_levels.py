@@ -8,6 +8,7 @@ import threading
 
 from django.db.models import F, Q, Value
 from django.db.models.functions import Coalesce
+from django.db.models.lookups import LessThanOrEqual
 
 from tenants.middleware import get_current_tenant_id
 from tenants.models import DEFAULT_REORDER_LEVEL, Tenant
@@ -52,13 +53,14 @@ def effective_level(product, default=None):
 
 def stock_band(product):
     """'out' (none left), 'low' (at or below the reorder level) or 'in'."""
-    if product.stock <= 0:
+    sellable = product.sellable_stock
+    if sellable <= 0:
         return 'out'
-    return 'low' if product.stock <= effective_level(product) else 'in'
+    return 'low' if sellable <= effective_level(product) else 'in'
 
 
 def needs_reorder(product):
-    return product.is_active and product.stock <= effective_level(product)
+    return product.is_active and product.sellable_stock <= effective_level(product)
 
 
 def level_expression(default=None):
@@ -70,11 +72,12 @@ def level_expression(default=None):
 
 def needs_reorder_filter(default=None):
     """The same rule as needs_reorder, for querysets (scoped to the current store)."""
-    return Q(is_active=True) & Q(stock__lte=level_expression(default))
+    from batches.queries import sellable_expression
+    return Q(is_active=True) & Q(LessThanOrEqual(sellable_expression(), level_expression(default)))
 
 
 def suggested_order(product, default=None):
     """The reorder quantity if set, else enough to reach twice the level (at least 1)."""
     if product.reorder_quantity:
         return product.reorder_quantity
-    return max(2 * effective_level(product, default) - product.stock, 1)
+    return max(2 * effective_level(product, default) - product.sellable_stock, 1)

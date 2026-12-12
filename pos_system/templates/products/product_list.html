@@ -114,8 +114,8 @@
             {% if not p.is_active %}
               <span class="badge badge-red">Inactive</span>
             {% else %}
-              <div class="stock {% if p.stock == 0 %}is-out{% elif p.stock_band == 'low' %}is-low{% endif %}" title="{{ p|stock_text }}">
-                <span class="stock-num fig">{% if p.stock == 0 %}Out{% else %}{{ p.stock }}{% endif %}</span>
+              <div class="stock {% if p.sellable_stock == 0 %}is-out{% elif p.stock_band == 'low' %}is-low{% endif %}" title="{{ p|stock_text }}">
+                <span class="stock-num fig">{% if p.sellable_stock == 0 %}Out{% else %}{{ p.stock }}{% endif %}</span>
                 <span class="stock-track" aria-hidden="true"><span class="stock-bar" style="width: {% widthratio p.stock max_stock 100 %}%"></span></span>
               </div>
             {% endif %}

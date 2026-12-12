@@ -10,6 +10,7 @@ from math import ceil
 from django.db.models import OuterRef, Subquery
 
 from products.models import Product, ProductUnit
+from batches.queries import sellable_expression
 from products.stock_levels import effective_level, needs_reorder_filter, store_default_level, suggested_order
 from tenants.middleware import get_current_tenant_id
 from .models import DeliveryLine, Supplier
@@ -25,11 +26,12 @@ def restock_groups(*, supplier_id=None, out_only=False):
               .order_by(*LATEST_FIRST))
     default = store_default_level(get_current_tenant_id())   # read once, not per product
     products = (Product.objects.filter(needs_reorder_filter(default))
-                .annotate(last_supplier_id=Subquery(latest.values('delivery__supplier_id')[:1]),
+                .annotate(sellable=sellable_expression(),
+                          last_supplier_id=Subquery(latest.values('delivery__supplier_id')[:1]),
                           last_delivered_on=Subquery(latest.values('delivery__delivered_on')[:1]))
                 .order_by('name'))
     if out_only:
-        products = products.filter(stock=0)
+        products = products.filter(sellable=0)
     if supplier_id:
         products = products.filter(last_supplier_id=supplier_id)
     products = list(products)
@@ -50,7 +52,7 @@ def restock_groups(*, supplier_id=None, out_only=False):
         order_unit = order_units.get(p.pk)
         group['rows'].append({
             'product': p,
-            'stock': p.stock,
+            'stock': p.sellable_stock,
             'level': effective_level(p, default),
             'level_is_default': p.reorder_level is None,
             'suggested': suggested,

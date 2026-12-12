@@ -9,6 +9,7 @@ from .forms import ProductForm
 from .images import images_on
 from tenants.middleware import get_current_tenant_id
 from .units import format_stock
+from batches.queries import sellable_expression
 from .stock_levels import level_expression
 from django.core.paginator import Paginator
 from django.contrib import messages
@@ -35,16 +36,18 @@ def product_list(request):
     # Stock filter chips
     stock_filter = request.GET.get('stock', '')
     # Low = at or below each product's own reorder level (blank level: 5).
-    low_level = Q(stock__lte=level_expression())
-    low_count = products.filter(low_level, stock__gt=0).count()
-    out_count = products.filter(stock=0).count()
+    # Stock here is sellable stock: expired pieces of a batch-tracked product don't count.
+    products = products.annotate(sellable=sellable_expression())
+    low_level = Q(sellable__lte=level_expression())
+    low_count = products.filter(low_level, sellable__gt=0).count()
+    out_count = products.filter(sellable=0).count()
     all_count = products.count()
     if stock_filter == 'attention':
         products = products.filter(low_level)
     elif stock_filter == 'low':
-        products = products.filter(low_level, stock__gt=0)
+        products = products.filter(low_level, sellable__gt=0)
     elif stock_filter == 'out':
-        products = products.filter(stock=0)
+        products = products.filter(sellable=0)
     else:
         stock_filter = ''
 

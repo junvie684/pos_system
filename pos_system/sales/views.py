@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 
 from customers.models import Customer
+from batches.queries import sellable_expression
 from products.models import Product, Category, ProductUnit
 from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
 from .discounts import DiscountError, _money, compute, needs_approval, parse_discount, refund_share
@@ -164,8 +165,8 @@ def _reorder_panel(user):
     if not getattr(getattr(user, 'profile', None), 'can_access_receiving', False):
         return {'reorder_items': [], 'reorder_total': 0}
     from products.stock_levels import needs_reorder_filter
-    products = list(Product.objects.filter(needs_reorder_filter()))
-    products.sort(key=lambda p: (p.stock > 0, p.stock / max(p.effective_reorder_level, 1), p.name.lower()))
+    products = list(Product.objects.filter(needs_reorder_filter()).annotate(sellable=sellable_expression()))
+    products.sort(key=lambda p: (p.sellable > 0, p.sellable / max(p.effective_reorder_level, 1), p.name.lower()))
     return {'reorder_items': products[:5], 'reorder_total': len(products)}
 
 
@@ -316,6 +317,7 @@ def _pos_screen_context(request):
         .prefetch_related(Prefetch('units', queryset=ProductUnit.all_objects.filter(is_active=True),
                                    to_attr='active_units'))
         .annotate(
+            sellable=sellable_expression(),
             # In base units, so a case of 24 counts as 24.
             total_sold=Coalesce(
                 Sum('saleitem__base_quantity', filter=DQ(saleitem__sale__status='completed')),
@@ -681,11 +683,11 @@ def _checkout(request, pending_sale=None):
     # over every line of a product (a case and loose pieces share one stock).
     # (Re-enforced under row locks + the stock >= 0 DB constraint below.)
     product_ids = {line[0] for line in lines}
-    products = Product.objects.filter(pk__in=product_ids, is_active=True).in_bulk()
+    products = Product.objects.filter(pk__in=product_ids, is_active=True).annotate(sellable=sellable_expression()).in_bulk()
     resolved, base_totals, bad_units = _resolve_lines(lines, products)
     with_units = _with_units(products)
     short = {pid for pid, need in base_totals.items()
-             if status == 'completed' and products[pid].stock < need}
+             if status == 'completed' and products[pid].sellable_stock < need}
     cart = []
     for product, unit, qty in resolved:
         line = {
@@ -693,7 +695,7 @@ def _checkout(request, pending_sale=None):
             'name': product.name,
             'quantity': qty,
             'unit_price': float(unit.price if unit else product.price),  # display only
-            'stock': product.stock,
+            'stock': product.sellable_stock,
             'has_error': product.pk in short,
             'base_name': product.base_unit,
         }
@@ -721,7 +723,7 @@ def _checkout(request, pending_sale=None):
                     requested = f'{requested} {product.base_unit}s'
                 messages.error(
                     request,
-                    f'"{product.name}" — requested {requested}, only {product.stock} in stock. '
+                    f'"{product.name}" — requested {requested}, only {product.sellable_stock} in stock. '
                     f'Reduce quantity or remove from cart.'
                 )
         return fail(None, cart)
@@ -841,7 +843,7 @@ def _product_payload(product, with_image=False):
         'id': product.pk,
         'name': product.name,
         'price': str(product.price),
-        'stock': product.stock,
+        'stock': product.sellable_stock,
         'barcode': product.barcode or '',
         'category': product.category.name if product.category else '',
         'band': product.stock_band,   # 'out' / 'low' / 'in', by the product's reorder level
@@ -860,7 +862,8 @@ def product_lookup(request):
     """
     barcode = request.GET.get('barcode', '').strip()
     query = request.GET.get('q', '').strip()
-    products = Product.objects.filter(is_active=True).select_related('category')
+    products = (Product.objects.filter(is_active=True).select_related('category')
+                .annotate(sellable=sellable_expression()))
     scan_unit = None
 
     if barcode:
@@ -968,7 +971,7 @@ def resume_sale(request, pk):
             'name': product.name,
             'unit_price': float(price),  # display only
             'quantity': item.quantity,
-            'stock': product.stock,
+            'stock': product.sellable_stock,
             'price_changed': price != item.unit_price,
             'base_name': product.base_unit,
         }

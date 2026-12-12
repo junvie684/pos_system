@@ -31,13 +31,32 @@ class Product(TenantModel):
 
     def __str__(self): return self.name
 
-    def is_in_stock(self): return self.stock > 0 and self.is_active
+    def is_in_stock(self): return self.sellable_stock > 0 and self.is_active
 
     # The reorder rule lives in products/stock_levels.py; these expose it to templates.
     @property
     def effective_reorder_level(self):
         from .stock_levels import effective_level
         return effective_level(self)
+
+    @property
+    def sellable_stock(self):
+        """What can be sold or counts toward reordering: unexpired pieces of a tracked product,
+        `stock` otherwise. Querysets annotate `sellable` (batches.queries.sellable_expression)
+        so a list costs no query per product."""
+        if 'sellable' in self.__dict__:
+            return self.sellable
+        if not self.track_batches:
+            return self.stock
+        from batches.services import sellable_total
+        return sellable_total(self)
+
+    @property
+    def expired_stock(self):
+        if not self.track_batches:
+            return 0
+        from batches.services import expired_total
+        return expired_total(self)
 
     @property
     def stock_band(self):

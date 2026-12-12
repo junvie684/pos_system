@@ -53,14 +53,14 @@
               data-id="{{ product.pk }}"
               data-name="{{ product.name }}"
               data-price="{{ product.price }}"
-              data-stock="{{ product.stock }}"
+              data-stock="{{ product.sellable_stock }}"
               data-category="{{ product.category|default:'' }}"
               data-barcode="{{ product.barcode|default:'' }}" data-base-unit="{{ product.base_unit }}"{% if product.units_json %} data-units="{{ product.units_json }}"{% endif %}
               onclick="tapCard(this)"
               {% if not product.is_in_stock %}disabled aria-disabled="true"{% endif %}>
         <span class="pc-top">
           <span class="pc-cat">{% if product.best_rank %}<span class="pc-rank" title="Top seller #{{ product.best_rank }}">#{{ product.best_rank }}</span>{% endif %}{{ product.category|default:"Uncategorized" }}</span>
-          <span class="pc-stock">{% if not product.is_in_stock %}Out{% elif product.stock_band == 'low' %}{{ product.stock }} left{% else %}{{ product.stock }}{% endif %}</span>
+          <span class="pc-stock">{% if not product.is_in_stock %}Out{% elif product.stock_band == 'low' %}{{ product.sellable_stock }} left{% else %}{{ product.sellable_stock }}{% endif %}</span>
         </span>
         {% if images_on and product.image %}<span class="pc-img"><img src="{{ product.image.url }}" alt="" loading="lazy" decoding="async"></span>{% endif %}
         <span class="pc-name">{{ product.name }}</span>
