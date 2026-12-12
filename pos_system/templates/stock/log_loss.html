@@ -57,6 +57,7 @@
   </div>
 </div>
 
+{% if prefill %}{{ prefill|json_script:"stk-prefill" }}{% endif %}
 <template id="stk-reasons">{% for code, label in reasons %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</template>
 
 <script>
@@ -92,13 +93,20 @@
     results.hidden = false; find.setAttribute('aria-expanded', 'true');
   }
 
-  function addProduct(p) {
+  function batchLabel(b) {
+    return (b.number || 'Batch ' + b.id) + (b.expiry ? ' · ' + (b.expired ? 'expired ' : 'exp ') + b.expiry : ' · no expiry') + ' · ' + b.remaining + ' left';
+  }
+
+  function addProduct(p, pre) {
     const existing = lines.find(l => l.product.id === p.id);
     if (existing) { const q = existing.row.querySelector('.stk-qty'); q.focus(); q.select(); return; }
     empty.hidden = true;
     const row = document.createElement('tr');
+    const batchPick = p.track_batches && p.batches.length
+      ? `<div><label class="sr-only" for="stk-batch-${p.id}">Batch of ${esc(p.name)}</label><select id="stk-batch-${p.id}" class="form-control stk-batch"><option value="">Soonest expiry first</option>${p.batches.map(b => `<option value="${b.id}">${esc(batchLabel(b))}</option>`).join('')}</select><div class="stk-err" data-line-err="batch" role="alert"></div></div>`
+      : '';
     row.innerHTML = `
-      <td><strong>${esc(p.name)}</strong>${p.is_active ? '' : ' <span class="badge badge-gray">Inactive</span>'}<div class="stk-muted fig">${p.stock} in stock</div><div class="stk-err" data-line-err="product" role="alert"></div></td>
+      <td><strong>${esc(p.name)}</strong>${p.is_active ? '' : ' <span class="badge badge-gray">Inactive</span>'}<div class="stk-muted fig">${p.stock} in stock</div>${batchPick}<div class="stk-err" data-line-err="product" role="alert"></div></td>
       <td><input type="number" class="form-control fig stk-qty" min="1" max="${p.stock}" step="1" inputmode="numeric" value="1" aria-label="Quantity of ${esc(p.name)}"><div class="stk-err" data-line-err="quantity" role="alert"></div></td>
       <td><select class="form-control stk-reason" aria-label="Reason for ${esc(p.name)}">${REASON_OPTIONS}</select><div class="stk-err" data-line-err="reason" role="alert"></div></td>
       <td><input type="text" class="form-control stk-note" maxlength="200" placeholder="Optional" aria-label="Note for ${esc(p.name)}"><div class="stk-err" data-line-err="note" role="alert"></div></td>
@@ -112,7 +120,18 @@
     row.querySelector('button').addEventListener('click', () => {
       lines.splice(lines.indexOf(line), 1); row.remove(); empty.hidden = lines.length > 0; find.focus();
     });
-    const q = row.querySelector('.stk-qty'); q.focus(); q.select();
+    const q = row.querySelector('.stk-qty');
+    const pick = row.querySelector('.stk-batch');
+    if (pick) pick.addEventListener('change', () => {
+      const b = p.batches.find(x => String(x.id) === pick.value);
+      q.max = b ? b.remaining : p.stock;
+    });
+    if (pre) {
+      if (pick && pre.batch_id) { pick.value = String(pre.batch_id); pick.dispatchEvent(new Event('change')); }
+      if (pre.quantity) q.value = pre.quantity;
+      if (pre.reason) { const r = row.querySelector('.stk-reason'); r.value = pre.reason; r.dispatchEvent(new Event('change')); }
+    }
+    q.focus(); q.select();
   }
 
   let timer = null;
@@ -148,6 +167,9 @@
     if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
+  const prefillEl = document.getElementById('stk-prefill');
+  if (prefillEl) { const pre = JSON.parse(prefillEl.textContent); addProduct(pre.product, pre); }
+
   saveBtn.addEventListener('click', async () => {
     if (saveBtn.disabled) return;
     document.querySelectorAll('.stk-err').forEach(el => { el.textContent = ''; });
@@ -155,6 +177,7 @@
     fd.append('lines-TOTAL_FORMS', String(lines.length));
     lines.forEach(({ product, row }, i) => {
       fd.append(`lines-${i}-product`, product.id);
+      fd.append(`lines-${i}-batch`, row.querySelector('.stk-batch')?.value || '');
       fd.append(`lines-${i}-quantity`, row.querySelector('.stk-qty').value);
       fd.append(`lines-${i}-reason`, row.querySelector('.stk-reason').value);
       fd.append(`lines-${i}-note`, row.querySelector('.stk-note').value);

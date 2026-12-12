@@ -9,6 +9,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from batches.models import AdjustmentBatch, Batch
+from batches.services import add_batch, take_from_batch, take_soonest
 from products.models import Category, Product
 from .models import LOSS_REASONS, REASONS, StockAdjustment, StockCount, StockCountLine
 
@@ -37,9 +39,12 @@ def _locked_products(tenant_id, product_ids):
 
 # ─── Losses ──────────────────────────────────────────────────
 
-def log_losses(*, lines, user):
+def log_losses(*, lines, user, batches=None):
     """Take lost stock off. lines: [(product, quantity >= 1, reason, note)], one per
-    product. Refuses the whole entry if any line asks for more than is in stock."""
+    product. Refuses the whole entry if any line asks for more than is in stock.
+    batches: {product pk: Batch} the loss is taken from, for tracked products; without
+    one, a tracked product's loss comes off the soonest-expiring batch(es)."""
+    batches = batches or {}
     if not lines:
         raise StockError({'__all__': ['Add at least one item.']})
     tenant_id = lines[0][0].tenant_id
@@ -49,22 +54,67 @@ def log_losses(*, lines, user):
         for i, (given, quantity, reason, _) in enumerate(lines):
             if reason not in LOSS_REASONS:
                 errors[f'lines-{i}-reason'] = ['Choose a reason.']
-            stock = products[given.pk].stock
-            if quantity > stock:
-                errors[f'lines-{i}-quantity'] = [f'Only {stock} in stock.']
+            product = products[given.pk]
+            chosen = batches.get(given.pk) if product.track_batches else None
+            if chosen is not None:
+                chosen = Batch.all_objects.select_for_update().get(pk=chosen.pk)
+                if chosen.product_id != product.pk:
+                    errors[f'lines-{i}-batch'] = ['Choose a batch of this product.']
+                elif quantity > chosen.quantity_remaining:
+                    errors[f'lines-{i}-quantity'] = [f'Only {chosen.quantity_remaining} in this batch.']
+                continue
+            if quantity > product.stock:
+                errors[f'lines-{i}-quantity'] = [f'Only {product.stock} in stock.']
         if errors:
             raise StockError(errors)
 
         rows = []
         for given, quantity, reason, note in lines:
             product = products[given.pk]
-            rows.append(StockAdjustment.all_objects.create(
+            row = StockAdjustment.all_objects.create(
                 tenant_id=tenant_id, product=product, quantity_change=-quantity, reason=reason,
                 note=(note or '').strip()[:200], unit_cost=product.cost, recorded_by=user,
-            ))
+            )
+            rows.append(row)
             product.stock -= quantity
             product.save(update_fields=['stock'])
+            if product.track_batches:
+                if given.pk in batches:
+                    take_from_batch(batches[given.pk], quantity)
+                    pieces = [(batches[given.pk], quantity)]
+                else:
+                    pieces = take_soonest(product, quantity)
+                AdjustmentBatch.all_objects.bulk_create([
+                    AdjustmentBatch(tenant_id=tenant_id, adjustment=row, batch=b, base_quantity=-n)
+                    for b, n in pieces])
     return rows
+
+
+def _undo_batches(adjustment, product):
+    """Reverse an adjustment's change in the batches it touched. Blocks (VoidBlocked) when a
+    batch no longer holds enough to take back a surplus; nothing is changed in that case."""
+    pieces = list(AdjustmentBatch.all_objects.filter(adjustment=adjustment).order_by('pk'))
+    if not pieces:
+        # Made before the product was tracked: put a loss back as a new undated batch, take a surplus off the soonest.
+        if adjustment.quantity_change < 0:
+            add_batch(product, -adjustment.quantity_change, source='adjustment', received_on=timezone.localdate())
+        else:
+            take_soonest(product, adjustment.quantity_change)
+        return
+    locked = {b.pk: b for b in Batch.all_objects.select_for_update()
+              .filter(pk__in=[p.batch_id for p in pieces]).order_by('pk')}
+    problems = []
+    for p in pieces:
+        batch = locked[p.batch_id]
+        if batch.quantity_remaining - p.base_quantity < 0:
+            problems.append(f"Can't void: {product.name}: batch {batch.batch_number or batch.pk} has only "
+                            f"{batch.quantity_remaining}, needs {p.base_quantity}.")
+    if problems:
+        raise VoidBlocked(problems)
+    for p in pieces:
+        batch = locked[p.batch_id]
+        batch.quantity_remaining -= p.base_quantity
+        batch.save(update_fields=['quantity_remaining'])
 
 
 def void_adjustment(adjustment, *, user, reason):
@@ -82,6 +132,8 @@ def void_adjustment(adjustment, *, user, reason):
         if new_stock < 0:
             raise VoidBlocked([f"Can't void: {product.name}: only {product.stock} in stock, "
                                f"needs {adjustment.quantity_change}."])
+        if product.track_batches:
+            _undo_batches(adjustment, product)
         product.stock = new_stock
         product.save(update_fields=['stock'])
         adjustment.voided_at = timezone.now()

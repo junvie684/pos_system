@@ -7,12 +7,15 @@ from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import feature_required, manager_or_admin_required
 from products.models import Product, ProductUnit
 from receiving.forms import parse_pk
-from .forms import parse_loss_lines
+from batches.models import Batch
+from batches.services import sell_order
+from .forms import parse_loss_batches, parse_loss_lines
 from .models import LOSS_REASONS, REASONS, StockAdjustment
 from .services import StockError, VoidBlocked, countable_products, log_losses, loss_totals, void_adjustment
 
@@ -28,6 +31,25 @@ def _parse_date(raw):
         return datetime.strptime(raw, '%Y-%m-%d').date() if raw else None
     except ValueError:
         return None
+
+
+def _product_payload(p):
+    """What the Log loss screen needs about a product; a tracked one lists its batches,
+    soonest expiry first (expired ones therefore first), with stock left."""
+    today = timezone.localdate()
+    batches = []
+    if p.track_batches:
+        batches = [{
+            'id': b.pk, 'number': b.batch_number,
+            'expiry': b.expiry_date.isoformat() if b.expiry_date else '',
+            'remaining': b.quantity_remaining,
+            'expired': b.expiry_date is not None and b.expiry_date <= today,
+        } for b in sell_order(Batch.objects.filter(product=p, quantity_remaining__gt=0))]
+    return {
+        'id': p.pk, 'name': p.name, 'barcode': p.barcode or '', 'stock': p.stock,
+        'cost': _money(p.cost), 'is_active': p.is_active,
+        'track_batches': p.track_batches, 'batches': batches,
+    }
 
 
 @feature_required('can_access_stock')
@@ -53,10 +75,20 @@ def product_lookup(request):
                     .order_by('name')[:PRODUCT_SEARCH_LIMIT])
     else:
         products = []
-    return JsonResponse({'products': [{
-        'id': p.pk, 'name': p.name, 'barcode': p.barcode or '', 'stock': p.stock,
-        'cost': _money(p.cost), 'is_active': p.is_active,
-    } for p in products]})
+    return JsonResponse({'products': [_product_payload(p) for p in products]})
+
+
+def _prefill(params):
+    """`?product=&batch=&reason=` (the Expiring page's "Log as expired"): the line to start
+    with, for that batch's full remaining quantity. None when it doesn't name a real batch."""
+    product = countable_products().filter(pk=parse_pk(params.get('product', ''))).first()
+    batch = (Batch.objects.filter(pk=parse_pk(params.get('batch', '')), product=product,
+                                  quantity_remaining__gt=0).first() if product else None)
+    if product is None or batch is None or not product.track_batches:
+        return None
+    reason = params.get('reason', '')
+    return {'product': _product_payload(product), 'batch_id': batch.pk, 'quantity': batch.quantity_remaining,
+            'reason': reason if reason in LOSS_REASONS else ''}
 
 
 @feature_required('can_access_stock')
@@ -64,12 +96,16 @@ def log_loss(request):
     if request.method != 'POST':
         return render(request, 'stock/log_loss.html', {
             'reasons': [(code, label) for code, label in REASONS if code in LOSS_REASONS],
+            'prefill': _prefill(request.GET),
         })
     lines, errors = parse_loss_lines(request.POST)
+    batches = {}
+    if not errors:
+        batches, errors = parse_loss_batches(request.POST, lines)
     if errors:
         return JsonResponse({'success': False, 'errors': errors})
     try:
-        rows = log_losses(lines=lines, user=request.user)
+        rows = log_losses(lines=lines, user=request.user, batches=batches)
     except StockError as exc:
         return JsonResponse({'success': False, 'errors': exc.errors})
     units = sum(-row.quantity_change for row in rows)
@@ -86,7 +122,8 @@ def loss_list(request):
         'date_from': _parse_date(request.GET.get('date_from', '')),
         'date_to': _parse_date(request.GET.get('date_to', '')),
     }
-    adjustments = StockAdjustment.objects.select_related('product', 'recorded_by', 'voided_by', 'count')
+    adjustments = StockAdjustment.objects.select_related(
+        'product', 'recorded_by', 'voided_by', 'count').prefetch_related('batch_pieces__batch')
     if filters['reason'] == 'losses':
         adjustments = adjustments.filter(reason__in=LOSS_REASONS)
     elif filters['reason']:

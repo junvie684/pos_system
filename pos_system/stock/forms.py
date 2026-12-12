@@ -1,9 +1,28 @@
+from batches.models import Batch
 from receiving.forms import parse_pk
 from .models import LOSS_REASONS
 from .services import countable_products
 
 MAX_LINES = 500
 QTY_ERROR = 'Enter a whole number of 1 or more.'
+
+
+def parse_loss_batches(data, lines):
+    """Read lines-<i>-batch for the parsed `lines`. Returns ({product pk: Batch}, {field: [message]}).
+    Blank means "the soonest-expiring batch"; a batch is only accepted for a tracked product
+    and only if it is that product's and still holds stock."""
+    chosen, errors = {}, {}
+    for i, (product, *_rest) in enumerate(lines):
+        pk = parse_pk(data.get(f'lines-{i}-batch', ''))
+        if pk is None:
+            continue
+        batch = Batch.all_objects.filter(
+            tenant_id=product.tenant_id, pk=pk, product=product, quantity_remaining__gt=0).first()
+        if batch is None or not product.track_batches:
+            errors[f'lines-{i}-batch'] = ['Choose a batch of this product.']
+        else:
+            chosen[product.pk] = batch
+    return chosen, errors
 
 
 def parse_loss_lines(data):

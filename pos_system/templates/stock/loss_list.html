@@ -82,7 +82,7 @@
         {% for a in adjustments %}
         <tr{% if a.is_voided %} class="is-voided"{% endif %}>
           <td class="fig" style="white-space:nowrap;">{{ a.recorded_at|date:"M d, Y g:i A" }}</td>
-          <td><a href="{% url 'stock:loss_list' %}?product={{ a.product_id }}">{{ a.product.name }}</a></td>
+          <td><a href="{% url 'stock:loss_list' %}?product={{ a.product_id }}">{{ a.product.name }}</a>{% for piece in a.batch_pieces.all %}<div class="stk-note" style="padding:0;">Batch {{ piece.batch.batch_number|default:piece.batch_id }}</div>{% endfor %}</td>
           <td class="fig strike {% if a.quantity_change < 0 %}chg-neg{% else %}chg-pos{% endif %}" style="text-align:right;">{% if a.quantity_change > 0 %}+{% endif %}{{ a.quantity_change }}</td>
           <td>{{ a.get_reason_display }}{% if a.count %} <span class="rx-muted">· {{ a.count.name }}</span>{% endif %}</td>
           <td>{{ a.note|default:"—" }}</td>
