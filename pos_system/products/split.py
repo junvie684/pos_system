@@ -10,6 +10,7 @@ from django.db.models import F
 
 from archive.models import ArchivedRefundItem, ArchivedSaleItem
 from archive.routers import ARCHIVE_DB
+from batches.models import AdjustmentBatch, Batch, SaleItemBatch
 from receiving.models import DeliveryLine
 from sales.models import RefundItem, Sale, SaleItem
 from stock.models import StockAdjustment, StockCountLine
@@ -126,6 +127,15 @@ def split_base_unit(product, *, new_base, factor, user):
         _divide_each(DeliveryLine.all_objects.filter(**mine), 'previous_cost', n)
         StockCountLine.all_objects.filter(**mine).update(
             expected=F('expected') * n, counted=F('counted') * n)
+        # Batches (kept even while tracking is off) and the rows that point at them: pieces x n,
+        # cost per base unit / n, so stock still equals the batches' sum.
+        Batch.all_objects.filter(**mine).update(
+            quantity_received=F('quantity_received') * n, quantity_remaining=F('quantity_remaining') * n)
+        _divide_each(Batch.all_objects.filter(**mine), 'unit_cost', n)
+        SaleItemBatch.all_objects.filter(tenant_id=tenant_id, sale_item__product=product).update(
+            base_quantity=F('base_quantity') * n, refunded_quantity=F('refunded_quantity') * n)
+        AdjustmentBatch.all_objects.filter(tenant_id=tenant_id, adjustment__product=product).update(
+            base_quantity=F('base_quantity') * n)
 
         # Read last, just before commit: archive rows already there now hold old-base
         # numbers; anything archived later is copied from the rows scaled above.
