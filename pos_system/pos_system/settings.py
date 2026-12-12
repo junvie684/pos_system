@@ -103,6 +103,7 @@ INSTALLED_APPS = [
     'products',
     'receiving',
     'stock',
+    'batches',
     'sales',
     'customers',
     'expenses',

@@ -95,6 +95,8 @@ class Tenant(models.Model):
     # Receipts: off = no receipt after a sale and no receipt links in Sales History, and the
     # receipt pages answer 404. Sales (and their OR numbers) are recorded as usual.
     receipts_enabled = models.BooleanField(default=True)
+    # Batch tracking: a batch this close to its expiry date counts as "expiring soon".
+    expiring_soon_days = models.PositiveIntegerField(default=30)
 
     class Meta:
         # Remove the custom permissions list entirely.

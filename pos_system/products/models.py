@@ -20,6 +20,10 @@ class Product(TenantModel):
     # Reorder when stock falls to this (blank: the default of 5), and how many to order.
     reorder_level = models.PositiveIntegerField(null=True, blank=True)
     reorder_quantity = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
+    # Batch tracking: stock is held in batches with expiry dates, sold first-expiring-first.
+    track_batches = models.BooleanField(default=False)
+    # Overrides the store's "expiring soon" window for this product (blank: the store's).
+    expiring_soon_days = models.PositiveIntegerField(null=True, blank=True)
     barcode = models.CharField(max_length=100, unique=True, blank=True, null=True)
     image = models.ImageField(upload_to='products/', blank=True, null=True)
     is_active = models.BooleanField(default=True)

@@ -52,6 +52,8 @@ class StockCountLine(TenantModel):
     counted    = models.PositiveIntegerField(null=True, blank=True)
     counted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     counted_at = models.DateTimeField(null=True, blank=True)
+    # Expiry date for a surplus found on a batch-tracked product (the new batch's expiry).
+    surplus_expiry = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ['product__name', 'pk']
