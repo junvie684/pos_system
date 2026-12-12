@@ -8,7 +8,9 @@ from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 
 from customers.models import Customer
+from batches.models import SaleItemBatch
 from batches.queries import sellable_expression
+from batches.services import NotEnoughGoodStock, add_batch, return_to_pieces, take_for_sale
 from products.models import Product, Category, ProductUnit
 from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
 from .discounts import DiscountError, _money, compute, needs_approval, parse_discount, refund_share
@@ -297,6 +299,43 @@ MAX_AMOUNT = Decimal('99999999.99')  # DecimalField(max_digits=10, decimal_place
 CENT = Decimal('0.01')
 PRESERVED_KEYS = ('cart', 'customer', 'cash_tendered', 'payment_method', 'reference_number',
                   'sale_discount')
+
+
+def _good_stock_message(product, good, expired):
+    """Why a tracked product can't cover a line: only expired stock left, or only N good ones."""
+    tail = 'Only expired stock left.' if good == 0 and expired > 0 else f'Only {good} in stock.'
+    return f'"{product.name}": {tail}'
+
+
+def _record_batch_pieces(items, taken):
+    """Write which batches each sale item came from; a product's pieces run across its items in cart order."""
+    pools = {pid: [[b, n] for b, n in pieces] for pid, pieces in taken.items()}
+    rows = []
+    for item in items:
+        need = item.base_quantity
+        for entry in pools.get(item.product_id, ()):
+            if need <= 0:
+                break
+            n = min(need, entry[1])
+            if n:
+                rows.append(SaleItemBatch(tenant_id=item.tenant_id, sale_item=item,
+                                          batch=entry[0], base_quantity=n))
+                entry[1] -= n
+                need -= n
+    SaleItemBatch.all_objects.bulk_create(rows)
+
+
+def _restock_batches(item, base_quantity):
+    """Put refunded units back in the batches the till took them from; whatever the item's
+    pieces can't take back (sold before tracking, or already returned) becomes an undated batch."""
+    pieces = list(item.batch_pieces.order_by('pk'))
+    room = sum(p.base_quantity - p.refunded_quantity for p in pieces)
+    back = min(base_quantity, room)
+    if back:
+        return_to_pieces(pieces, back)
+    if base_quantity > back:
+        add_batch(item.product, base_quantity - back, source='adjustment',
+                  received_on=timezone.localdate())
 
 
 class CheckoutError(Exception):
@@ -723,7 +762,8 @@ def _checkout(request, pending_sale=None):
                     requested = f'{requested} {product.base_unit}s'
                 messages.error(
                     request,
-                    f'"{product.name}" — requested {requested}, only {product.sellable_stock} in stock. '
+                    f'"{product.name}" — requested {requested}, '
+                    f'{"only expired stock left" if product.track_batches and not product.sellable_stock and product.stock else f"only {product.sellable_stock} in stock"}. '
                     f'Reduce quantity or remove from cart.'
                 )
         return fail(None, cart)
@@ -776,9 +816,15 @@ def _checkout(request, pending_sale=None):
             resolved, base_totals, bad_units = _resolve_lines(lines, locked)
             if bad_units:
                 raise CheckoutError(UNAVAILABLE)
+            taken = {}  # product pk -> [(batch, base quantity), ...] the till took
             if status == 'completed':
                 for pid in sorted(base_totals):
                     Product.objects.filter(pk=pid).update(stock=F('stock') - base_totals[pid])
+                    if locked[pid].track_batches:
+                        try:
+                            taken[pid] = take_for_sale(locked[pid], base_totals[pid])
+                        except NotEnoughGoodStock as exc:
+                            raise CheckoutError(_good_stock_message(locked[pid], exc.good, exc.expired))
 
             # Again from the locked prices: a price change can't slip past the limits.
             try:
@@ -802,6 +848,7 @@ def _checkout(request, pending_sale=None):
                     unit_cost=None if product.cost is None else round(product.cost * factor, 2),
                     discount=discount,
                 ))
+            _record_batch_pieces(items, taken)
             _record_discounts(sale, items, disc_inputs, sale_input, computed,
                               given_by=request.user, approved_by=approver)
             total = gross - computed.total
@@ -1187,8 +1234,10 @@ def refund_sale(request, pk):
                     ])
                     for line, qty, restock in picked:
                         if restock:
-                            Product.objects.filter(pk=line['item'].product_id).update(
-                                stock=F('stock') + qty * line['item'].unit_factor)
+                            back = qty * line['item'].unit_factor
+                            Product.objects.filter(pk=line['item'].product_id).update(stock=F('stock') + back)
+                            if line['item'].product.track_batches:
+                                _restock_batches(line['item'], back)
                     picked_qty = {line['item'].pk: qty for line, qty, _ in picked}
                     all_back = all(line['left'] == picked_qty.get(line['item'].pk, 0) for line in lines)
                     if all_back:
