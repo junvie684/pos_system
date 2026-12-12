@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+﻿{% extends 'base.html' %}
 {% load units %}
 {% block title %}Products — POS{% endblock %}
 {% block page_title %}Records{% endblock %}
@@ -85,7 +85,7 @@
       </thead>
       <tbody id="product-tbody" data-max-stock="{{ max_stock }}" data-filter="{{ stock_filter }}"{% if overview %} data-profit="1"{% endif %}>
         {% for p in products %}
-        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-sellable="{{ p.sellable_stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
+        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-track="{{ p.track_batches|yesno:'1,0' }}" data-expiring-days="{{ p.expiring_soon_days|default_if_none:'' }}" data-stock="{{ p.stock }}" data-sellable="{{ p.sellable_stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
           <td>
             <div class="pr-who">
               {% if images_on %}<span class="row-thumb">{% if p.image %}<img src="{{ p.image.url }}" alt="" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i>{% endif %}</span>{% endif %}
@@ -314,6 +314,26 @@
           <input type="number" id="add-reorder-quantity" class="form-control fig" min="1" step="1" inputmode="numeric">
         </div>
       </div>
+      <div style="margin-top:14px;">
+        <label class="form-check"><input type="checkbox" id="add-track" onchange="syncBatchFields('add')"> Track batches</label>
+        <span class="form-hint">Sells the soonest-expiring (then oldest) stock first. Expired stock is never sold.</span>
+        <div id="add-batch-fields" hidden>
+          <div class="form-grid" style="margin-top:8px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="add-opening-expiry">Expiry date of this stock <span class="req">optional</span></label>
+              <input type="date" id="add-opening-expiry" class="form-control">
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="add-opening-number">Batch no. <span class="req">optional</span></label>
+              <input type="text" id="add-opening-number" class="form-control" maxlength="60">
+            </div>
+          </div>
+          <div class="form-group" style="margin:8px 0 0;max-width:260px;">
+            <label class="form-label" for="add-expiring-days">Expiring soon (days) <span class="req">optional</span></label>
+            <input type="number" id="add-expiring-days" class="form-control fig" min="1" step="1" inputmode="numeric" placeholder="Store default">
+          </div>
+        </div>
+      </div>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" onclick="closeModal('modal-add')">Cancel</button>
@@ -391,6 +411,26 @@
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="edit-reorder-quantity">Reorder quantity <span class="req">optional</span></label>
           <input type="number" id="edit-reorder-quantity" class="form-control fig" min="1" step="1" inputmode="numeric">
+        </div>
+      </div>
+      <div style="margin-top:14px;">
+        <label class="form-check"><input type="checkbox" id="edit-track" onchange="syncBatchFields('edit')"> Track batches</label>
+        <span class="form-hint">Sells the soonest-expiring (then oldest) stock first. Expired stock is never sold.</span>
+        <div id="edit-batch-fields" hidden>
+          <div class="form-grid" style="margin-top:8px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="edit-opening-expiry" id="edit-opening-expiry-label">Expiry date of this stock <span class="req">optional</span></label>
+              <input type="date" id="edit-opening-expiry" class="form-control">
+            </div>
+            <div class="form-group" style="margin-bottom:0;" id="edit-opening-number-group">
+              <label class="form-label" for="edit-opening-number">Batch no. <span class="req">optional</span></label>
+              <input type="text" id="edit-opening-number" class="form-control" maxlength="60">
+            </div>
+          </div>
+          <div class="form-group" style="margin:8px 0 0;max-width:260px;">
+            <label class="form-label" for="edit-expiring-days">Expiring soon (days) <span class="req">optional</span></label>
+            <input type="number" id="edit-expiring-days" class="form-control fig" min="1" step="1" inputmode="numeric" placeholder="Store default">
+          </div>
         </div>
       </div>
     </div>
@@ -616,9 +656,38 @@ function thumbHtml(url) {
                                            : '<i class="bi bi-image" aria-hidden="true"></i>') + '</span>';
 }
 
+// ── Batch tracking fields ─────────────────────────────
+// The date/number inputs only matter when stock is about to go into a batch: the switch was just
+// ticked on a product with stock, or stock of a tracked product was raised by hand.
+function syncBatchFields(w) {
+  const on = document.getElementById(w + '-track').checked;
+  document.getElementById(w + '-batch-fields').hidden = !on;
+  if (w !== 'edit') return;
+  const wasTracked = editOriginal && editOriginal.track === '1';
+  const stock = parseInt(document.getElementById('edit-stock').value) || 0;
+  const was = editOriginal ? parseInt(editOriginal.stock) || 0 : 0;
+  const needsDate = on && ((!wasTracked && stock > 0) || (wasTracked && stock > was));
+  document.getElementById('edit-opening-expiry').closest('.form-grid').style.display = needsDate ? '' : 'none';
+  document.getElementById('edit-opening-number-group').style.display = wasTracked ? 'none' : '';
+  document.getElementById('edit-opening-expiry-label').firstChild.textContent =
+    wasTracked ? 'Expiry date of the added stock ' : 'Expiry date of the stock on the shelf ';
+}
+function appendBatchFields(w, fd) {
+  if (document.getElementById(w + '-track').checked) {
+    fd.append('track_batches', 'on');
+    fd.append('expiring_soon_days', document.getElementById(w + '-expiring-days').value);
+    fd.append('opening_expiry', document.getElementById(w + '-opening-expiry').value);
+    fd.append('opening_batch_number', document.getElementById(w + '-opening-number').value);
+  }
+}
+document.getElementById('edit-stock').addEventListener('input', () => syncBatchFields('edit'));
+
 // ── Add ───────────────────────────────────────────────
 function resetAddForm() {
-  ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category', 'add-base-unit'].forEach(id => { document.getElementById(id).value = ''; });
+  ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category', 'add-base-unit',
+   'add-opening-expiry', 'add-opening-number', 'add-expiring-days'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('add-track').checked = false;
+  syncBatchFields('add');
   resetPhoto('add');
   clearModalAlert('add');
 }
@@ -637,6 +706,7 @@ async function submitAdd() {
     fd.append('base_unit', document.getElementById('add-base-unit').value);
     fd.append('reorder_level', document.getElementById('add-reorder-level').value);
     fd.append('reorder_quantity', document.getElementById('add-reorder-quantity').value);
+    appendBatchFields('add', fd);
     appendPhoto('add', fd);
     const data = await postForm('/products/add/', fd);
     if (data.success) {
@@ -691,6 +761,8 @@ function setRowData(tr, p) {
   tr.dataset.barcode = p.barcode || '';
   tr.dataset.baseUnit = p.base_unit || '';
   tr.dataset.stock = p.stock;
+  tr.dataset.track = p.track_batches ? '1' : '0';
+  tr.dataset.expiringDays = p.expiring_soon_days;
   tr.dataset.sellable = p.sellable;
   tr.dataset.level = p.effective_level;
   tr.dataset.reorderLevel = p.reorder_level;
@@ -734,7 +806,12 @@ function openEditModal(pk) {
   document.getElementById('edit-reorder-quantity').value = row.dataset.reorderQuantity || '';
   // What the form was opened with, so the server can refuse to write old
   // numbers over a delivery or sale saved while it was open.
-  editOriginal = { stock: row.dataset.stock || '0', cost: row.dataset.cost || '' };
+  editOriginal = { stock: row.dataset.stock || '0', cost: row.dataset.cost || '', track: row.dataset.track || '0' };
+  document.getElementById('edit-track').checked = editOriginal.track === '1';
+  document.getElementById('edit-expiring-days').value = row.dataset.expiringDays || '';
+  document.getElementById('edit-opening-expiry').value = '';
+  document.getElementById('edit-opening-number').value = '';
+  syncBatchFields('edit');
   resetPhoto('edit', row.dataset.image || '');
   clearModalAlert('edit');
   openModal('modal-edit');
@@ -755,6 +832,7 @@ async function submitEdit() {
     fd.append('base_unit', document.getElementById('edit-base-unit').value);
     fd.append('reorder_level', document.getElementById('edit-reorder-level').value);
     fd.append('reorder_quantity', document.getElementById('edit-reorder-quantity').value);
+    appendBatchFields('edit', fd);
     fd.append('original_stock', editOriginal.stock);
     fd.append('original_cost', editOriginal.cost);
     appendPhoto('edit', fd);

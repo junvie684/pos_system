@@ -14,6 +14,16 @@ class ProductForm(forms.ModelForm):
     # No photo sent keeps the current one; remove_photo clears it.
     photo = forms.FileField(required=False)
     remove_photo = forms.BooleanField(required=False)
+    # Batch tracking: the date and number for stock being put into a batch by this save (the
+    # opening batch when the switch goes on, or stock raised by hand). Not product fields.
+    opening_expiry = forms.DateField(required=False)
+    opening_batch_number = forms.CharField(max_length=60, required=False)
+
+    def clean_expiring_soon_days(self):
+        days = self.cleaned_data.get('expiring_soon_days')
+        if days is not None and days < 1:
+            raise forms.ValidationError('Enter a whole number of 1 or more, or leave it blank.')
+        return days
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -60,7 +70,7 @@ class ProductForm(forms.ModelForm):
     class Meta:
         model = Product
         fields = ['name', 'category', 'price', 'cost', 'stock', 'reorder_level', 'reorder_quantity', 'barcode',
-                  'base_unit']
+                  'base_unit', 'track_batches', 'expiring_soon_days']
         widgets = {
             'barcode': forms.TextInput(attrs={'placeholder': 'e.g. 123456789'}),
         }

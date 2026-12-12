@@ -1,4 +1,4 @@
-from datetime import timedelta
+﻿from datetime import timedelta
 
 from django.test import TestCase
 from django.urls import reverse
@@ -110,7 +110,7 @@ class SellableStockTests(TestCase):
         p = self.tracked(good=4, expired=6)
         pos_login(self.client, self.manager)
         ajax = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
-        data = {'name': 'Milk', 'category': '', 'price': '50.00', 'cost': '', 'stock': '10', 'barcode': ''}
+        data = {'name': 'Milk', 'category': '', 'price': '50.00', 'cost': '', 'stock': '10', 'barcode': '', 'track_batches': 'on'}
         edited = self.client.post(f'/products/edit/{p.pk}/', data, **ajax).json()
         self.assertTrue(edited['success'], edited)
         self.assertEqual(edited['product']['stock'], 10)

@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 
+from django.db import transaction
 from django.db.models import Max
 from django.db.models import Count, Q
 from django.shortcuts import render, redirect, get_object_or_404
@@ -10,6 +11,7 @@ from .images import images_on
 from tenants.middleware import get_current_tenant_id
 from .units import format_stock
 from batches.queries import sellable_expression
+from batches.switching import sync_after_save
 from .stock_levels import level_expression
 from django.core.paginator import Paginator
 from django.contrib import messages
@@ -92,34 +94,53 @@ def product_list(request):
     })
 
 
+def _save_product(form):
+    """Save the product form and keep a tracked product's batches equal to its stock, in one
+    transaction with the product row locked (so a sale at the same moment can't slip between)."""
+    with transaction.atomic():
+        before = None
+        if form.instance.pk:
+            before = Product.all_objects.select_for_update().get(pk=form.instance.pk)
+        product = form.save()
+        sync_after_save(
+            product, was_tracked=bool(before and before.track_batches), old_stock=before.stock if before else 0,
+            expiry_date=form.cleaned_data.get('opening_expiry'),
+            batch_number=(form.cleaned_data.get('opening_batch_number') or '').strip())
+    return product
+
+
+def _product_json(product, form):
+    return {
+        'pk': product.pk,
+        'name': product.name,
+        'category': product.category.name if product.category else None,
+        'category_id': product.category.pk if product.category else None,
+        'price': f'{product.price:.2f}',
+        'cost': '' if product.cost is None else _cost_text(product.cost),
+        'stock': product.stock,
+        'sellable': product.sellable_stock,
+        'expired_stock': product.expired_stock,
+        'track_batches': product.track_batches,
+        'expiring_soon_days': '' if product.expiring_soon_days is None else product.expiring_soon_days,
+        'stock_text': format_stock(product),
+        'base_unit': product.base_unit,
+        'reorder_level': '' if product.reorder_level is None else product.reorder_level,
+        'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
+        'effective_level': product.effective_reorder_level,
+        'barcode': product.barcode or '',
+        'is_active': product.is_active,
+        'image': product.image.url if form.images_on and product.image else '',
+    }
+
+
 @feature_required('can_access_products')
 def add_product(request):
     if request.method == 'POST':
         form = ProductForm(request.POST, request.FILES)
         if form.is_valid():
-            product = form.save()
+            product = _save_product(form)
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({
-                    'success': True,
-                    'product': {
-                        'pk': product.pk,
-                        'name': product.name,
-                        'category': product.category.name if product.category else None,
-                        'category_id': product.category.pk if product.category else None,
-                        'price': f'{product.price:.2f}',
-                        'cost': '' if product.cost is None else _cost_text(product.cost),
-                        'stock': product.stock,
-                        'sellable': product.sellable_stock,
-                        'stock_text': format_stock(product),
-                        'base_unit': product.base_unit,
-                        'reorder_level': '' if product.reorder_level is None else product.reorder_level,
-                        'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
-                        'effective_level': product.effective_reorder_level,
-                        'barcode': product.barcode or '',
-                        'is_active': product.is_active,
-                        'image': product.image.url if form.images_on and product.image else '',
-                    }
-                })
+                return JsonResponse({'success': True, 'product': _product_json(product, form)})
             messages.success(request, 'Product added successfully.')
             return redirect('products:product_list')
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -167,29 +188,9 @@ def edit_product(request, pk):
                 {'message': STALE_EDIT_MESSAGE, 'code': 'stale'}]}})
         form = ProductForm(request.POST, request.FILES, instance=product)
         if form.is_valid():
-            form.save()
+            _save_product(form)
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({
-                    'success': True,
-                    'product': {
-                        'pk': product.pk,
-                        'name': product.name,
-                        'category': product.category.name if product.category else None,
-                        'category_id': product.category.pk if product.category else None,
-                        'price': f'{product.price:.2f}',
-                        'cost': '' if product.cost is None else _cost_text(product.cost),
-                        'stock': product.stock,
-                        'sellable': product.sellable_stock,
-                        'stock_text': format_stock(product),
-                        'base_unit': product.base_unit,
-                        'reorder_level': '' if product.reorder_level is None else product.reorder_level,
-                        'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
-                        'effective_level': product.effective_reorder_level,
-                        'barcode': product.barcode or '',
-                        'is_active': product.is_active,
-                        'image': product.image.url if form.images_on and product.image else '',
-                    }
-                })
+                return JsonResponse({'success': True, 'product': _product_json(product, form)})
             messages.success(request, 'Product updated successfully.')
             return redirect('products:product_list')
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
