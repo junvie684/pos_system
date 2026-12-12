@@ -45,7 +45,18 @@ class SellableStockTests(TestCase):
         p = self.tracked(good=4, expired=6)
         self.assertEqual(p.sellable_stock, 4)
         self.assertEqual(p.expired_stock, 6)
+        p.refresh_from_db()
         self.assertEqual(p.stock, 10)
+
+    def test_expiry_boundary_today_is_expired_tomorrow_is_good(self):
+        p = make_product(self.tenant, 'Yogurt', stock=5)
+        p.track_batches = True
+        p.save()
+        make_batch(self.tenant, p, 2, expiry=TODAY)
+        make_batch(self.tenant, p, 3, expiry=TODAY + timedelta(days=1))
+        self.assertEqual(p.sellable_stock, 3)
+        self.assertEqual(p.expired_stock, 2)
+        self.assertEqual(Product.objects.annotate(s=sellable_expression()).get(pk=p.pk).s, 3)
 
     def test_expression_matches_property(self):
         t = self.tracked(good=4, expired=6)
@@ -94,3 +105,21 @@ class SellableStockTests(TestCase):
         pos_login(self.client, self.manager)
         resp = self.client.get(reverse('sales:create_sale'))
         self.assertContains(resp, 'data-stock="4"')
+
+    def test_ajax_add_and_edit_payload_carry_sellable(self):
+        p = self.tracked(good=4, expired=6)
+        pos_login(self.client, self.manager)
+        ajax = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        data = {'name': 'Milk', 'category': '', 'price': '50.00', 'cost': '', 'stock': '10', 'barcode': ''}
+        edited = self.client.post(f'/products/edit/{p.pk}/', data, **ajax).json()
+        self.assertTrue(edited['success'], edited)
+        self.assertEqual(edited['product']['stock'], 10)
+        self.assertEqual(edited['product']['sellable'], 4)
+        added = self.client.post('/products/add/', {**data, 'name': 'Rice', 'stock': '3'}, **ajax).json()
+        self.assertEqual(added['product']['sellable'], 3)
+
+    def test_list_row_carries_total_and_sellable(self):
+        self.tracked(good=4, expired=6)
+        pos_login(self.client, self.manager)
+        resp = self.client.get('/products/')
+        self.assertContains(resp, 'data-stock="10" data-sellable="4"')

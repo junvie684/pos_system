@@ -85,7 +85,7 @@
       </thead>
       <tbody id="product-tbody" data-max-stock="{{ max_stock }}" data-filter="{{ stock_filter }}"{% if overview %} data-profit="1"{% endif %}>
         {% for p in products %}
-        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
+        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-stock="{{ p.stock }}" data-sellable="{{ p.sellable_stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
           <td>
             <div class="pr-who">
               {% if images_on %}<span class="row-thumb">{% if p.image %}<img src="{{ p.image.url }}" alt="" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i>{% endif %}</span>{% endif %}
@@ -531,11 +531,12 @@ function escapeHtml(text) {
 }
 
 const MAX_STOCK = Math.max(1, parseInt(document.getElementById('product-tbody').dataset.maxStock) || 1);
-function stockCell(stock, isActive, level, text) {
+// `stock` is the total shown; `sellable` (unexpired) decides Out / low.
+function stockCell(stock, sellable, isActive, level, text) {
   if (isActive === false) return '<span class="badge badge-red">Inactive</span>';
-  const cls = stock === 0 ? 'is-out' : (stock <= level ? 'is-low' : '');
+  const cls = sellable === 0 ? 'is-out' : (sellable <= level ? 'is-low' : '');
   const pct = Math.min(100, Math.round(stock / Math.max(MAX_STOCK, stock) * 100));
-  return '<div class="stock ' + cls + '" title="' + escapeHtml(text || '').replace(/"/g, '&quot;') + '"><span class="stock-num fig">' + (stock === 0 ? 'Out' : stock) + '</span>'
+  return '<div class="stock ' + cls + '" title="' + escapeHtml(text || '').replace(/"/g, '&quot;') + '"><span class="stock-num fig">' + (sellable === 0 ? 'Out' : stock) + '</span>'
        + '<span class="stock-track" aria-hidden="true"><span class="stock-bar" style="width:' + pct + '%"></span></span></div>';
 }
 
@@ -640,7 +641,7 @@ async function submitAdd() {
     const data = await postForm('/products/add/', fd);
     if (data.success) {
       closeModal('modal-add');
-      const st = parseInt(data.product.stock) || 0;
+      const st = parseInt(data.product.sellable) || 0;
       const lv = parseInt(data.product.effective_level) || 0;
       bumpChips(null, null, st, lv);
       if (matchesFilter(st, lv)) appendProductRow(data.product);
@@ -663,7 +664,7 @@ function rowHtml(p) {
     + '<td class="fig num row-cost">' + costCell(p.cost) + '</td>'
     // A product just added has no sales yet: nothing to show in Gross profit.
     + (document.getElementById('product-tbody').dataset.profit ? '<td class="fig num row-profit"><span class="rx-muted">—</span></td>' : '')
-    + '<td class="row-stock">' + stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0, p.stock_text) + '</td>'
+    + '<td class="row-stock">' + stockCell(parseInt(p.stock) || 0, parseInt(p.sellable) || 0, p.is_active, parseInt(p.effective_level) || 0, p.stock_text) + '</td>'
     + '<td><div class="rx-actions">'
     +   '<button type="button" class="rx-icon" onclick="openEditModal(' + p.pk + ')" aria-label="Edit ' + escapeHtml(p.name) + '" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>'
     +   '<a href="/products/' + p.pk + '/units/" class="rx-icon" aria-label="Units for ' + escapeHtml(p.name) + '" title="Units"><i class="bi bi-boxes" aria-hidden="true"></i></a>'
@@ -690,6 +691,7 @@ function setRowData(tr, p) {
   tr.dataset.barcode = p.barcode || '';
   tr.dataset.baseUnit = p.base_unit || '';
   tr.dataset.stock = p.stock;
+  tr.dataset.sellable = p.sellable;
   tr.dataset.level = p.effective_level;
   tr.dataset.reorderLevel = p.reorder_level;
   tr.dataset.reorderQuantity = p.reorder_quantity;
@@ -760,9 +762,9 @@ async function submitEdit() {
     if (data.success) {
       closeModal('modal-edit');
       const row = document.getElementById('product-row-' + data.product.pk);
-      const oldSt = row ? parseInt(row.dataset.stock) || 0 : null;
+      const oldSt = row ? parseInt(row.dataset.sellable) || 0 : null;
       const oldLv = row ? parseInt(row.dataset.level) || 0 : null;
-      const newSt = parseInt(data.product.stock) || 0;
+      const newSt = parseInt(data.product.sellable) || 0;
       const newLv = parseInt(data.product.effective_level) || 0;
       if (oldSt !== null) bumpChips(oldSt, oldLv, newSt, newLv);
       if (matchesFilter(newSt, newLv)) refreshRow(data.product);
@@ -787,7 +789,7 @@ function refreshRow(p) {
   row.querySelector('.row-category').textContent = p.category || '—';
   row.querySelector('.row-price').textContent = '₱' + p.price;
   row.querySelector('.row-cost').innerHTML = costCell(p.cost);
-  row.querySelector('.row-stock').innerHTML = stockCell(parseInt(p.stock) || 0, p.is_active, parseInt(p.effective_level) || 0, p.stock_text);
+  row.querySelector('.row-stock').innerHTML = stockCell(parseInt(p.stock) || 0, parseInt(p.sellable) || 0, p.is_active, parseInt(p.effective_level) || 0, p.stock_text);
   setRowData(row, p);
 }
 
@@ -809,7 +811,7 @@ async function submitDel() {
     if (data.success) {
       closeModal('modal-del');
       const row = document.getElementById('product-row-' + pk);
-      if (row) { bumpChips(parseInt(row.dataset.stock) || 0, parseInt(row.dataset.level) || 0, null, null); row.remove(); }
+      if (row) { bumpChips(parseInt(row.dataset.sellable) || 0, parseInt(row.dataset.level) || 0, null, null); row.remove(); }
       updateCount();
       showToast('Deleted ' + data.name, 'success');
     } else {
