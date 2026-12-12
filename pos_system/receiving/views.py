@@ -14,7 +14,7 @@ from accounts.decorators import feature_required, manager_or_admin_required
 from products.models import Product, ProductUnit
 from products.units import unit_payloads
 from products.views import _cost_text
-from .forms import DeliveryForm, parse_lines, parse_pk
+from .forms import DeliveryForm, parse_batch_details, parse_lines, parse_pk
 from .models import Delivery, DeliveryLine, Supplier
 from .services import ReceivingError, VoidBlocked, receive_delivery, void_delivery
 
@@ -53,6 +53,7 @@ def _product_payloads(products):
             'price': _money(product.price),
             'cost': '' if product.cost is None else _cost_text(product.cost),
             'stock': product.stock,
+            'track_batches': product.track_batches,
             'base_unit': product.base_unit,
             'units': unit_payloads(product, units),
             'receiving_unit': receiving.pk if receiving else None,
@@ -137,6 +138,10 @@ def new_delivery(request):
 
     form = DeliveryForm(request.POST)
     lines, errors = parse_lines(request.POST)
+    batch_details = {}
+    if lines:
+        batch_details, batch_errors = parse_batch_details(request.POST, lines)
+        errors.update(batch_errors)
     if not form.is_valid():
         errors.update({field: list(msgs) for field, msgs in form.errors.items()})
     if errors:
@@ -147,7 +152,7 @@ def new_delivery(request):
         delivery = receive_delivery(
             supplier=data['supplier'], delivered_on=data['delivered_on'],
             receipt_number=data['receipt_number'].strip(), notes=data['notes'].strip(),
-            lines=lines, user=request.user,
+            lines=lines, user=request.user, batch_details=batch_details,
         )
     except ReceivingError as exc:
         return JsonResponse({'success': False, 'errors': exc.errors})
@@ -206,7 +211,7 @@ def delivery_list(request):
 @feature_required('can_access_receiving')
 def delivery_detail(request, pk):
     delivery = get_object_or_404(Delivery.objects.select_related('supplier', 'recorded_by', 'voided_by'), pk=pk)
-    lines = list(delivery.lines.select_related('product'))
+    lines = list(delivery.lines.select_related('product', 'batch'))
     return render(request, 'receiving/delivery_detail.html', {
         'delivery': delivery,
         'lines': lines,

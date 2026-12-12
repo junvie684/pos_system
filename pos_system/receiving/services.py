@@ -11,6 +11,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from batches.models import AdjustmentBatch, Batch, SaleItemBatch
+from batches.services import add_batch
 from products.models import Product
 from .forms import BASE_CHANGED
 from .models import Delivery, DeliveryLine, cost_per_base
@@ -47,12 +49,15 @@ def _locked_products(tenant_id, product_ids):
             .filter(tenant_id=tenant_id, pk__in=product_ids)}
 
 
-def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, user):
+def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, user, batch_details=None):
     """Record a delivery, add its quantities to stock and set product costs.
     lines: [(product, unit, quantity, unit_cost)], one per product; unit is a ProductUnit
     of that product (quantity and unit_cost are per that unit) or None for the base unit.
     Stock grows by quantity x factor; the product's cost is set per base unit.
+    batch_details: {product pk: BatchDetails}; a line whose product tracks batches also
+    creates a Batch (in base units) with that expiry and number.
     Returns the Delivery."""
+    batch_details = batch_details or {}
     tenant_id = supplier.tenant_id
     with transaction.atomic():
         products = _locked_products(tenant_id, [p.pk for p, _, _, _ in lines])
@@ -73,12 +78,18 @@ def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, us
                                     delivery__voided_at__isnull=True,
                                     delivery__delivered_on__gt=delivered_on)
                             .exists())
-            DeliveryLine.all_objects.create(
+            line = DeliveryLine.all_objects.create(
                 tenant_id=tenant_id, delivery=delivery, product=product,
                 quantity=quantity, unit_cost=unit_cost, previous_cost=product.cost,
                 unit=unit, unit_name='' if unit is None else unit.name, unit_factor=factor,
             )
             product.stock += quantity * factor
+            if product.track_batches:
+                details = batch_details.get(product.pk)
+                add_batch(product, quantity * factor, source='delivery', received_on=delivered_on,
+                          expiry_date=details.expiry_date if details else None,
+                          batch_number=details.batch_number if details else '',
+                          unit_cost=cost_per_base(unit_cost, factor), delivery_line=line)
             if not newer_exists:
                 product.cost = cost_per_base(unit_cost, factor)
             product.save(update_fields=['stock', 'cost'])
@@ -101,11 +112,23 @@ def void_delivery(delivery, *, user, reason):
         lines = list(DeliveryLine.all_objects.filter(delivery=delivery).order_by('pk'))
         products = _locked_products(delivery.tenant_id, [line.product_id for line in lines])
 
+        batches = {b.delivery_line_id: b for b in
+                   Batch.all_objects.select_for_update().filter(delivery_line__in=lines)}
         short = []
         for line in lines:
             product = products[line.product_id]
             taken = line.quantity * line.unit_factor
-            if product.stock < taken:
+            batch = batches.get(line.pk)
+            if batch is not None:
+                if batch.quantity_remaining != batch.quantity_received:
+                    sold = batch.quantity_received - batch.quantity_remaining
+                    short.append(f"Can't void: {product.name}: "
+                                 f"{sold} of {batch.quantity_received} already sold or written off.")
+                elif (SaleItemBatch.all_objects.filter(batch=batch).exists()
+                      or AdjustmentBatch.all_objects.filter(batch=batch).exists()):
+                    # Sold and fully put back: its history still points at the batch.
+                    short.append(f"Can't void: {product.name}: its batch was already used in a sale or adjustment.")
+            elif product.stock < taken:
                 short.append(f"Can't void: {product.name}: "
                              f"{taken - product.stock} of {taken} already sold.")
         if short:
@@ -116,6 +139,8 @@ def void_delivery(delivery, *, user, reason):
         delivery.void_reason = reason[:200]
         delivery.save(update_fields=['voided_at', 'voided_by', 'void_reason'])
 
+        for batch in batches.values():
+            batch.delete()   # the delivery line stays; only its batch goes
         for line in lines:
             product = products[line.product_id]
             product.stock -= line.quantity * line.unit_factor

@@ -142,8 +142,11 @@
     const unitSelect = p.units.length
       ? `<select class="form-control rcv-unit" aria-label="Unit of ${esc(p.name)}"><option value="">${esc(p.base_unit)}</option>${p.units.map(u => `<option value="${u.id}">${esc(u.name)} (${u.factor})</option>`).join('')}</select>`
       : '';
+    const batchFields = p.track_batches
+      ? `<div class="rcv-batch-fields"><label class="rcv-muted">Expiry <input type="date" class="form-control fig rcv-expiry" aria-label="Expiry date of ${esc(p.name)}"></label><div class="rcv-err" data-line-err="expiry" role="alert"></div><label class="rcv-muted">Batch no. <input type="text" class="form-control fig rcv-batch" maxlength="60" autocomplete="off" placeholder="Auto" aria-label="Batch number of ${esc(p.name)}"></label><div class="rcv-err" data-line-err="batch_number" role="alert"></div></div>`
+      : '';
     row.innerHTML = `
-      <td><strong>${esc(p.name)}</strong><div class="rcv-muted fig">${esc(p.barcode || 'No barcode')} · sells for ${peso(p.price)}</div><div class="rcv-err" data-line-err="product" role="alert"></div></td>
+      <td><strong>${esc(p.name)}</strong><div class="rcv-muted fig">${esc(p.barcode || 'No barcode')} · sells for ${peso(p.price)}</div><div class="rcv-err" data-line-err="product" role="alert"></div>${batchFields}</td>
       <td><input type="number" class="form-control fig rcv-qty" min="1" step="1" inputmode="numeric" value="1" aria-label="Quantity of ${esc(p.name)}"><div class="rcv-err" data-line-err="quantity" role="alert"></div>${unitSelect}<div class="rcv-muted rcv-base"></div><div class="rcv-err" data-line-err="unit" role="alert"></div></td>
       <td><input type="number" class="form-control fig rcv-cost" min="0" step="0.01" inputmode="decimal" value="" placeholder="0.00" aria-label="Unit cost of ${esc(p.name)}"><div class="rcv-err" data-line-err="unit_cost" role="alert"></div></td>
       <td class="fig rcv-change"></td>
@@ -262,6 +265,10 @@
       fd.append(`lines-${i}-base`, product.base_unit);
       fd.append(`lines-${i}-quantity`, row.querySelector('.rcv-qty').value);
       fd.append(`lines-${i}-unit_cost`, row.querySelector('.rcv-cost').value);
+      if (product.track_batches) {
+        fd.append(`lines-${i}-expiry`, row.querySelector('.rcv-expiry').value);
+        fd.append(`lines-${i}-batch_number`, row.querySelector('.rcv-batch').value);
+      }
     });
     saveBtn.disabled = true;   // one click, one delivery
     try {

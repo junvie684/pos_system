@@ -1,4 +1,6 @@
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from typing import NamedTuple
 
 from django import forms
 from django.utils import timezone
@@ -130,3 +132,34 @@ def parse_lines(data):
     if not raw:
         errors['__all__'] = ['Add at least one item.']
     return (lines if not errors else []), errors
+
+
+class BatchDetails(NamedTuple):
+    expiry_date: date | None
+    batch_number: str
+
+
+DATE_ERROR = 'Enter a valid date.'
+BATCH_NUMBER_MAX = 60
+
+
+def parse_batch_details(data, lines):
+    """Read lines-<i>-expiry (YYYY-MM-DD, blank ok) and lines-<i>-batch_number (max 60)
+    for the lines whose product tracks batches. lines is parse_lines' result; i is the
+    line's position. Returns ({product pk: BatchDetails}, {field: [message]})."""
+    details, errors = {}, {}
+    for i, (product, _unit, _qty, _cost) in enumerate(lines):
+        if product is None or not product.track_batches:
+            continue
+        raw_expiry = (data.get(f'lines-{i}-expiry') or '').strip()
+        number = (data.get(f'lines-{i}-batch_number') or '').strip()
+        expiry = None
+        if raw_expiry:
+            try:
+                expiry = datetime.strptime(raw_expiry, '%Y-%m-%d').date()
+            except ValueError:
+                errors[f'lines-{i}-expiry'] = [DATE_ERROR]
+        if len(number) > BATCH_NUMBER_MAX:
+            errors[f'lines-{i}-batch_number'] = [f'Use at most {BATCH_NUMBER_MAX} characters.']
+        details[product.pk] = BatchDetails(expiry, number)
+    return details, errors
