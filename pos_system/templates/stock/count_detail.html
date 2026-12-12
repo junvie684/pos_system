@@ -70,6 +70,12 @@
           <td>
             {% if count.is_open %}
             <input type="number" class="form-control fig stk-count-input" min="0" step="1" inputmode="numeric" value="{{ line.counted|default_if_none:'' }}" aria-label="Counted {{ line.product.name }}">
+            {% if line.product.track_batches %}
+            <div class="stk-surplus"{% if line.difference is None or line.difference <= 0 %} hidden{% endif %}>
+              <label class="stk-muted" style="font-size:12px;">Expiry of the extra stock (optional)
+                <input type="date" class="form-control stk-surplus-date" value="{{ line.surplus_expiry|date:'Y-m-d' }}" aria-label="Expiry date of the extra {{ line.product.name }}"></label>
+            </div>
+            {% endif %}
             <div class="stk-err" role="alert"></div>
             {% else %}<span class="fig">{{ line.counted|default_if_none:"—" }}</span>{% endif %}
           </td>
@@ -123,15 +129,22 @@
     const d = line.difference;
     row.querySelector('.diff').innerHTML = line.counted === null ? '<span class="stk-muted">Not counted</span>'
       : d < 0 ? `<span class="diff-short">${d}</span>` : d > 0 ? `<span class="diff-over">+${d}</span>` : '0';
+    const box = row.querySelector('.stk-surplus');   // only tracked products have one
+    if (box) {
+      box.hidden = !(d > 0);
+      if (!(d > 0)) row.querySelector('.stk-surplus-date').value = '';
+    }
     applyFilter();
   }
 
-  async function save(row, input) {
+  async function save(row, input, force) {
     const err = row.querySelector('.stk-err');
     const value = input.value.trim();
-    if (value === (input.dataset.saved ?? input.defaultValue)) return;
+    if (!force && value === (input.dataset.saved ?? input.defaultValue)) return;
     err.textContent = '';
     const fd = new FormData(); fd.append('counted', value);
+    const date = row.querySelector('.stk-surplus-date');
+    if (date) fd.append('surplus_expiry', date.value);
     try {
       const res = await fetch(BASE + row.dataset.line + '/', { method: 'POST', body: fd, credentials: 'same-origin',
         headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': CSRF } });
@@ -147,6 +160,7 @@
   rows.forEach(row => {
     const input = row.querySelector('.stk-count-input');
     input.addEventListener('change', () => save(row, input));
+    row.querySelector('.stk-surplus-date')?.addEventListener('change', () => save(row, input, true));
     input.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
       e.preventDefault(); save(row, input);

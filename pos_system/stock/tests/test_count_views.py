@@ -46,7 +46,8 @@ class CountViewTests(TestCase):
 
         data = self.record(count, self.soap, '7').json()
         self.assertTrue(data['success'])
-        self.assertEqual(data['line'], {'id': self.line(count, self.soap).pk, 'expected': 10, 'counted': 7, 'difference': -3})
+        self.assertEqual(data['line'], {'id': self.line(count, self.soap).pk, 'expected': 10, 'counted': 7, 'difference': -3,
+                                        'surplus_expiry': ''})
         self.assertEqual(data['progress'], {'counted': 1, 'total': 2})
         data = self.record(count, self.soap, '').json()
         self.assertEqual((data['line']['counted'], data['progress']['counted']), (None, 0))

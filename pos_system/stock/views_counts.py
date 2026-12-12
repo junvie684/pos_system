@@ -1,4 +1,6 @@
 """Counts: start one, count the shelf line by line, review and apply, or cancel."""
+from datetime import datetime
+
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.http import JsonResponse
@@ -93,14 +95,22 @@ def record_line(request, pk, line_pk):
         counted = parse_pk(raw)
         if counted is None:
             return JsonResponse({'success': False, 'errors': {'counted': ['Enter a whole number of 0 or more.']}})
+    surplus_expiry = None
+    raw_date = request.POST.get('surplus_expiry', '').strip()
+    if raw_date:
+        try:
+            surplus_expiry = datetime.strptime(raw_date, '%Y-%m-%d').date()
+        except ValueError:
+            return JsonResponse({'success': False, 'errors': {'surplus_expiry': ['Enter a valid date.']}})
     try:
-        line = record_count(line, counted=counted, user=request.user)
+        line = record_count(line, counted=counted, user=request.user, surplus_expiry=surplus_expiry)
     except StockError as exc:
         return JsonResponse({'success': False, 'errors': exc.errors})
     summary = count_summary(count)
     return JsonResponse({
         'success': True,
-        'line': {'id': line.pk, 'expected': line.expected, 'counted': line.counted, 'difference': line.difference},
+        'line': {'id': line.pk, 'expected': line.expected, 'counted': line.counted, 'difference': line.difference,
+                 'surplus_expiry': line.surplus_expiry.isoformat() if line.surplus_expiry else ''},
         'progress': {'counted': summary['counted'], 'total': summary['total']},
     })
 

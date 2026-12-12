@@ -10,7 +10,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from batches.models import AdjustmentBatch, Batch
-from batches.services import add_batch, take_from_batch, take_soonest
+from batches.services import add_batch, settle_difference, take_from_batch, take_soonest
 from products.models import Category, Product
 from .models import LOSS_REASONS, REASONS, StockAdjustment, StockCount, StockCountLine
 
@@ -225,9 +225,11 @@ def start_count(*, category_ids, uncategorized, all_products, product_ids, name,
     return count
 
 
-def record_count(line, *, counted, user):
+def record_count(line, *, counted, user, surplus_expiry=None):
     """Set (or with counted=None, clear) what was found on the shelf for one line.
-    The expected stock is taken at this moment, so later sales don't skew it."""
+    The expected stock is taken at this moment, so later sales don't skew it.
+    surplus_expiry: for a batch-tracked product found to have more than expected, the expiry
+    date of the extra stock (blank = none); it is dropped when there is no surplus."""
     if counted is not None and counted < 0:
         raise StockError({'counted': ['Enter a whole number of 0 or more.']})
     with transaction.atomic():
@@ -238,12 +240,13 @@ def record_count(line, *, counted, user):
             raise _not_open(count)
         line = StockCountLine.all_objects.select_for_update().get(pk=line.pk)
         if counted is None:
-            line.expected = line.counted = line.counted_by = line.counted_at = None
+            line.expected = line.counted = line.counted_by = line.counted_at = line.surplus_expiry = None
         else:
             product = _locked_products(line.tenant_id, [line.product_id])[line.product_id]
             line.expected, line.counted = product.stock, counted
             line.counted_by, line.counted_at = user, timezone.now()
-        line.save(update_fields=['expected', 'counted', 'counted_by', 'counted_at'])
+            line.surplus_expiry = surplus_expiry if product.track_batches and counted > product.stock else None
+        line.save(update_fields=['expected', 'counted', 'counted_by', 'counted_at', 'surplus_expiry'])
     return line
 
 
@@ -309,12 +312,17 @@ def apply_count(count, *, user):
                 continue
             note = ('' if applied == difference else
                     f'Clipped: counted {line.counted}, expected {line.expected}, only {product.stock} in stock')
-            adjustments.append(StockAdjustment.all_objects.create(
+            adjustment = StockAdjustment.all_objects.create(
                 tenant_id=count.tenant_id, product=product, quantity_change=applied, reason='count',
                 note=note, unit_cost=product.cost, count=count, recorded_by=user,
-            ))
+            )
+            adjustments.append(adjustment)
             product.stock += applied
             product.save(update_fields=['stock'])
+            if product.track_batches:
+                AdjustmentBatch.all_objects.bulk_create([
+                    AdjustmentBatch(tenant_id=count.tenant_id, adjustment=adjustment, batch=b, base_quantity=n)
+                    for b, n in settle_difference(product, applied, expiry_date=line.surplus_expiry)])
         count.status, count.applied_by, count.applied_at = 'applied', user, timezone.now()
         count.save(update_fields=['status', 'applied_by', 'applied_at'])
     return adjustments
