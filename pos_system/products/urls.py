@@ -7,6 +7,7 @@ urlpatterns = [
     path('edit/<int:pk>/',          views.edit_product,      name='edit_product'),
     path('delete/<int:pk>/',        views.delete_product,    name='delete_product'),
     path('reactivate/<int:pk>/',    views.reactivate_product, name='reactivate_product'),
+    path('batches/<int:pk>/edit/',  views.edit_batch,        name='edit_batch'),
     path('<int:product_id>/history/', views.product_sales_history, name='product_history'),
     # Units
     path('<int:pk>/units/',          views_units.units,       name='units'),

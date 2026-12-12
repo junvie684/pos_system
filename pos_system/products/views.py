@@ -11,6 +11,9 @@ from .images import images_on
 from tenants.middleware import get_current_tenant_id
 from .units import format_stock
 from batches.queries import sellable_expression
+from batches import services as batch_services
+from batches.models import Batch
+from batches.services import BatchEditError
 from batches.switching import sync_after_save
 from .stock_levels import level_expression
 from django.core.paginator import Paginator
@@ -293,6 +296,27 @@ from stock.models import StockAdjustment
 from sales.models import SaleItem
 
 
+@feature_required('can_access_stock')
+def edit_batch(request, pk):
+    """POST batch_number and expiry_date (blank = no date) for one batch. JSON {success, errors}."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'errors': {'__all__': ['POST only.']}}, status=405)
+    batch = get_object_or_404(Batch, pk=pk)
+    raw_date = request.POST.get('expiry_date', '').strip()
+    try:
+        expiry = datetime.strptime(raw_date, '%Y-%m-%d').date() if raw_date else None
+    except ValueError:
+        return JsonResponse({'success': False, 'errors': {'expiry_date': ['Enter a valid date.']}})
+    try:
+        batch = batch_services.edit_batch(batch, user=request.user, batch_number=request.POST.get('batch_number', ''),
+                                          expiry_date=expiry)
+    except BatchEditError as exc:
+        return JsonResponse({'success': False, 'errors': {'__all__': [str(exc)]}})
+    return JsonResponse({'success': True, 'batch': {
+        'id': batch.pk, 'number': batch.batch_number, 'expiry': batch.expiry_date.isoformat() if batch.expiry_date else '',
+        'expired': batch.is_expired}})
+
+
 @feature_required('can_access_products')
 def product_sales_history(request, product_id):
     product = get_object_or_404(Product, pk=product_id)
@@ -416,6 +440,9 @@ def product_sales_history(request, product_id):
         'deliveries': (DeliveryLine.objects.filter(product=product)
                        .select_related('delivery__supplier')
                        .order_by(*LATEST_FIRST)[:20]),
+        'batches': sorted(Batch.objects.filter(product=product),
+                          key=lambda b: (b.quantity_remaining == 0, b.expiry_date is None, b.expiry_date or b.received_on, b.pk)),
+        'can_edit_batches': request.user.profile.can_access_stock,
         'adjustments': StockAdjustment.objects.filter(product=product).select_related('recorded_by')[:20],
         'unit_changes': product.base_unit_changes.select_related('changed_by'),
     })

@@ -55,8 +55,18 @@ def _count(n, name):
 
 
 def format_stock(product, stock=None):
-    """'307 kilos · 12 sacks + 7 kilos': stock in base units, plus the largest unit's breakdown."""
-    stock = product.stock if stock is None else stock
+    """'307 kilos · 12 sacks + 7 kilos': stock in base units, plus the largest unit's breakdown.
+    A batch-tracked product's own stock also says how much of it has expired: '30 pieces (6 expired)'.
+    (An explicit `stock`, e.g. a count's expected, is formatted as given.)"""
+    text = _format_pieces(product, product.stock if stock is None else stock)
+    if stock is None and product.track_batches:
+        sellable = product.sellable_stock
+        if product.stock > sellable:
+            text += f' ({product.stock - sellable} expired)'
+    return text
+
+
+def _format_pieces(product, stock):
     base = _count(stock, product.base_unit)
     units = _active_units(product)
     if not units:

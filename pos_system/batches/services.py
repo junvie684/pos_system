@@ -8,6 +8,10 @@ from django.utils import timezone
 from batches.models import Batch
 
 
+class BatchEditError(Exception):
+    """A batch edit that isn't allowed; the message is shown to the user."""
+
+
 class NotEnoughGoodStock(Exception):
     def __init__(self, good, expired):
         self.good = good
@@ -141,3 +145,23 @@ def assert_in_sync(product):
     total = batch_total(product)
     if total != product.stock:
         raise AssertionError(f'Batch total {total} != product stock {product.stock} for {product}')
+
+
+def edit_batch(batch, *, user, batch_number, expiry_date):
+    """Correct a batch's number and/or expiry date after the fact. A blank number leaves the
+    current one. An expired batch's date can't change (an edit must not un-expire stock);
+    its number still can. Any other batch may be given any date, even one that expires it."""
+    from django.db import transaction
+    number = (batch_number or '').strip()
+    if len(number) > 60:
+        raise BatchEditError('Keep the batch number under 60 characters.')
+    with transaction.atomic():
+        locked = Batch.all_objects.select_for_update().get(pk=batch.pk)
+        if locked.is_expired and expiry_date != locked.expiry_date:
+            raise BatchEditError("This batch has expired; its date can't be changed.")
+        if number:
+            locked.batch_number = number
+        locked.expiry_date = expiry_date
+        locked.edited_by, locked.edited_at = user, timezone.now()
+        locked.save(update_fields=['batch_number', 'expiry_date', 'edited_by', 'edited_at'])
+    return locked
