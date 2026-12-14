@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load units %}
 {% block title %}{{ count.name }} — POS{% endblock %}
-{% block page_title %}Stock{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block content %}
 <style>
@@ -23,7 +23,7 @@
 </style>
 
 <div class="card table-card">
-  {% include 'stock/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
 
   <div class="stk-head">
     <div>

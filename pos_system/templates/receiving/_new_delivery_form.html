@@ -1,8 +1,8 @@
-{% extends 'base.html' %}
-{% block title %}New delivery — POS{% endblock %}
-{% block page_title %}Receiving{% endblock %}
-
-{% block content %}
+{% comment %}
+New delivery form, shown in a modal on the Deliveries page.
+Needs: suppliers_for_new, selected_supplier, initial_lines, is_manager, open_new_delivery,
+can_quick_add and categories (the quick-add product panel).
+{% endcomment %}
 <style>
   .rcv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; }
   .rcv-err { color: var(--red-ink); font-size: 12px; margin-top: 4px; }
@@ -19,20 +19,35 @@
   .rcv-loss { color: var(--red-ink); font-size: 12px; font-weight: 600; }
   .rcv-total td { font-weight: 700; border-top: 2px solid var(--rule-strong); }
   .rcv-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; padding: 16px 20px; }
+  .modal-box.rcv-modal { max-width: 1040px; }
+  .rcv-results .rcv-create { color: var(--ink); font-weight: 600; justify-content: flex-start; gap: 8px; }
+  .rcv-qa { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--rule-strong); background: var(--paper); }
+  .rcv-qa[hidden] { display: none; }
+  .rcv-qa-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+  .rcv-qa-head h3 { font-size: 15px; font-weight: 700; color: var(--ink); }
+  .rcv-qa-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; }
+  .rcv-qa-grid .form-group { margin: 0; }
+  .rcv-qa-check { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+  .rcv-qa-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
+  .rcv-modal .modal-body { padding: 0; }
 </style>
 
-<div class="card table-card">
-  {% include 'receiving/_tabs.html' %}
-
+<div class="modal-backdrop" id="modal-new-delivery" role="dialog" aria-modal="true" aria-labelledby="rcv-modal-title"{% if open_new_delivery %} data-open="1"{% endif %}>
+  <div class="modal-box rcv-modal">
+    <div class="modal-header">
+      <span class="modal-title" id="rcv-modal-title"><i class="bi bi-truck" aria-hidden="true"></i> New delivery</span>
+      <button type="button" class="modal-close" onclick="closeNewDelivery()" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </div>
+    <div class="modal-body table-card">
   <form id="rcv-form" novalidate style="padding: 16px 20px;">
     <div class="rcv-grid">
       <div class="form-group">
         <label class="form-label" for="rcv-supplier">Supplier <span class="req">required</span></label>
         <select id="rcv-supplier" name="supplier" class="form-control">
           <option value="">Choose a supplier…</option>
-          {% for s in suppliers %}<option value="{{ s.pk }}"{% if s.pk == selected_supplier %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+          {% for s in suppliers_for_new %}<option value="{{ s.pk }}"{% if s.pk == selected_supplier %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
         </select>
-        {% if not suppliers %}<div class="rcv-muted">No suppliers yet.{% if is_manager %} <a href="{% url 'receiving:add_supplier' %}">Add one</a> first.{% else %} Ask a manager to add one.{% endif %}</div>{% endif %}
+        {% if not suppliers_for_new %}<div class="rcv-muted">No suppliers yet.{% if is_manager %} <a href="{% url 'receiving:add_supplier' %}">Add one</a> first.{% else %} Ask a manager to add one.{% endif %}</div>{% endif %}
         <div class="rcv-err" data-err="supplier" role="alert"></div>
       </div>
       <div class="form-group">
@@ -55,7 +70,7 @@
   <div style="padding: 0 20px 12px;">
     <div class="sec-head" style="margin-bottom:8px;">
       <div><h2>Items</h2><p class="panel-sub">Scan a barcode or type a product name.</p></div>
-      {% if is_manager %}<a href="{% url 'products:product_list' %}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> New product</a>{% endif %}
+      {% if can_quick_add %}<button type="button" class="btn btn-ghost btn-sm" id="rcv-qa-open" aria-controls="rcv-qa" aria-expanded="false"><i class="bi bi-plus-lg" aria-hidden="true"></i> New product</button>{% endif %}
     </div>
     <div class="rcv-find">
       <i class="bi bi-upc-scan" aria-hidden="true"></i>
@@ -64,6 +79,50 @@
       <div class="rcv-results" id="rcv-results" role="listbox" hidden></div>
     </div>
     <div class="rcv-err" data-err="__all__" role="alert"></div>
+    {% if can_quick_add %}
+    <form class="rcv-qa" id="rcv-qa" novalidate hidden aria-labelledby="rcv-qa-h">
+      <div class="rcv-qa-head">
+        <h3 id="rcv-qa-h">New product</h3>
+        <span class="rcv-muted">Cost and stock come from this delivery. Photo, reorder level and extra units: Products page.</span>
+      </div>
+      <div class="rcv-qa-grid">
+        <div class="form-group">
+          <label class="form-label" for="rcv-qa-name">Name <span class="req">required</span></label>
+          <input type="text" id="rcv-qa-name" name="name" class="form-control" maxlength="200" autocomplete="off">
+          <div class="rcv-err" data-qa-err="name" role="alert"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="rcv-qa-barcode">Barcode <span class="req">optional</span></label>
+          <input type="text" id="rcv-qa-barcode" name="barcode" class="form-control fig" autocomplete="off">
+          <div class="rcv-err" data-qa-err="barcode" role="alert"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="rcv-qa-price">Selling price (₱) <span class="req">required</span></label>
+          <input type="number" id="rcv-qa-price" name="price" class="form-control fig" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+          <div class="rcv-err" data-qa-err="price" role="alert"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="rcv-qa-category">Category <span class="req">optional</span></label>
+          <select id="rcv-qa-category" name="category" class="form-control">
+            <option value="">No category</option>
+            {% for c in categories %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
+          </select>
+          <div class="rcv-err" data-qa-err="category" role="alert"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="rcv-qa-unit">Sold by <span class="req">optional</span></label>
+          <input type="text" id="rcv-qa-unit" name="base_unit" class="form-control" maxlength="30" placeholder="piece" autocomplete="off">
+          <div class="rcv-err" data-qa-err="base_unit" role="alert"></div>
+        </div>
+      </div>
+      <label class="rcv-qa-check"><input type="checkbox" name="track_batches" value="1"> Track expiry dates (batches)</label>
+      <div class="rcv-err" data-qa-err="__all__" role="alert"></div>
+      <div class="rcv-qa-actions">
+        <button type="button" class="btn btn-ghost" id="rcv-qa-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="rcv-qa-save"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add to delivery</button>
+      </div>
+    </form>
+    {% endif %}
   </div>
 
   <div class="table-wrap">
@@ -87,9 +146,11 @@
     </table>
   </div>
 
-  <div class="rcv-actions">
-    <a href="{% url 'receiving:delivery_list' %}" class="btn btn-ghost">Cancel</a>
-    <button type="button" class="btn btn-primary" id="rcv-save"><i class="bi bi-check-lg" aria-hidden="true"></i> Save delivery</button>
+      <div class="rcv-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeNewDelivery()">Cancel</button>
+        <button type="button" class="btn btn-primary" id="rcv-save"><i class="bi bi-check-lg" aria-hidden="true"></i> Save delivery</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -99,6 +160,7 @@
   const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
   const LOOKUP = "{% url 'receiving:product_lookup' %}";
   const SAVE = "{% url 'receiving:new_delivery' %}";
+  const QUICK_ADD = {% if can_quick_add %}"{% url 'receiving:quick_add_product' %}"{% else %}null{% endif %};
   const tbody = document.getElementById('rcv-tbody');
   const empty = document.getElementById('rcv-empty');
   const find = document.getElementById('rcv-find');
@@ -120,9 +182,19 @@
 
   function closeResults() { results.hidden = true; results.innerHTML = ''; find.setAttribute('aria-expanded', 'false'); }
 
-  function showResults(products) {
+  // A barcode is digits only (scanners send nothing else); anything else reads as a name.
+  const looksLikeBarcode = term => /^\d{4,}$/.test(term);
+
+  function showResults(products, term = '') {
     if (!products.length) {
-      results.innerHTML = '<div style="padding:10px 12px;" class="rcv-muted">No products match.</div>';
+      const what = looksLikeBarcode(term) ? `No product with barcode ${esc(term)}.` : 'No products match.';
+      if (QUICK_ADD && term) {
+        results.innerHTML = `<div style="padding:10px 12px;" class="rcv-muted">${what}</div>`
+          + `<button type="button" role="option" class="rcv-create"><i class="bi bi-plus-lg" aria-hidden="true"></i>${looksLikeBarcode(term) ? 'Create product with this barcode' : `Create product “${esc(term)}”`}</button>`;
+        results.querySelector('.rcv-create').addEventListener('click', () => { closeResults(); openQuickAdd(term); });
+      } else {
+        results.innerHTML = `<div style="padding:10px 12px;" class="rcv-muted">${what}${term && !QUICK_ADD ? ' Ask a manager to add it.' : ''}</div>`;
+      }
     } else {
       results.innerHTML = products.map((p, i) =>
         `<button type="button" role="option" data-i="${i}"><span>${esc(p.name)}</span><span class="rx-muted fig">${esc(p.barcode || '')} · ${p.stock} in stock</span></button>`).join('');
@@ -226,7 +298,7 @@
     try {
       const hit = await lookup({ barcode: term });
       if (hit.length) { addProduct(hit[0]); find.value = ''; closeResults(); return; }
-      showResults(await lookup({ q: term }));
+      showResults(await lookup({ q: term }), term);
     } catch (err) { window.showToast ? showToast(err.message, 'error') : alert(err.message); }
   });
   find.addEventListener('input', () => {
@@ -234,10 +306,60 @@
     const term = find.value.trim();
     if (term.length < 2) { closeResults(); return; }
     timer = setTimeout(async () => {
-      try { showResults(await lookup({ q: term })); } catch (err) { /* Enter will report it */ }
+      try { showResults(await lookup({ q: term }), term); } catch (err) { /* Enter will report it */ }
     }, 250);
   });
   document.addEventListener('click', e => { if (!e.target.closest('.rcv-find')) closeResults(); });
+
+  // ── Quick add: a new product straight onto this delivery ──
+  const qa = document.getElementById('rcv-qa');
+  const qaOpen = document.getElementById('rcv-qa-open');
+  function openQuickAdd(term = '') {
+    if (!qa) return;
+    qa.reset();
+    qa.querySelectorAll('[data-qa-err]').forEach(el => { el.textContent = ''; });
+    if (looksLikeBarcode(term)) qa.elements.barcode.value = term; else qa.elements.name.value = term;
+    qa.hidden = false; qaOpen?.setAttribute('aria-expanded', 'true');
+    find.value = '';
+    (qa.elements.name.value ? qa.elements.price : qa.elements.name).focus();
+  }
+  function closeQuickAdd() {
+    qa.hidden = true; qaOpen?.setAttribute('aria-expanded', 'false'); find.focus();
+  }
+  if (qa) {
+    qaOpen.addEventListener('click', () => (qa.hidden ? openQuickAdd(find.value.trim()) : closeQuickAdd()));
+    document.getElementById('rcv-qa-cancel').addEventListener('click', closeQuickAdd);
+    const qaSave = document.getElementById('rcv-qa-save');
+    qa.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (qaSave.disabled) return;
+      qa.querySelectorAll('[data-qa-err]').forEach(el => { el.textContent = ''; });
+      qaSave.disabled = true;   // one click, one product
+      try {
+        const res = await fetch(QUICK_ADD, { method: 'POST', body: new FormData(qa), credentials: 'same-origin',
+                                             headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': CSRF } });
+        if (!res.ok && res.status !== 403) throw new Error('The server returned an error (' + res.status + '). Please try again.');
+        const data = await res.json();
+        if (data.success) {
+          qa.hidden = true; qaOpen?.setAttribute('aria-expanded', 'false');
+          addProduct(data.product);   // focuses its quantity
+          window.showToast && showToast(`${data.product.name} added to products.`, 'success');
+        } else {
+          let first = null;
+          Object.entries(data.errors).forEach(([key, msgs]) => {
+            const el = qa.querySelector(`[data-qa-err="${key}"]`) || qa.querySelector('[data-qa-err="__all__"]');
+            el.textContent = msgs.map(m => (typeof m === 'string' ? m : m.message)).join(' ');
+            first = first || qa.elements[key] || null;
+          });
+          (first && first.focus) ? first.focus() : null;
+        }
+      } catch (err) {
+        window.showToast ? showToast(err.message, 'error') : alert(err.message);
+      } finally {
+        qaSave.disabled = false;
+      }
+    });
+  }
 
   function clearErrors() { document.querySelectorAll('.rcv-err').forEach(el => { el.textContent = ''; }); }
 
@@ -298,5 +420,25 @@
   });
   if (initial.length) find.focus();
 })();
+
+// The modal: the New delivery button opens it; Cancel and × close it. Entries are kept
+// until the page is left, so closing by mistake loses nothing. Opened from a link
+// (/receiving/new/?…), closing puts the address back to the deliveries list.
+(() => {
+  const modal = document.getElementById('modal-new-delivery');
+  const LIST = "{% url 'receiving:delivery_list' %}";
+  window.openNewDelivery = () => {
+    modal.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    const hasLines = document.getElementById('rcv-tbody').querySelector('.rcv-qty');
+    document.getElementById(hasLines ? 'rcv-find' : 'rcv-supplier').focus();
+  };
+  window.closeNewDelivery = () => {
+    modal.classList.remove('open');
+    document.body.style.overflow = '';
+    if (location.pathname !== LIST) history.replaceState(null, '', LIST);
+  };
+  document.querySelectorAll('[data-open-new-delivery]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); openNewDelivery(); }));
+  if (modal.dataset.open === '1') openNewDelivery();
+})();
 </script>
-{% endblock %}

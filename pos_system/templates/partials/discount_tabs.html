@@ -1,0 +1,15 @@
+{# Tab bar for the Discounts module: Report · Settings. Place it first inside the page's card. #}
+{% with url_name=request.resolver_match.url_name %}
+<nav class="module-tabs" aria-label="Discounts">
+  {% if user.profile.can_access_reports %}
+  <a href="{% url 'reports:discounts' %}" class="module-tab{% if url_name == 'discounts' %} is-on{% endif %}"{% if url_name == 'discounts' %} aria-current="page"{% endif %}>
+    <i class="bi bi-bar-chart-line" aria-hidden="true"></i>Report
+  </a>
+  {% endif %}
+  {% if user.is_staff or user.is_superuser %}
+  <a href="{% url 'sales:discount_settings' %}" class="module-tab{% if url_name == 'discount_settings' %} is-on{% endif %}"{% if url_name == 'discount_settings' %} aria-current="page"{% endif %}>
+    <i class="bi bi-sliders" aria-hidden="true"></i>Settings
+  </a>
+  {% endif %}
+</nav>
+{% endwith %}

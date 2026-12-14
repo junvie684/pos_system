@@ -6,6 +6,7 @@ app_name = 'receiving'
 urlpatterns = [
     path('',                            views.delivery_list,             name='delivery_list'),
     path('new/',                        views.new_delivery,              name='new_delivery'),
+    path('new/product/',                views.quick_add_product,         name='quick_add_product'),
     path('<int:pk>/',                   views.delivery_detail,           name='delivery_detail'),
     path('<int:pk>/void/',              views.void,                      name='void_delivery'),
     path('restock/',                    views_restock.restock_list,      name='restock_list'),

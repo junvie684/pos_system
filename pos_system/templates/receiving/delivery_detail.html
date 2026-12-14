@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Delivery from {{ delivery.supplier.name }} — POS{% endblock %}
-{% block page_title %}Receiving{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block content %}
 <style>
@@ -17,7 +17,7 @@
 </style>
 
 <div class="card table-card">
-  {% include 'receiving/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
 
   <dl class="rcv-head">
     <div><dt>Supplier</dt><dd>{{ delivery.supplier.name }}</dd></div>

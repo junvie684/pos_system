@@ -1,0 +1,140 @@
+{% extends 'base.html' %}
+{% block title %}Financial Statement — POS{% endblock %}
+{% block page_title %}Data Management{% endblock %}
+
+{% block topbar_actions %}
+  <a href="?{{ csv_query }}" class="btn btn-ghost"><i class="bi bi-filetype-csv" aria-hidden="true"></i> <span class="btn-text">Export CSV</span></a>
+  <button type="button" class="btn btn-primary" onclick="exportPdf()"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> <span class="btn-text">Export PDF</span></button>
+{% endblock %}
+
+{% block content %}
+{% include 'partials/dashboard_print.html' %}
+
+{% if archive_unavailable %}
+<div class="alert alert-warning" role="status">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  <span>The archive database isn't reachable, so archived sales are missing from these figures.</span>
+</div>
+{% endif %}
+{% if missing_cost %}
+<div class="alert alert-warning" role="status">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  <span>Missing cost for {{ missing_cost.units }} unit{{ missing_cost.units|pluralize }} (₱{{ missing_cost.sales|floatformat:"2g" }} of sales) this period, so profit is overstated. <a href="{% url 'products:product_list' %}">Add product costs</a></span>
+</div>
+{% endif %}
+
+<div class="card rx-box">
+{% include 'partials/records_tabs.html' %}
+
+<form class="rx-toolbar fs-bar" method="get" aria-label="Choose the period">
+  <label class="fs-field">
+    <span class="fs-lab">Period</span>
+    <select name="period" id="fs-period" class="form-control">
+      {% for key, label in presets %}<option value="{{ key }}"{% if key == preset %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <span class="fs-custom" id="fs-custom"{% if preset != 'custom' %} hidden{% endif %}>
+    <label class="fs-field"><span class="fs-lab">From</span>
+      <input type="date" name="from" class="form-control fig" value="{{ first|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}"></label>
+    <label class="fs-field"><span class="fs-lab">To</span>
+      <input type="date" name="to" class="form-control fig" value="{{ last|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}"></label>
+    <button type="submit" class="btn btn-primary btn-sm">Show</button>
+  </span>
+  <noscript><button type="submit" class="btn btn-sm">Show</button></noscript>
+</form>
+
+<section class="fs" aria-labelledby="fs-h">
+  <header class="fs-head">
+    <h2 id="fs-h">Income statement</h2>
+    <p>{{ cur_text }} <span class="fs-vs">compared with {{ prev_text }}</span></p>
+  </header>
+  <div class="table-wrap">
+    <table class="fs-table">
+      <thead>
+        <tr>
+          <th scope="col"><span class="sr-only">Line</span></th>
+          <th scope="col" class="num">{{ cur_text }}</th>
+          <th scope="col" class="num">{{ prev_text }}</th>
+          <th scope="col" class="num">Change</th>
+          <th scope="col" class="num"><span class="sr-only">Change in percent</span>%</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in lines %}
+        {% if l.style == 'head' %}
+        <tr class="fs-sec"><th scope="rowgroup" colspan="5">{{ l.label }}</th></tr>
+        {% else %}
+        <tr class="fs-{{ l.style }}">
+          <th scope="row">{{ l.label }}</th>
+          <td class="num fig fs-cur">{{ l.cur_text }}</td>
+          <td class="num fig">{{ l.prev_text }}</td>
+          <td class="num fig{% if l.up %} is-up{% elif l.down %} is-down{% endif %}">{{ l.change_text }}</td>
+          <td class="num fig fs-pct">{{ l.change_pct_text }}</td>
+        </tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="fs-note">Same figures as the Dashboard's P&amp;L. Sales count on the day they were made, refunds on the day the money went back; both are after discount. Cost of goods uses each sale's cost when it was made, else the product's cost today; refunded items put back on the shelf take their cost back. Indirect expenses come from Data Management › Indirect Expenses. Amounts in brackets are deductions or losses.</p>
+</section>
+</div>
+
+<style>
+.fs-bar { align-items: flex-end; border-bottom: 1px solid var(--rule); }
+.fs-field { display: inline-flex; flex-direction: column; gap: 4px; }
+.fs-lab { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.fs-bar .form-control { min-height: 36px; height: 36px; font-size: 14px; }
+.fs-custom { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.fs-custom[hidden] { display: none; }
+
+.fs { padding: 20px 24px 8px; }
+.fs-head { margin-bottom: 12px; }
+.fs-head h2 { font-size: 18px; font-weight: 700; color: var(--ink); }
+.fs-head p { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
+.fs-vs { color: var(--ink-3); }
+.fs-table { width: 100%; max-width: 980px; border-collapse: collapse; font-size: 14px; }
+.fs-table thead th { padding: 8px 12px; font-size: 12px; font-weight: 700; color: var(--ink-2); background: var(--paper-2); border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.fs-table th[scope="row"] { text-align: left; font-weight: 400; color: var(--ink-2); padding: 7px 12px 7px 28px; }
+.fs-table td { padding: 7px 12px; white-space: nowrap; color: var(--ink-2); }
+.fs-table .num { text-align: right; }
+.fs-table .fs-cur { color: var(--ink); }
+.fs-sec th { padding: 16px 12px 6px; font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--ink-3); text-align: left; }
+.fs-sub th[scope="row"], .fs-sub td { font-weight: 600; color: var(--ink); border-top: 1px solid var(--rule); }
+.fs-total th[scope="row"], .fs-total td { font-weight: 700; color: var(--ink); border-top: 1px solid var(--rule-strong); padding-left: 12px; }
+.fs-total th[scope="row"] { padding-left: 12px; }
+.fs-grand th[scope="row"], .fs-grand td { font-weight: 700; font-size: 15px; color: var(--ink); border-top: 1px solid var(--ink); border-bottom: 3px double var(--ink); padding-top: 10px; padding-bottom: 10px; }
+.fs-grand th[scope="row"] { padding-left: 12px; }
+.fs-info th[scope="row"], .fs-info td { font-size: 13px; color: var(--ink-3); font-style: italic; }
+.fs-table .is-up { color: var(--green-ink, #1F6B3D); }
+.fs-table .is-down { color: var(--red-ink); }
+.fs-pct { color: var(--ink-3) !important; font-size: 13px; }
+.fs-note { max-width: 980px; padding: 14px 0 12px; font-size: 12.5px; color: var(--ink-3); }
+
+@media (max-width: 600px) {
+  .fs { padding: 16px 12px 8px; }
+  .fs-table th[scope="row"] { padding-left: 16px; }
+}
+@media print {
+  .module-tabs, .fs-bar, .alert a { display: none !important; }
+  .rx-box { border: 0 !important; }
+  .fs { padding: 0 !important; }
+  .fs-head { display: none; }   /* the print header already names the period */
+  .fs-table { max-width: none; font-size: 11.5px; }
+  .fs-table th, .fs-table td { padding-top: 4px !important; padding-bottom: 4px !important; }
+  .fs-table tr { break-inside: avoid; }
+  .fs-note { max-width: none; font-size: 10px; }
+}
+</style>
+<script>
+(function () {
+  const sel = document.getElementById('fs-period');
+  const custom = document.getElementById('fs-custom');
+  sel.addEventListener('change', function () {
+    if (sel.value === 'custom') { custom.hidden = false; custom.querySelector('input').focus(); return; }
+    custom.querySelectorAll('input').forEach(i => { i.disabled = true; });   // presets need no dates
+    sel.form.submit();
+  });
+})();
+</script>
+{% endblock %}

@@ -1,7 +1,7 @@
 ﻿{% extends 'base.html' %}
 {% load units %}
 {% block title %}Products — POS{% endblock %}
-{% block page_title %}Records{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
   {% if show_inactive %}
@@ -20,7 +20,8 @@
 
 {% block content %}
 <div class="card rx-box">
-{% include 'partials/records_tabs.html' %}
+{% include 'partials/inventory_tabs.html' %}
+{% include 'partials/records_styles.html' %}
 
 {% if overview %}
 <!-- ── Sales figures across every product ── -->

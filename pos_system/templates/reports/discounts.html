@@ -13,7 +13,9 @@
 </div>
 {% endif %}
 
-<form method="get" class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:12px 16px;margin-bottom:16px" aria-label="Filter discounts">
+<div class="card" style="padding:0;overflow:hidden;margin-bottom:16px">
+{% include 'partials/discount_tabs.html' %}
+<form method="get" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:12px 16px" aria-label="Filter discounts">
   <label>From<br><input type="date" name="from" class="form-control" value="{{ start }}"></label>
   <label>To<br><input type="date" name="to" class="form-control" value="{{ end }}"></label>
   <label>Cashier<br>
@@ -30,6 +32,7 @@
   </label>
   <button type="submit" class="btn btn-primary btn-sm">Show</button>
 </form>
+</div>
 
 <div style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:16px">
   <section class="card" style="padding:12px 16px;min-width:200px">

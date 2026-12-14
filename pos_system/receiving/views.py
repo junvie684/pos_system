@@ -5,15 +5,16 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Count, DecimalField, F, Q, Sum
-from django.http import JsonResponse
+from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import feature_required, manager_or_admin_required
-from products.models import Product, ProductUnit
+from products.forms import ProductForm
+from products.models import Category, Product, ProductUnit
 from products.units import unit_payloads
-from products.views import _cost_text
+from products.views import _cost_text, _save_product
 from .forms import DeliveryForm, parse_batch_details, parse_lines, parse_pk
 from .models import Delivery, DeliveryLine, Supplier
 from .services import ReceivingError, VoidBlocked, receive_delivery, void_delivery
@@ -122,19 +123,40 @@ def product_lookup(request):
     return JsonResponse({'products': payloads})
 
 
+def _can_quick_add(user):
+    """Managers and admins with Products access can add a product from the New delivery modal."""
+    return (user.is_staff or user.is_superuser) and getattr(getattr(user, 'profile', None), 'can_access_products', False)
+
+
+QUICK_ADD_FIELDS = ('name', 'category', 'price', 'barcode', 'base_unit')
+
+
+@feature_required('can_access_receiving')
+@require_POST
+def quick_add_product(request):
+    """Add a product from the New delivery modal, through the Products form and its checks
+    (duplicate barcode, price...). Only what receiving needs: cost and stock come from the
+    delivery line when the delivery is saved, so it starts with no cost and no stock.
+    Answers with the product as the delivery screen's lookup gives it."""
+    if not _can_quick_add(request.user):
+        return JsonResponse({'success': False, 'errors': {'__all__': [{'message': "You can't add products."}]}},
+                            status=403)
+    data = {k: request.POST.get(k, '') for k in QUICK_ADD_FIELDS}
+    data.update(stock='0', cost='', reorder_level='', reorder_quantity='', expiring_soon_days='')
+    if request.POST.get('track_batches'):
+        data['track_batches'] = 'on'
+    form = ProductForm(data)
+    if not form.is_valid():
+        return JsonResponse({'success': False, 'errors': form.errors.get_json_data()})
+    product = _save_product(form)
+    return JsonResponse({'success': True, 'product': _product_payloads([product])[0]})
+
+
 @feature_required('can_access_receiving')
 def new_delivery(request):
     if request.method != 'POST':
-        suppliers = Supplier.objects.filter(is_active=True)
-        supplier_id = parse_pk(request.GET.get('supplier', ''))
-        return render(request, 'receiving/new_delivery.html', {
-            'form': DeliveryForm(),
-            'suppliers': suppliers,
-            'selected_supplier': supplier_id if supplier_id and suppliers.filter(pk=supplier_id).exists() else None,
-            'initial_lines': (_restock_lines(supplier_id) if request.GET.get('restock') == '1' and supplier_id
-                              else _prefill_lines(request.GET.get('items', ''))),
-            'is_manager': request.user.is_staff or request.user.is_superuser,
-        })
+        # The form lives in a modal on the Deliveries page: open it there, prefilled.
+        return _render_delivery_list(request, QueryDict(), _new_delivery_context(request, opened=True))
 
     form = DeliveryForm(request.POST)
     lines, errors = parse_lines(request.POST)
@@ -169,13 +191,34 @@ def _parse_date(raw):
 
 
 
+def _new_delivery_context(request, opened=False):
+    """What the New delivery modal needs. Opened from a link, the link's supplier and
+    items (or the supplier's restock list) prefill it."""
+    suppliers = Supplier.objects.filter(is_active=True)
+    supplier_id = parse_pk(request.GET.get('supplier', '')) if opened else None
+    return {
+        'suppliers_for_new': suppliers,
+        'selected_supplier': supplier_id if supplier_id and suppliers.filter(pk=supplier_id).exists() else None,
+        'initial_lines': ((_restock_lines(supplier_id) if request.GET.get('restock') == '1' and supplier_id
+                           else _prefill_lines(request.GET.get('items', ''))) if opened else []),
+        'is_manager': request.user.is_staff or request.user.is_superuser,
+        'can_quick_add': _can_quick_add(request.user),
+        'categories': Category.objects.all() if _can_quick_add(request.user) else [],
+        'open_new_delivery': opened,
+    }
+
+
 @feature_required('can_access_receiving')
 def delivery_list(request):
+    return _render_delivery_list(request, request.GET, _new_delivery_context(request))
+
+
+def _render_delivery_list(request, params, extra):
     filters = {
-        'supplier': parse_pk(request.GET.get('supplier', '')),
-        'product': parse_pk(request.GET.get('product', '')),
-        'date_from': _parse_date(request.GET.get('date_from', '')),
-        'date_to': _parse_date(request.GET.get('date_to', '')),
+        'supplier': parse_pk(params.get('supplier', '')),
+        'product': parse_pk(params.get('product', '')),
+        'date_from': _parse_date(params.get('date_from', '')),
+        'date_to': _parse_date(params.get('date_to', '')),
     }
     deliveries = Delivery.objects.select_related('supplier', 'recorded_by')
     if filters['supplier']:
@@ -194,17 +237,18 @@ def delivery_list(request):
                   output_field=DecimalField(max_digits=14, decimal_places=2)),
     ).order_by(*Delivery._meta.ordering)   # Meta ordering is dropped once a query aggregates
 
-    page_obj = Paginator(deliveries, 25).get_page(request.GET.get('page'))
-    query = request.GET.copy()
+    page_obj = Paginator(deliveries, 25).get_page(params.get('page'))
+    query = params.copy()
     query.pop('page', None)
     return render(request, 'receiving/delivery_list.html', {
         'deliveries': page_obj.object_list,
         'page_obj': page_obj,
         'page_query': query.urlencode(),
         'filters': filters,
-        'raw': request.GET,
+        'raw': params,
         'suppliers': Supplier.objects.all(),
         'filter_product': Product.objects.filter(pk=filters['product']).first() if filters['product'] else None,
+        **extra,
     })
 
 

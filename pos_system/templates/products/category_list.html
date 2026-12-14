@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Categories — POS{% endblock %}
-{% block page_title %}Records{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
   <button type="button" class="btn btn-primary" onclick="openAddModal()">
@@ -10,7 +10,8 @@
 
 {% block content %}
 <div class="card rx-box">
-{% include 'partials/records_tabs.html' %}
+{% include 'partials/inventory_tabs.html' %}
+{% include 'partials/records_styles.html' %}
 
 <div class="rx-toolbar">
   <div class="rx-search" role="search">
@@ -54,7 +55,6 @@
 </div>
 
 <style>
-.rx-box:has(.cat-card) { max-width: 760px; }
 .cat-table th:nth-child(2), .cat-table td:nth-child(2) { width: 120px; }
 .cat-table th:nth-child(3), .cat-table td:nth-child(3) { width: 90px; }
 .cat-count { display: inline-block; min-width: 32px; padding: 1px 8px; text-align: center; background: var(--green-tint); color: #1F6B3D; font-size: 12.5px; font-weight: 700; }

@@ -157,13 +157,23 @@
     }
     .sidebar-brand-text { min-width: 0; }
     .store-name {
-      font-size: 17px;
+      font-size: 20px;
       font-weight: 700;
-      line-height: 1.2;
+      line-height: 1.15;
+      letter-spacing: -.2px;
       color: #fff;
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;   /* break between words; only a word too long for the line splits */
+      /* At most two lines; the full name is in the title tooltip. */
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      overflow: hidden;
     }
-    .store-meta {
+    /* Longer names step down so more of them fits in the two lines (~14 characters a line at 20px). */
+    .store-name.is-long { font-size: 17px; letter-spacing: -.1px; }
+    .store-name.is-longer { font-size: 15px; letter-spacing: 0; line-height: 1.2; }
+    .store-meta {   /* a small line under the name (platform console) */
       font-family: var(--font-fig);
       font-size: 11.5px;
       color: var(--rail-muted);
@@ -196,6 +206,7 @@
     .nav-item.active { background: var(--paper); color: var(--ink); font-weight: 700; box-shadow: inset 4px 0 0 var(--brand-cyan); }
     .nav-item.active i { color: var(--brand-blue); }
     .nav-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--brand-cyan); color: var(--brand-navy); font-size: 12px; font-weight: 700; text-align: center; line-height: 18px; }
+    .nav-badge + .nav-badge { margin-left: 4px; }
     .sidebar-footer { padding: 12px 12px 14px; border-top: 1px solid var(--rail-line); }
     .user-menu { position: relative; }
     .user-pill {
@@ -697,8 +708,9 @@
   <div class="sidebar-brand">
     <div class="sidebar-brand-text">
       <div class="sidebar-wordmark"><span class="wm-safe">Safe</span>POS</div>
-      <div class="store-name">{% if current_tenant %}{{ current_tenant.name }}{% else %}Point of Sale{% endif %}</div>
-      {% if current_tenant.tin %}<div class="store-meta">TIN {{ current_tenant.tin }}</div>{% endif %}
+      {% with store_name=current_tenant.name|default:'Point of Sale' %}
+      <div class="store-name{% if store_name|length > 32 %} is-longer{% elif store_name|length > 18 %} is-long{% endif %}" title="{{ store_name }}">{{ store_name }}</div>
+      {% endwith %}
     </div>
     <button type="button" class="sidebar-close" id="sidebarClose" aria-label="Close navigation menu">
       <i class="bi bi-x-lg"></i>
@@ -724,46 +736,39 @@
     <a href="{% url 'sales:sale_history' %}" class="nav-item {% if request.resolver_match.url_name == 'sale_history' %}active{% endif %}">
       <i class="bi bi-clock-history"></i><span class="nav-text">Sales History</span>
     </a>
-    {% if user.profile.can_access_receiving %}
-    <a href="{% url 'receiving:delivery_list' %}" class="nav-item {% if request.resolver_match.app_name == 'receiving' %}active{% endif %}">
-      <i class="bi bi-truck"></i><span class="nav-text">Receiving</span>
+    {# Inventory: receiving, stock, products and categories in one module (tabs inside) #}
+    {% with p=user.profile %}
+    {% if p.can_access_receiving or p.can_access_stock or p.can_access_products or p.can_access_categories %}
+    <a href="{% if p.can_access_receiving %}{% url 'receiving:delivery_list' %}{% elif p.can_access_stock %}{% url 'stock:loss_list' %}{% elif p.can_access_products %}{% url 'products:product_list' %}{% else %}{% url 'products:category_list' %}{% endif %}" class="nav-item {% if request.resolver_match.app_name == 'receiving' or request.resolver_match.app_name == 'stock' or request.resolver_match.app_name == 'products' %}active{% endif %}">
+      <i class="bi bi-box-seam"></i><span class="nav-text">Inventory</span>
       {% if reorder_count %}<span class="nav-badge fig" aria-label="{{ reorder_count }} item{{ reorder_count|pluralize }} need{{ reorder_count|pluralize:'s,' }} reordering" title="Items at or below their reorder level">{{ reorder_count }}</span>{% endif %}
-    </a>
-    {% endif %}
-    {% if user.profile.can_access_stock %}
-    <a href="{% url 'stock:loss_list' %}" class="nav-item {% if request.resolver_match.app_name == 'stock' %}active{% endif %}">
-      <i class="bi bi-clipboard-check"></i><span class="nav-text">Stock</span>
       {% if expiring_count %}<span class="nav-badge fig" aria-label="{{ expiring_count }} batch{{ expiring_count|pluralize:',es' }} expired or expiring soon" title="Batches expired or expiring soon">{{ expiring_count }}</span>{% endif %}
     </a>
     {% endif %}
+    {% endwith %}
 
-    {# Records: customers, products and categories in one module (tabs inside) #}
-    <a href="{% url 'customers:customer_list' %}" class="nav-item {% if request.resolver_match.app_name == 'customers' or request.resolver_match.app_name == 'products' or request.resolver_match.app_name == 'expenses' %}active{% endif %}">
-      <i class="bi bi-journal-text"></i><span class="nav-text">Records</span>
+    {# Data Management: customers, indirect expenses and the financial statement in one module (tabs inside) #}
+    <a href="{% url 'customers:customer_list' %}" class="nav-item {% if request.resolver_match.app_name == 'customers' or request.resolver_match.app_name == 'expenses' or request.resolver_match.url_name == 'statement' %}active{% endif %}">
+      <i class="bi bi-journal-text"></i><span class="nav-text">Data Management</span>
     </a>
 
     {# ── REPORTS ── #}
-    {% if user.profile.can_access_reports or user.profile.can_access_shift_report %}
+    {% if user.profile.can_access_reports or user.profile.can_access_shift_report or user.is_staff or user.is_superuser %}
     <div class="nav-section-label">Reports</div>
     {% endif %}
     {% if user.profile.can_access_reports %}
     <a href="{% url 'reports:analytics' %}" class="nav-item {% if request.resolver_match.url_name == 'analytics' %}active{% endif %}">
       <i class="bi bi-bar-chart-line"></i><span class="nav-text">Analytics</span>
     </a>
-    <a href="{% url 'reports:discounts' %}" class="nav-item {% if request.resolver_match.url_name == 'discounts' %}active{% endif %}">
+    {% endif %}
+    {% if user.profile.can_access_reports or user.is_staff or user.is_superuser %}
+    <a href="{% if user.profile.can_access_reports %}{% url 'reports:discounts' %}{% else %}{% url 'sales:discount_settings' %}{% endif %}" class="nav-item {% if request.resolver_match.url_name == 'discounts' or request.resolver_match.url_name == 'discount_settings' %}active{% endif %}">
       <i class="bi bi-percent"></i><span class="nav-text">Discounts</span>
     </a>
     {% endif %}
     {% if user.profile.can_access_shift_report %}
     <a href="{% url 'reports:shift_report' %}" class="nav-item {% if request.resolver_match.url_name == 'shift_report' %}active{% endif %}">
       <i class="bi bi-shift"></i><span class="nav-text">Cash Closing Report</span>
-    </a>
-    {% endif %}
-
-    {# ── DISCOUNTS: managers and admins ── #}
-    {% if user.is_staff or user.is_superuser %}
-    <a href="{% url 'sales:discount_settings' %}" class="nav-item {% if request.resolver_match.url_name == 'discount_settings' %}active{% endif %}">
-      <i class="bi bi-percent"></i><span class="nav-text">Discount settings</span>
     </a>
     {% endif %}
 

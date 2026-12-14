@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
 {% block title %}Deliveries — POS{% endblock %}
-{% block page_title %}Receiving{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
-  <a href="{% url 'receiving:new_delivery' %}" class="btn btn-primary">
+  <a href="{% url 'receiving:new_delivery' %}" class="btn btn-primary" data-open-new-delivery>
     <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">New delivery</span>
   </a>
 {% endblock %}
@@ -19,7 +19,7 @@
 </style>
 
 <div class="card table-card">
-  {% include 'receiving/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
 
   <form method="get" class="rcv-filters" role="search" aria-label="Filter deliveries">
     <div class="form-group">
@@ -82,4 +82,8 @@
   </nav>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block modals %}
+{% include 'receiving/_new_delivery_form.html' %}
 {% endblock %}

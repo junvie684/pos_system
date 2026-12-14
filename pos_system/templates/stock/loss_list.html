@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Losses — POS{% endblock %}
-{% block page_title %}Stock{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
   <a href="{% url 'stock:log_loss' %}" class="btn btn-primary">
@@ -30,7 +30,7 @@
 </style>
 
 <div class="card table-card">
-  {% include 'stock/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
 
   <form method="get" class="stk-filters" role="search" aria-label="Filter losses">
     <div class="form-group">

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Start a count — POS{% endblock %}
-{% block page_title %}Stock{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block content %}
 <style>
@@ -16,7 +16,7 @@
 </style>
 
 <div class="card table-card">
-  {% include 'stock/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
   <form method="post" style="padding: 16px 20px;" id="start-form">
     {% csrf_token %}
     <h2 style="font-size:16px; font-weight:700; margin-bottom:4px;">Start a count</h2>

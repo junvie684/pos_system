@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Expiring — POS{% endblock %}
-{% block page_title %}Stock{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block content %}
 <style>
@@ -11,7 +11,7 @@
 </style>
 
 <div class="card table-card">
-  {% include 'stock/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
 
   <p class="stk-note">Batches that have expired, or will within the store's window ({{ store_days }} day{{ store_days|pluralize }} unless a product sets its own). Expired stock can't be sold; log it as expired to take it off the shelf.</p>
 

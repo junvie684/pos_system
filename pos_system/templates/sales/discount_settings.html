@@ -1,9 +1,11 @@
 {% extends 'base.html' %}
 {% block title %}Discount settings — POS{% endblock %}
-{% block page_title %}Discount settings{% endblock %}
+{% block page_title %}Discounts{% endblock %}
 {% block content %}
 <div style="max-width:520px;">
-  <div class="card">
+  <div class="card" style="padding:0;overflow:hidden;">
+    {% include 'partials/discount_tabs.html' %}
+    <div style="padding:16px 20px;">
     <h2 style="font-size:16px; font-weight:700; margin-bottom:6px;">Discount limits</h2>
     <p style="font-size:13.5px; color:var(--ink-2); margin-bottom:14px;">Discounts above either limit need a manager's PIN. Managers and admins ringing up a sale need no PIN.</p>
     <form method="post" novalidate>
@@ -23,6 +25,7 @@
         <a href="{% url 'sales:dashboard' %}" class="btn btn-ghost">Cancel</a>
       </div>
     </form>
+    </div>
   </div>
 </div>
 {% endblock %}

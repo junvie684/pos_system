@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Counts — POS{% endblock %}
-{% block page_title %}Stock{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
   <a href="{% url 'stock:start_count' %}" class="btn btn-primary">
@@ -10,7 +10,7 @@
 
 {% block content %}
 <div class="card table-card">
-  {% include 'stock/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
   <div class="table-wrap">
     <table>
       <thead>

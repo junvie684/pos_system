@@ -144,6 +144,20 @@ class NewDeliveryTests(TestCase):
         self.assertContains(resp, 'id="rcv-initial"')
         self.assertFalse(Delivery.all_objects.exists())
 
+    def test_form_is_a_modal_on_the_deliveries_page(self):
+        listed = self.client.get('/receiving/')
+        self.assertTemplateUsed(listed, 'receiving/_new_delivery_form.html')
+        self.assertContains(listed, 'id="modal-new-delivery"')
+        self.assertContains(listed, 'data-open-new-delivery')
+        self.assertNotContains(listed, 'data-open="1"')
+        self.assertNotContains(listed, 'Needs: suppliers_for_new')   # template notes stay hidden
+        self.assertNotContains(listed, 'New delivery</a>')   # no tab: the button opens the modal
+        # A link to the form (restock list, product pages) opens the same page with the modal open.
+        opened = self.client.get(f'/receiving/new/?supplier={self.supplier.pk}')
+        self.assertTemplateUsed(opened, 'receiving/delivery_list.html')
+        self.assertContains(opened, 'data-open="1"')
+        self.assertEqual(opened.context['filters']['supplier'], None)   # not a list filter
+
     def test_prefill_ignores_bad_items(self):
         theirs = make_product(make_tenant('store-b'), 'Theirs')
         gone = make_product(self.tenant, 'Gone')

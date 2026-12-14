@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load units %}
 {% block title %}Restock list — POS{% endblock %}
-{% block page_title %}Receiving{% endblock %}
+{% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
   <button type="button" class="btn btn-ghost rs-noprint" onclick="window.print()"><i class="bi bi-printer" aria-hidden="true"></i> <span class="btn-text">Print</span></button>
@@ -29,7 +29,7 @@
 </style>
 
 <div class="card table-card">
-  {% include 'receiving/_tabs.html' %}
+  {% include 'partials/inventory_tabs.html' %}
   <div class="rs-print-title">Restock list — {% now "M d, Y" %}</div>
 
   <form method="get" class="rs-filters" role="search" aria-label="Filter restock list">
