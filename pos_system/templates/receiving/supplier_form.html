@@ -12,6 +12,11 @@
         <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if not field.field.required %} <span class="req">optional</span>{% endif %}</label>
         {% if field.name == 'note' %}
         <textarea class="form-control" name="{{ field.html_name }}" id="{{ field.id_for_label }}" rows="3">{{ field.value|default:"" }}</textarea>
+        {% elif field.name == 'payment_term' %}
+        <input class="form-control" type="text" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default:"" }}" maxlength="{{ field.field.max_length }}" list="payment-term-options" placeholder="e.g. Cash, GCash, PDC" autocomplete="off">
+        <datalist id="payment-term-options">
+          {% for term in form.payment_term_suggestions %}<option value="{{ term }}"></option>{% endfor %}
+        </datalist>
         {% else %}
         <input class="form-control" type="text" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default:"" }}" maxlength="{{ field.field.max_length }}">
         {% endif %}

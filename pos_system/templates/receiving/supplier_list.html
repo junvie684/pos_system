@@ -16,7 +16,8 @@
       <thead>
         <tr>
           <th scope="col">Supplier</th>
-          <th scope="col">Contact person</th>
+          <th scope="col">Contact person / agent</th>
+          <th scope="col">Payment term</th>
           <th scope="col">Phone</th>
           <th scope="col">Note</th>
           <th scope="col"><span class="sr-only">Actions</span></th>
@@ -27,6 +28,7 @@
         <tr>
           <td><strong>{{ s.name }}</strong>{% if not s.is_active %} <span class="badge badge-gray">Inactive</span>{% endif %}</td>
           <td>{{ s.contact_person|default:"—" }}</td>
+          <td>{{ s.payment_term|default:"—" }}</td>
           <td class="fig">{{ s.phone|default:"—" }}</td>
           <td>{{ s.note|default:"—"|truncatechars:60 }}</td>
           <td style="white-space:nowrap; text-align:right;">
@@ -38,7 +40,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="5" class="empty-cell"><i class="bi bi-building" aria-hidden="true"></i>No suppliers yet. Use Add supplier to create the first one.</td></tr>
+        <tr><td colspan="6" class="empty-cell"><i class="bi bi-building" aria-hidden="true"></i>No suppliers yet. Use Add supplier to create the first one.</td></tr>
         {% endfor %}
       </tbody>
     </table>

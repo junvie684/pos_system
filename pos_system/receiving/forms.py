@@ -6,13 +6,24 @@ from django import forms
 from django.utils import timezone
 
 from products.models import Product, ProductUnit
-from .models import Supplier
+from .models import DEFAULT_PAYMENT_TERMS, Supplier
 
 
 class SupplierForm(forms.ModelForm):
     class Meta:
         model = Supplier
-        fields = ['name', 'contact_person', 'phone', 'note']
+        fields = ['name', 'contact_person', 'payment_term', 'phone', 'note']
+
+    def payment_term_suggestions(self):
+        """The defaults plus terms this store's suppliers already use, one per spelling (any case)."""
+        used = Supplier.objects.exclude(payment_term='').values_list('payment_term', flat=True).distinct()
+        seen = {}
+        for term in [*DEFAULT_PAYMENT_TERMS, *used]:
+            seen.setdefault(term.lower(), term)
+        return sorted(seen.values(), key=str.lower)
+
+    def clean_payment_term(self):
+        return ' '.join(self.cleaned_data['payment_term'].split())
 
     def clean_name(self):
         name = self.cleaned_data['name'].strip()

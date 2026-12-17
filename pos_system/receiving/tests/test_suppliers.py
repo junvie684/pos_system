@@ -26,6 +26,21 @@ class SupplierPageTests(TestCase):
         s.refresh_from_db()
         self.assertTrue(s.is_active)
 
+    def test_payment_term_saved_as_text_and_suggested(self):
+        Supplier.all_objects.create(tenant_id=self.tenant.id, name='Old Co', payment_term='PDC 30 days')
+        Supplier.all_objects.create(tenant_id=make_tenant('store-b').id, name='Theirs', payment_term='Secret')
+        resp = self.client.get('/receiving/suppliers/add/')
+        self.assertContains(resp, 'Contact person / agent')
+        for term in ('Cash', 'GCash', 'PDC', 'PDC 30 days'):
+            self.assertContains(resp, f'<option value="{term}">', html=True)
+        self.assertNotContains(resp, 'Secret')
+        self.client.post('/receiving/suppliers/add/', {'name': 'Acme', 'contact_person': 'Agent Ana',
+                                                       'payment_term': '  gcash ', 'phone': '', 'note': ''})
+        self.assertEqual(Supplier.all_objects.get(name='Acme').payment_term, 'gcash')
+        resp = self.client.get('/receiving/suppliers/')
+        self.assertContains(resp, 'Agent Ana')
+        self.assertContains(resp, 'gcash')
+
     def test_duplicate_name_shows_error(self):
         make_supplier(self.tenant, 'Acme')
         resp = self.client.post('/receiving/suppliers/add/', {'name': 'acme ', 'contact_person': '', 'phone': '', 'note': ''})

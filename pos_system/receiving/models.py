@@ -19,9 +19,14 @@ def cost_per_base(unit_cost, factor):
     return (unit_cost / factor).quantize(Decimal('0.0001'), ROUND_HALF_UP)
 
 
+# Offered as suggestions in the supplier form, along with terms already in use.
+DEFAULT_PAYMENT_TERMS = ['Cash', 'GCash', 'PDC']
+
+
 class Supplier(TenantModel):
     name           = models.CharField(max_length=120)
-    contact_person = models.CharField(max_length=120, blank=True)
+    contact_person = models.CharField('Contact person / agent', max_length=120, blank=True)
+    payment_term   = models.CharField(max_length=60, blank=True)  # free text: Cash, GCash, PDC...
     phone          = models.CharField(max_length=40, blank=True)
     note           = models.TextField(blank=True)
     is_active      = models.BooleanField(default=True)
