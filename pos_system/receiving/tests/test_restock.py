@@ -78,3 +78,33 @@ class RestockQueryTests(TestCase):
             make_delivery(self.tenant, self.bolt if i % 2 else self.acme, [(p, 1, '1')])
         with self.assertNumQueries(4):
             restock_groups()
+
+    def order_case(self, qty=2):
+        from products.models import ProductUnit
+        from receiving import services
+        p = self.product('Cola', stock=0, level=15)
+        case = ProductUnit.all_objects.create(tenant_id=self.tenant.id, product=p, name='Case',
+                                              factor=12, price=D('500.00'))
+        order = services.create_order(supplier=self.acme, lines=[(p, case, qty, D('100'))], notes='', user=None)
+        return p, order
+
+    def cola_row(self):
+        return next(r for g in restock_groups() for r in g['rows'] if r['product'].name == 'Cola')
+
+    def test_on_order_lowers_suggestion(self):
+        self.order_case()
+        row = self.cola_row()
+        self.assertEqual((row['on_order'], row['suggested']), (24, 6))
+
+    def test_fully_ordered_stays_listed_at_zero(self):
+        self.order_case(qty=3)
+        row = self.cola_row()
+        self.assertEqual((row['on_order'], row['suggested'], row['order_quantity']), (36, 0, 0))
+
+    def test_cancelled_and_received_not_on_order(self):
+        from receiving import services
+        p, order = self.order_case()
+        services.cancel_order(order, reason='no', user=None)
+        self.assertEqual((self.cola_row()['on_order'], self.cola_row()['suggested']), (0, 30))
+        make_delivery(self.tenant, self.acme, [(p, 1, '1')])
+        self.assertEqual(self.cola_row()['on_order'], 0)

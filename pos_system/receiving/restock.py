@@ -7,13 +7,14 @@ agree. Four queries (one is the store's default level), however many products.
 from decimal import Decimal
 from math import ceil
 
-from django.db.models import OuterRef, Subquery
+from django.db.models import F, IntegerField, OuterRef, Subquery, Sum
+from django.db.models.functions import Coalesce
 
 from products.models import Product, ProductUnit
 from batches.queries import sellable_expression
 from products.stock_levels import effective_level, needs_reorder_filter, store_default_level, suggested_order
 from tenants.middleware import get_current_tenant_id
-from .models import Supplier, received_lines
+from .models import Delivery, DeliveryLine, Supplier, received_lines
 from .services import LATEST_FIRST
 
 ZERO = Decimal('0.00')
@@ -24,9 +25,13 @@ def restock_groups(*, supplier_id=None, out_only=False):
     suppliers by name, 'No supplier yet' (None) last."""
     latest = (received_lines().filter(product=OuterRef('pk'))
               .order_by(*LATEST_FIRST))
+    on_order = (DeliveryLine.objects.filter(product=OuterRef('pk'), delivery__status=Delivery.ORDERED)
+                .order_by().values('product')
+                .annotate(units=Sum(F('ordered_quantity') * F('unit_factor'))).values('units'))
     default = store_default_level(get_current_tenant_id())   # read once, not per product
     products = (Product.objects.filter(needs_reorder_filter(default))
                 .annotate(sellable=sellable_expression(),
+                          on_order=Coalesce(Subquery(on_order, output_field=IntegerField()), 0),
                           last_supplier_id=Subquery(latest.values('delivery__supplier_id')[:1]),
                           last_delivered_on=Subquery(latest.values('delivery__delivered_on')[:1]))
                 .order_by('name'))
@@ -48,13 +53,14 @@ def restock_groups(*, supplier_id=None, out_only=False):
         group = groups.setdefault(p.last_supplier_id, {
             'supplier': suppliers.get(p.last_supplier_id), 'rows': [], 'estimate': ZERO, 'uncosted': 0,
         })
-        suggested = suggested_order(p, default)
+        suggested = max(0, suggested_order(p, default) - p.on_order)
         order_unit = order_units.get(p.pk)
         group['rows'].append({
             'product': p,
             'stock': p.sellable_stock,
             'level': effective_level(p, default),
             'level_is_default': p.reorder_level is None,
+            'on_order': p.on_order,
             'suggested': suggested,
             'order_unit': order_unit,
             'order_quantity': suggested if order_unit is None else ceil(suggested / order_unit.factor),
