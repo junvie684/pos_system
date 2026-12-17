@@ -448,5 +448,5 @@ def void(request, pk):
     except ReceivingError as exc:
         messages.error(request, ' '.join(m for msgs in exc.errors.values() for m in msgs))
     else:
-        messages.success(request, 'Delivery voided. Its items were taken back off stock.')
+        messages.success(request, 'Purchase order voided. Its items were taken back off stock.')
     return redirect('receiving:delivery_detail', pk=delivery.pk)

@@ -69,7 +69,7 @@
 </div>
 
 <div class="card" style="max-width:520px; margin-top:20px;">
-  <p style="margin-bottom:12px;">Past sales, refunds, deliveries, losses and counts of {{ product.name }} are rescaled too; money stays as it was. <strong>This can't be undone.</strong></p>
+  <p style="margin-bottom:12px;">Past sales, refunds, purchase orders, losses and counts of {{ product.name }} are rescaled too; money stays as it was. <strong>This can't be undone.</strong></p>
   <form method="post">
     {% csrf_token %}
     <input type="hidden" name="new_base" value="{{ new_base }}">

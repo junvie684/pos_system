@@ -52,7 +52,7 @@
         <h2 id="rs-g{{ forloop.counter }}">{% if g.supplier %}{{ g.supplier.name }}{% if not g.supplier.is_active %} <span class="badge badge-gray">Inactive</span>{% endif %}{% else %}No supplier yet{% endif %}</h2>
         <p class="rs-muted fig">Estimated ₱{{ g.estimate|floatformat:"2g" }}{% if g.uncosted %} · {{ g.uncosted }} item{{ g.uncosted|pluralize }} without a cost not included{% endif %}{% if g.supplier.phone %} · {{ g.supplier.phone }}{% endif %}</p>
       </div>
-      {% if g.start_url %}<a href="{{ g.start_url }}" class="btn btn-primary btn-sm rs-noprint"><i class="bi bi-truck" aria-hidden="true"></i> Start delivery</a>{% endif %}
+      {% if g.start_url %}<a href="{{ g.start_url }}" class="btn btn-primary btn-sm rs-noprint"><i class="bi bi-truck" aria-hidden="true"></i> Start purchase order</a>{% endif %}
     </div>
     <div class="table-wrap">
       <table>
@@ -64,7 +64,7 @@
             <th scope="col" style="text-align:right;">On order</th>
             <th scope="col" style="text-align:right;">Suggested order</th>
             <th scope="col" style="text-align:right;">Unit cost</th>
-            <th scope="col">Last delivery</th>
+            <th scope="col">Last received</th>
           </tr>
         </thead>
         <tbody>

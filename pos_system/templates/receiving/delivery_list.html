@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Deliveries — POS{% endblock %}
+{% block title %}Purchase orders — POS{% endblock %}
 {% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
@@ -22,7 +22,7 @@
 <div class="card table-card">
   {% include 'partials/inventory_tabs.html' %}
 
-  <form method="get" class="rcv-filters" role="search" aria-label="Filter deliveries">
+  <form method="get" class="rcv-filters" role="search" aria-label="Filter purchase orders">
     <div class="form-group">
       <label class="form-label" for="f-supplier">Supplier</label>
       <select id="f-supplier" name="supplier" class="form-control">

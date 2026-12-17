@@ -339,3 +339,19 @@ class POViewTests(TestCase):
         listed = self.client.get('/receiving/')
         self.assertContains(listed, 'btn-primary" data-open-new-delivery>')
         self.assertContains(listed, 'const EDIT_CLOSE_TO = null;')
+
+
+class WordingTests(POViewTests):
+    def test_no_delivery_wording_left(self):
+        self.login(self.manager)
+        ordered = self.order()
+        received = make_delivery(self.tenant, self.supplier, [(self.soap, 1, 10)], user=self.manager)
+        pages = [
+            '/receiving/', f'/receiving/{ordered.pk}/', f'/receiving/{received.pk}/',
+            f'/receiving/{ordered.pk}/receive/', '/receiving/new/', '/receiving/restock/',
+        ]
+        for url in pages:
+            body = self.client.get(url).content.decode()
+            for old in ('Deliveries', 'New delivery', 'Void delivery', 'Add to delivery',
+                        'Start delivery', 'Last delivery', 'this delivery'):
+                self.assertNotIn(old, body, f'{old!r} on {url}')

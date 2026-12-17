@@ -87,7 +87,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
     <form class="rcv-qa" id="rcv-qa" novalidate hidden aria-labelledby="rcv-qa-h">
       <div class="rcv-qa-head">
         <h3 id="rcv-qa-h">New product</h3>
-        <span class="rcv-muted">Cost and stock come from this delivery. Photo, reorder level and extra units: Products page.</span>
+        <span class="rcv-muted">Cost and stock come from this purchase order. Photo, reorder level and extra units: Products page.</span>
       </div>
       <div class="rcv-qa-grid">
         <div class="form-group">
@@ -123,7 +123,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
       <div class="rcv-err" data-qa-err="__all__" role="alert"></div>
       <div class="rcv-qa-actions">
         <button type="button" class="btn btn-ghost" id="rcv-qa-cancel">Cancel</button>
-        <button type="submit" class="btn btn-primary" id="rcv-qa-save"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add to delivery</button>
+        <button type="submit" class="btn btn-primary" id="rcv-qa-save"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add to purchase order</button>
       </div>
     </form>
     {% endif %}
@@ -322,7 +322,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
   });
   document.addEventListener('click', e => { if (!e.target.closest('.rcv-find')) closeResults(); });
 
-  // ── Quick add: a new product straight onto this delivery ──
+  // ── Quick add: a new product straight onto this purchase order ──
   const qa = document.getElementById('rcv-qa');
   const qaOpen = document.getElementById('rcv-qa-open');
   function openQuickAdd(term = '') {
@@ -444,9 +444,9 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
   if (initial.length) find.focus();
 })();
 
-// The modal: the New delivery button opens it; Cancel and × close it. Entries are kept
+// The modal: the New purchase order button opens it; Cancel and × close it. Entries are kept
 // until the page is left, so closing by mistake loses nothing. Opened from a link
-// (/receiving/new/?…), closing puts the address back to the deliveries list.
+// (/receiving/new/?…), closing puts the address back to the purchase orders list.
 (() => {
   const modal = document.getElementById('modal-new-delivery');
   const LIST = "{% url 'receiving:delivery_list' %}";

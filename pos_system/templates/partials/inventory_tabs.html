@@ -1,9 +1,9 @@
-{# Tab bar for the Inventory module: Receiving (deliveries, restock, suppliers), Stock (losses, counts, expiring), Products, Categories. #}
+{# Tab bar for the Inventory module: Receiving (purchase orders, restock, suppliers), Stock (losses, counts, expiring), Products, Categories. #}
 {% with url_name=request.resolver_match.url_name app=request.resolver_match.app_name %}
 <nav class="module-tabs" aria-label="Inventory">
   {% if user.profile.can_access_receiving %}
   <a href="{% url 'receiving:delivery_list' %}" class="module-tab{% if url_name == 'delivery_list' or url_name == 'delivery_detail' or url_name == 'new_delivery' %} is-on{% endif %}"{% if url_name == 'delivery_list' or url_name == 'new_delivery' %} aria-current="page"{% endif %}>
-    <i class="bi bi-truck" aria-hidden="true"></i>Deliveries
+    <i class="bi bi-truck" aria-hidden="true"></i>Purchase orders
   </a>
   <a href="{% url 'receiving:restock_list' %}" class="module-tab{% if url_name == 'restock_list' %} is-on{% endif %}"{% if url_name == 'restock_list' %} aria-current="page"{% endif %}>
     <i class="bi bi-cart-plus" aria-hidden="true"></i>Restock list{% if reorder_count %} <span class="nav-badge fig">{{ reorder_count }}</span>{% endif %}

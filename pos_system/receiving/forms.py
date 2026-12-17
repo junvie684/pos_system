@@ -156,7 +156,7 @@ def parse_lines(data):
         if product is None:
             errors[f'lines-{i}-product'] = ['Unknown product.']
         elif product.pk in seen:
-            errors[f'lines-{i}-product'] = ['This product is already on the delivery.']
+            errors[f'lines-{i}-product'] = ['This product is already on the purchase order.']
         if quantity is None:
             errors[f'lines-{i}-quantity'] = [QTY_ERROR]
         if unit_cost is None:

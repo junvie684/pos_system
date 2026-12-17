@@ -26,7 +26,7 @@ class DeliveryLineInline(admin.TabularInline):
 
 @admin.register(Delivery)
 class DeliveryAdmin(AllStoresAdminMixin, admin.ModelAdmin):
-    list_display    = ('delivered_on', 'supplier', 'receipt_number', 'recorded_by', 'voided_at')
+    list_display    = ('po_number', 'status', 'delivered_on', 'supplier', 'receipt_number', 'recorded_by', 'voided_at')
     readonly_fields = ('tenant_id',)
     inlines         = [DeliveryLineInline]
 

@@ -96,7 +96,7 @@ class NewDeliveryTests(TestCase):
 
     def test_rejects_duplicate_product(self):
         data = self.post(delivery_post(self.supplier, [(self.soap, 1, '1.00'), (self.soap, 2, '1.00')])).json()
-        self.assertEqual(data['errors']['lines-1-product'], ['This product is already on the delivery.'])
+        self.assertEqual(data['errors']['lines-1-product'], ['This product is already on the purchase order.'])
         self.assertNothingSaved()
 
     def test_rejects_other_store_and_inactive(self):

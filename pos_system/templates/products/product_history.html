@@ -93,8 +93,8 @@
   </div>
 </section>
 
-<section class="card table-card" aria-labelledby="ph-deliveries-h" style="margin-top:16px;">
-  <div class="sec-head"><div><h2 id="ph-deliveries-h">Deliveries</h2><p class="panel-sub">The latest 20 supplier deliveries of this product.</p></div></div>
+<section class="card table-card" aria-labelledby="ph-orders-h" style="margin-top:16px;">
+  <div class="sec-head"><div><h2 id="ph-orders-h">Purchase orders</h2><p class="panel-sub">The latest 20 supplier purchase orders of this product.</p></div></div>
   <div class="table-wrap">
     <table class="ph-table">
       <thead>
@@ -109,14 +109,14 @@
       <tbody>
         {% for line in deliveries %}
         <tr>
-          <td class="period fig">{% if user.profile.can_access_receiving %}<a href="{% url 'receiving:delivery_detail' line.delivery_id %}">{{ line.delivery.delivered_on|date:"M d, Y" }}</a>{% else %}{{ line.delivery.delivered_on|date:"M d, Y" }}{% endif %}</td>
+          <td class="period fig">{% if user.profile.can_access_receiving %}<a href="{% url 'receiving:delivery_detail' line.delivery_id %}">{{ line.delivery.po_label }}</a> {{ line.delivery.delivered_on|date:"M d, Y" }}{% else %}{{ line.delivery.delivered_on|date:"M d, Y" }}{% endif %}</td>
           <td>{{ line.delivery.supplier.name }}</td>
           <td class="num fig">{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</td>
           <td class="num fig">₱{{ line.unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %} per {{ line.unit_name }}{% endif %}</td>
           <td>{% if line.delivery.is_voided %}<span class="badge badge-red">Voided</span>{% endif %}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="5" class="empty-cell"><i class="bi bi-truck" aria-hidden="true"></i>No deliveries recorded for this product yet.</td></tr>
+        <tr><td colspan="5" class="empty-cell"><i class="bi bi-truck" aria-hidden="true"></i>No purchase orders recorded for this product yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>

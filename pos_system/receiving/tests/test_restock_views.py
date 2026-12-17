@@ -75,7 +75,7 @@ class RestockViewTests(TestCase):
         resp = self.client.get('/receiving/restock/')
         self.assertContains(resp, f'/receiving/new/?supplier={self.acme.pk}&amp;restock=1')
         self.assertNotContains(resp, f'supplier={self.bolt.pk}&amp;restock')
-        self.assertContains(resp, 'Start delivery', count=1)
+        self.assertContains(resp, 'Start purchase order', count=1)
 
     def test_empty_state(self):
         Product.all_objects.update(stock=100)

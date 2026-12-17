@@ -123,15 +123,15 @@
 
   {% if can_void %}
   <div class="rcv-box" style="margin-top:16px;">
-    <h2>Void this delivery</h2>
-    <p class="rcv-muted" style="margin-bottom:8px;">Takes its items back off stock and keeps the record, marked voided. Re-enter the delivery afterwards if it was a typo.</p>
-    <form method="post" action="{% url 'receiving:void_delivery' delivery.pk %}" class="rcv-void" onsubmit="return confirm('Void this delivery and take its items back off stock?');">
+    <h2>Void this purchase order</h2>
+    <p class="rcv-muted" style="margin-bottom:8px;">Takes its items back off stock and keeps the record, marked voided. Re-enter the purchase order afterwards if it was a typo.</p>
+    <form method="post" action="{% url 'receiving:void_delivery' delivery.pk %}" class="rcv-void" onsubmit="return confirm('Void this purchase order and take its items back off stock?');">
       {% csrf_token %}
       <div class="form-group">
         <label class="form-label" for="void-reason">Reason <span class="req">required</span></label>
         <input type="text" id="void-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Entered twice, wrong quantity">
       </div>
-      <button type="submit" class="btn btn-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> Void delivery</button>
+      <button type="submit" class="btn btn-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> Void purchase order</button>
     </form>
   </div>
   {% endif %}
