@@ -243,7 +243,7 @@ class ProductTableProfitTests(TestCase):
 class StaleEditTests(TestCase):
     """An edit window opened before a delivery or sale can't silently undo it."""
     databases = {'default', 'archive'}
-    STALE = ("This product's stock or cost changed since you opened it (a delivery or sale). "
+    STALE = ("This product's stock or cost changed since you opened it (a purchase order received or a sale). "
              "Reload and try again.")
 
     def setUp(self):

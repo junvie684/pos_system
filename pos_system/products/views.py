@@ -161,7 +161,7 @@ def _cost_text(cost):
     return format(cost, 'f')
 
 
-STALE_EDIT_MESSAGE = ("This product's stock or cost changed since you opened it (a delivery or sale). "
+STALE_EDIT_MESSAGE = ("This product's stock or cost changed since you opened it (a purchase order received or a sale). "
                       "Reload and try again.")
 
 

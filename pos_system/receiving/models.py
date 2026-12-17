@@ -102,10 +102,6 @@ class Delivery(TenantModel):
     def is_voided(self):
         return self.voided_at is not None
 
-    @property
-    def total_cost(self):
-        return sum((line.line_total for line in self.lines.all()), Decimal('0.00'))
-
 
 class DeliveryLine(TenantModel):
     delivery      = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name='lines')

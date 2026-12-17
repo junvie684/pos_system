@@ -251,9 +251,7 @@ class POViewTests(TestCase):
         self.assertEqual(self.client.get(f'/receiving/{received.pk}/edit/').status_code, 404)
         data = delivery_post(self.supplier, [(self.soap, 1, '1.00')])
         resp = self.client.post(f'/receiving/{received.pk}/edit/', data, **AJAX)
-        self.assertIn(resp.status_code, (404, 200))
-        if resp.status_code == 200:
-            self.assertFalse(resp.json()['success'])
+        self.assertEqual(resp.status_code, 404)
         self.assertEqual([l.product_id for l in self.lines(received)], [self.rice.pk])
 
     # ── Cancel ──

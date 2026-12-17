@@ -39,10 +39,8 @@ class DeliveryModelTests(TestCase):
         self.soap = make_product(self.tenant, 'Soap')
         self.rice = make_product(self.tenant, 'Rice')
 
-    def test_total_cost_and_voided_flag(self):
+    def test_voided_flag(self):
         d = make_delivery(self.tenant, self.supplier, [(self.soap, 3, '10.00'), (self.rice, 2, '2.50')])
-        with tenant_context(self.tenant.id):   # related rows are store-scoped
-            self.assertEqual(d.total_cost, Decimal('35.00'))
         self.assertFalse(d.is_voided)
         d.voided_at = timezone.now()
         self.assertTrue(d.is_voided)

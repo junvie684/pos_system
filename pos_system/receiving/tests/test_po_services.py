@@ -63,6 +63,21 @@ class POServiceTests(TestCase):
         self.assertEqual(ev.kind, 'created')
         self.assertEqual(ev.data, {'lines': [[self.cola.pk, 'Case', 24, '1350.00']]})
 
+    def test_latest_line_breaks_same_day_ties_by_when_received(self):
+        from receiving.services import latest_line
+        first, second = self.order(), self.order()      # first is ordered first ...
+        self.receive(second, 24, '1350.00')
+        self.receive(first, 24, '1400.00')              # ... but received last, same date
+        self.assertEqual(latest_line(self.cola), first.lines.get())
+
+    def test_receive_order_with_a_line_missing_is_a_clean_error(self):
+        o = self.order()
+        with self.assertRaises(ReceivingError) as ctx:
+            receive_order(o, received={}, delivered_on=date(2026, 12, 1), receipt_number='',
+                          notes='', user=self.user)
+        self.assertIn('changed while you were receiving', ctx.exception.errors['__all__'][0])
+        self.assertEqual(Delivery.all_objects.get(pk=o.pk).status, Delivery.ORDERED)
+
     def test_edit_order_logs_before_and_after(self):
         o = self.order()
         edit_order(o, supplier=self.supplier, lines=[(self.cola, None, 10, D('50.00'))],

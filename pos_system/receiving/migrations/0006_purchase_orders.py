@@ -126,10 +126,6 @@ class Migration(migrations.Migration):
             field=models.PositiveIntegerField(validators=[django.core.validators.MinValueValidator(0)]),
         ),
         migrations.RunPython(number_existing_deliveries, migrations.RunPython.noop),
-        migrations.AddConstraint(
-            model_name='delivery',
-            constraint=models.UniqueConstraint(models.F('tenant_id'), models.F('po_number'), name='receiving_po_number_per_store'),
-        ),
         migrations.AddField(
             model_name='purchaseevent',
             name='order',

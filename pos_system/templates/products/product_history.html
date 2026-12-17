@@ -125,7 +125,7 @@
 
 {% if product.track_batches or batches %}
 <section class="card table-card" aria-labelledby="ph-batches-h" style="margin-top:16px;">
-  <div class="sec-head"><div><h2 id="ph-batches-h">Batches</h2><p class="panel-sub">Stock held by delivery. The till sells the soonest-expiring batch first; expired batches are never sold.{% if not product.track_batches %} Tracking is off, so these are not being updated.{% endif %}</p></div></div>
+  <div class="sec-head"><div><h2 id="ph-batches-h">Batches</h2><p class="panel-sub">Stock held by purchase order. The till sells the soonest-expiring batch first; expired batches are never sold.{% if not product.track_batches %} Tracking is off, so these are not being updated.{% endif %}</p></div></div>
   <div class="table-wrap">
     <table class="ph-table">
       <thead>

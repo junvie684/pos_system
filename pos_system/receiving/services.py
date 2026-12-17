@@ -17,7 +17,7 @@ from products.models import Product
 from .forms import BASE_CHANGED
 from .models import Delivery, DeliveryLine, cost_per_base, log_event, received_lines
 
-LATEST_FIRST = ('-delivery__delivered_on', '-delivery__recorded_at', '-pk')
+LATEST_FIRST = ('-delivery__delivered_on', '-delivery__received_at', '-pk')
 
 
 FOUR_PLACES = Decimal('0.0001')
@@ -146,6 +146,9 @@ def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
             raise ReceivingError({'__all__': ['This purchase order was already received or cancelled.']})
         lines = list(DeliveryLine.all_objects.filter(delivery=order).order_by('pk'))
         products = _locked_products(order.tenant_id, [l.product_id for l in lines])
+        if any(line.pk not in received for line in lines):
+            raise ReceivingError({'__all__': ['This purchase order changed while you were receiving it. '
+                                              'Open it again.']})
         for line in lines:
             quantity, _ = received[line.pk]
             key = f'line-{line.pk}-quantity'
