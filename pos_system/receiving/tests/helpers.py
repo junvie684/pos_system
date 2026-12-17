@@ -13,9 +13,10 @@ def make_delivery(tenant, supplier, lines, user=None, delivered_on=None, receipt
     """Rows only: doesn't touch stock or cost. lines: [(product, qty, unit_cost)]."""
     delivery = Delivery.all_objects.create(
         tenant_id=tenant.id, supplier=supplier, delivered_on=delivered_on or date.today(),
-        receipt_number=receipt_number, recorded_by=user,
+        receipt_number=receipt_number, recorded_by=user, status=Delivery.RECEIVED,
     )
     for product, qty, cost in lines:
         DeliveryLine.all_objects.create(tenant_id=tenant.id, delivery=delivery, product=product,
-                                        quantity=qty, unit_cost=Decimal(str(cost)))
+                                        quantity=qty, unit_cost=Decimal(str(cost)),
+                                        ordered_quantity=qty, ordered_unit_cost=Decimal(str(cost)))
     return delivery
