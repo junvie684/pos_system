@@ -450,6 +450,9 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
 (() => {
   const modal = document.getElementById('modal-new-delivery');
   const LIST = "{% url 'receiving:delivery_list' %}";
+  // Editing a PO: closing goes back to that PO, so this edit modal is never reopened
+  // as if it were a new one (the topbar button is then a plain link to a fresh form).
+  const EDIT_CLOSE_TO = {% if editing %}"{% url 'receiving:delivery_detail' editing.pk %}"{% else %}null{% endif %};
   window.openNewDelivery = () => {
     modal.classList.add('open');
     document.body.style.overflow = 'hidden';
@@ -459,6 +462,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
   window.closeNewDelivery = () => {
     modal.classList.remove('open');
     document.body.style.overflow = '';
+    if (EDIT_CLOSE_TO) { window.location.href = EDIT_CLOSE_TO; return; }
     if (location.pathname !== LIST) history.replaceState(null, '', LIST);
   };
   document.querySelectorAll('[data-open-new-delivery]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); openNewDelivery(); }));

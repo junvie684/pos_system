@@ -3,7 +3,7 @@
 {% block page_title %}Inventory{% endblock %}
 
 {% block topbar_actions %}
-  <a href="{% url 'receiving:new_delivery' %}" class="btn btn-primary" data-open-new-delivery>
+  <a href="{% url 'receiving:new_delivery' %}" class="btn btn-primary"{% if not editing %} data-open-new-delivery{% endif %}>
     <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">New purchase order</span>
   </a>
 {% endblock %}

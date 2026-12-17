@@ -327,3 +327,15 @@ class POViewTests(TestCase):
         errors = self.client.post(f'/receiving/{order.pk}/edit/', data, **AJAX).json()['errors']
         self.assertIn('lines-0-unit', errors)
         self.assertEqual([(l.unit_id, l.ordered_quantity) for l in self.lines(order)], [(case.pk, 2)])
+
+    def test_edit_modal_is_not_reused_for_a_new_po(self):
+        # On the edit page, closing the modal leaves for the PO's page, and the
+        # New purchase order button is a plain link to a fresh form, not this modal.
+        order = self.order()
+        resp = self.client.get(f'/receiving/{order.pk}/edit/')
+        self.assertContains(resp, f'const EDIT_CLOSE_TO = "/receiving/{order.pk}/";')
+        self.assertNotContains(resp, 'btn-primary" data-open-new-delivery>')
+        self.assertContains(resp, 'href="/receiving/new/"')
+        listed = self.client.get('/receiving/')
+        self.assertContains(listed, 'btn-primary" data-open-new-delivery>')
+        self.assertContains(listed, 'const EDIT_CLOSE_TO = null;')
