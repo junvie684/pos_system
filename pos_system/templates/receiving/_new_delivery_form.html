@@ -1,7 +1,9 @@
 {% comment %}
-New delivery form, shown in a modal on the Deliveries page.
-Needs: suppliers_for_new, selected_supplier, initial_lines, is_manager, open_new_delivery,
-can_quick_add and categories (the quick-add product panel).
+New purchase order form, shown in a modal on the purchase order list. Save as ordered
+places the PO; Receive now records goods that already arrived (and shows the received-on
+date, invoice / DR # and batch fields). With editing (an ordered PO) it edits that PO.
+Needs: suppliers_for_new, selected_supplier, initial_lines, initial_notes, editing,
+is_manager, open_new_delivery, can_quick_add and categories (the quick-add product panel).
 {% endcomment %}
 <style>
   .rcv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; }
@@ -30,12 +32,14 @@ can_quick_add and categories (the quick-add product panel).
   .rcv-qa-check { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
   .rcv-qa-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
   .rcv-modal .modal-body { padding: 0; }
+  .rcv-modal:not(.is-receiving) .rcv-receive-only,
+  .rcv-modal:not(.is-receiving) .rcv-batch-fields { display: none; }
 </style>
 
 <div class="modal-backdrop" id="modal-new-delivery" role="dialog" aria-modal="true" aria-labelledby="rcv-modal-title"{% if open_new_delivery %} data-open="1"{% endif %}>
   <div class="modal-box rcv-modal">
     <div class="modal-header">
-      <span class="modal-title" id="rcv-modal-title"><i class="bi bi-truck" aria-hidden="true"></i> New delivery</span>
+      <span class="modal-title" id="rcv-modal-title"><i class="bi bi-truck" aria-hidden="true"></i> {% if editing %}Edit {{ editing.po_label }}{% else %}New purchase order{% endif %}</span>
       <button type="button" class="modal-close" onclick="closeNewDelivery()" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
     </div>
     <div class="modal-body table-card">
@@ -50,20 +54,20 @@ can_quick_add and categories (the quick-add product panel).
         {% if not suppliers_for_new %}<div class="rcv-muted">No suppliers yet.{% if is_manager %} <a href="{% url 'receiving:add_supplier' %}">Add one</a> first.{% else %} Ask a manager to add one.{% endif %}</div>{% endif %}
         <div class="rcv-err" data-err="supplier" role="alert"></div>
       </div>
-      <div class="form-group">
-        <label class="form-label" for="rcv-date">Delivery date <span class="req">required</span></label>
+      <div class="form-group rcv-receive-only">
+        <label class="form-label" for="rcv-date">Received on <span class="req">required</span></label>
         <input type="date" id="rcv-date" name="delivered_on" class="form-control fig" value="{% now 'Y-m-d' %}" max="{% now 'Y-m-d' %}">
         <div class="rcv-err" data-err="delivered_on" role="alert"></div>
       </div>
-      <div class="form-group">
-        <label class="form-label" for="rcv-receipt">Receipt number <span class="req">optional</span></label>
+      <div class="form-group rcv-receive-only">
+        <label class="form-label" for="rcv-receipt">Invoice / DR # <span class="req">optional</span></label>
         <input type="text" id="rcv-receipt" name="receipt_number" class="form-control fig" maxlength="60" autocomplete="off">
         <div class="rcv-err" data-err="receipt_number" role="alert"></div>
       </div>
     </div>
     <div class="form-group">
       <label class="form-label" for="rcv-notes">Notes <span class="req">optional</span></label>
-      <textarea id="rcv-notes" name="notes" class="form-control" rows="2" placeholder="{% if is_manager %}Anything worth remembering about this delivery{% else %}Items on the receipt that aren't in the system yet, damaged goods…{% endif %}"></textarea>
+      <textarea id="rcv-notes" name="notes" class="form-control" rows="2" placeholder="{% if is_manager %}Anything worth remembering about this order{% else %}Items on the receipt that aren't in the system yet, damaged goods…{% endif %}">{{ initial_notes }}</textarea>
     </div>
   </form>
 
@@ -138,7 +142,7 @@ can_quick_add and categories (the quick-add product panel).
         </tr>
       </thead>
       <tbody id="rcv-tbody">
-        <tr id="rcv-empty"><td colspan="6" class="empty-cell"><i class="bi bi-upc-scan" aria-hidden="true"></i>No items yet. Scan the first item on the receipt.</td></tr>
+        <tr id="rcv-empty"><td colspan="6" class="empty-cell"><i class="bi bi-upc-scan" aria-hidden="true"></i>No items yet. Scan or search the first item.</td></tr>
       </tbody>
       <tfoot>
         <tr class="rcv-total"><td colspan="4">Total <span class="rcv-muted">(check it against the receipt)</span></td><td class="fig" id="rcv-total" style="text-align:right;">₱0.00</td><td></td></tr>
@@ -147,8 +151,14 @@ can_quick_add and categories (the quick-add product panel).
   </div>
 
       <div class="rcv-actions">
+        <span class="rcv-muted rcv-receive-only" style="margin-right:auto;">Check the received-on date, invoice / DR # and expiry dates, then confirm.</span>
         <button type="button" class="btn btn-ghost" onclick="closeNewDelivery()">Cancel</button>
-        <button type="button" class="btn btn-primary" id="rcv-save"><i class="bi bi-check-lg" aria-hidden="true"></i> Save delivery</button>
+        {% if editing %}
+        <button type="button" class="btn btn-primary" data-rcv-action="order"><i class="bi bi-check-lg" aria-hidden="true"></i> Save changes</button>
+        {% else %}
+        <button type="button" class="btn btn-ghost" data-rcv-action="receive"><i class="bi bi-box-seam" aria-hidden="true"></i> <span>Receive now</span></button>
+        <button type="button" class="btn btn-primary" data-rcv-action="order"><i class="bi bi-check-lg" aria-hidden="true"></i> Save as ordered</button>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -159,13 +169,14 @@ can_quick_add and categories (the quick-add product panel).
 (() => {
   const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
   const LOOKUP = "{% url 'receiving:product_lookup' %}";
-  const SAVE = "{% url 'receiving:new_delivery' %}";
+  const SAVE = "{% if editing %}{% url 'receiving:edit_order' editing.pk %}{% else %}{% url 'receiving:new_delivery' %}{% endif %}";
   const QUICK_ADD = {% if can_quick_add %}"{% url 'receiving:quick_add_product' %}"{% else %}null{% endif %};
   const tbody = document.getElementById('rcv-tbody');
   const empty = document.getElementById('rcv-empty');
   const find = document.getElementById('rcv-find');
   const results = document.getElementById('rcv-results');
-  const saveBtn = document.getElementById('rcv-save');
+  const saveBtns = [...document.querySelectorAll('[data-rcv-action]')];
+  const box = document.querySelector('.rcv-modal');
   const lines = [];   // {product, row}
 
   const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -375,16 +386,26 @@ can_quick_add and categories (the quick-add product panel).
     if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
-  saveBtn.addEventListener('click', async () => {
-    if (saveBtn.disabled) return;
+  // Receive now first shows the received-on date, invoice / DR # and batch fields, and
+  // becomes "Confirm received"; pressing it again saves. Save as ordered ignores them.
+  async function save(action, btn) {
+    if (btn.disabled) return;
+    if (action === 'receive' && !box.classList.contains('is-receiving')) {
+      box.classList.add('is-receiving');
+      btn.querySelector('span').textContent = 'Confirm received';
+      btn.classList.replace('btn-ghost', 'btn-primary');
+      document.getElementById('rcv-date').focus();
+      return;
+    }
     clearErrors();
     const fd = new FormData(document.getElementById('rcv-form'));
+    fd.append('action', action);
     fd.append('lines-TOTAL_FORMS', String(lines.length));
     lines.forEach(({ product, row }, i) => {
       fd.append(`lines-${i}-product`, product.id);
       fd.append(`lines-${i}-unit`, row.querySelector('.rcv-unit')?.value || '');
       // The base unit the line was built in: refused if the product's base changed since.
-      fd.append(`lines-${i}-base`, product.base_unit);
+      fd.append(`lines-${i}-base`, product.order_base || product.base_unit);
       fd.append(`lines-${i}-quantity`, row.querySelector('.rcv-qty').value);
       fd.append(`lines-${i}-unit_cost`, row.querySelector('.rcv-cost').value);
       if (product.track_batches) {
@@ -392,7 +413,7 @@ can_quick_add and categories (the quick-add product panel).
         fd.append(`lines-${i}-batch_number`, row.querySelector('.rcv-batch').value);
       }
     });
-    saveBtn.disabled = true;   // one click, one delivery
+    saveBtns.forEach(b => { b.disabled = true; });   // one click, one order
     try {
       const res = await fetch(SAVE, { method: 'POST', body: fd, credentials: 'same-origin',
                                       headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': CSRF } });
@@ -400,15 +421,16 @@ can_quick_add and categories (the quick-add product panel).
       const data = await res.json();
       if (data.success) { window.location.href = data.redirect; return; }
       showErrors(data.errors);
-      saveBtn.disabled = false;
+      saveBtns.forEach(b => { b.disabled = false; });
     } catch (err) {
-      saveBtn.disabled = false;
+      saveBtns.forEach(b => { b.disabled = false; });
       window.showToast ? showToast(err.message, 'error') : alert(err.message);
     }
-  });
+  }
+  saveBtns.forEach(btn => btn.addEventListener('click', () => save(btn.dataset.rcvAction, btn)));
 
-  // Lines handed over by the restock list's "Start delivery". Nothing is saved
-  // until Save is pressed, so the receiver adjusts them to what actually arrived.
+  // Lines handed over by the restock list, or an ordered PO being edited. Nothing is
+  // saved until a save button is pressed.
   const initial = JSON.parse(document.getElementById('rcv-initial').textContent);
   initial.forEach(p => {
     addProduct(p);
@@ -416,6 +438,7 @@ can_quick_add and categories (the quick-add product panel).
     line.row.querySelector('.rcv-qty').value = p.quantity;
     const sel = line.row.querySelector('.rcv-unit');
     if (sel && 'unit' in p) { sel.value = p.unit === null ? '' : String(p.unit); resetCost(line); }
+    if ('unit_cost' in p) line.row.querySelector('.rcv-cost').value = p.unit_cost;   // an edited PO's price
     refresh(line);
   });
   if (initial.length) find.focus();

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Delivery from {{ delivery.supplier.name }} — POS{% endblock %}
+{% block title %}{{ delivery.po_label }} from {{ delivery.supplier.name }} — POS{% endblock %}
 {% block page_title %}Inventory{% endblock %}
 
 {% block content %}
@@ -14,17 +14,44 @@
   .rcv-void { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .rcv-void .form-group { margin: 0; flex: 1 1 260px; }
   .rcv-muted { color: var(--ink-3); }
+  .rcv-box.is-cancelled { background: var(--paper-2); }
+  .rcv-po-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 16px; }
+  .rcv-diff { color: var(--amber-ink, var(--red-ink)); font-weight: 600; }
+  .rcv-history { padding: 0 20px 16px; }
+  .rcv-history h2 { font-size: 15px; font-weight: 700; margin: 8px 0; }
 </style>
 
 <div class="card table-card">
   {% include 'partials/inventory_tabs.html' %}
 
+  {% with user_ordered=delivery.ordered_by user_received=delivery.received_by|default:delivery.recorded_by %}
   <dl class="rcv-head">
+    <div><dt>PO #</dt><dd class="fig">{{ delivery.po_label|default:"—" }}
+      {% if delivery.status == 'ordered' %}<span class="badge badge-amber">Ordered</span>{% elif delivery.status == 'received' %}<span class="badge badge-green">Received</span>{% elif delivery.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>{% else %}<span class="badge badge-red">Voided</span>{% endif %}</dd></div>
     <div><dt>Supplier</dt><dd>{{ delivery.supplier.name }}</dd></div>
-    <div><dt>Delivery date</dt><dd class="fig">{{ delivery.delivered_on|date:"M d, Y" }}</dd></div>
-    <div><dt>Receipt number</dt><dd class="fig">{{ delivery.receipt_number|default:"—" }}</dd></div>
-    <div><dt>Received by</dt><dd>{% if delivery.recorded_by %}{{ delivery.recorded_by.get_full_name|default:delivery.recorded_by.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ delivery.recorded_at|date:"M d, Y g:i A" }}</span></dd></div>
+    <div><dt>Payment term</dt><dd>{{ delivery.supplier.payment_term|default:"Not set" }}</dd></div>
+    <div><dt>Ordered</dt><dd>{% if user_ordered %}{{ user_ordered.get_full_name|default:user_ordered.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ delivery.ordered_at|date:"M d, Y · g:i A" }}</span></dd></div>
+    {% if received %}
+    <div><dt>Received on</dt><dd class="fig">{{ delivery.delivered_on|date:"M d, Y"|default:"—" }}</dd></div>
+    <div><dt>Invoice / DR #</dt><dd class="fig">{{ delivery.receipt_number|default:"—" }}</dd></div>
+    <div><dt>Received by</dt><dd>{% if user_received %}{{ user_received.get_full_name|default:user_received.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ delivery.received_at|default:delivery.recorded_at|date:"M d, Y g:i A" }}</span></dd></div>
+    {% endif %}
   </dl>
+  {% endwith %}
+
+  {% if is_ordered %}
+  <div class="rcv-po-actions">
+    <a href="{% url 'receiving:receive_order' delivery.pk %}" class="btn btn-primary"><i class="bi bi-box-seam" aria-hidden="true"></i> Receive</a>
+    <a href="{% url 'receiving:edit_order' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+  </div>
+  {% endif %}
+
+  {% if delivery.status == 'cancelled' %}
+  <div class="rcv-box is-cancelled" role="status">
+    <h2><span class="badge badge-gray">Cancelled</span> by {% if delivery.cancelled_by %}{{ delivery.cancelled_by.get_full_name|default:delivery.cancelled_by.username }}{% else %}—{% endif %} on {{ delivery.cancelled_at|date:"M d, Y g:i A" }}</h2>
+    <p>Reason: {{ delivery.cancel_reason }}</p>
+  </div>
+  {% endif %}
 
   {% if delivery.is_voided %}
   <div class="rcv-box is-voided" role="status">
@@ -59,25 +86,37 @@
       <thead>
         <tr>
           <th scope="col">Product</th>
-          <th scope="col" style="text-align:right;">Quantity</th>
-          <th scope="col" style="text-align:right;">Unit cost</th>
+          <th scope="col" style="text-align:right;">Ordered</th>
+          {% if received %}<th scope="col" style="text-align:right;">Received</th>{% endif %}
+          <th scope="col" style="text-align:right;">Ordered price</th>
+          {% if received %}
+          <th scope="col" style="text-align:right;">Actual price</th>
           <th scope="col" style="text-align:right;">Previous cost</th>
+          {% endif %}
           <th scope="col" style="text-align:right;">Line total</th>
         </tr>
       </thead>
       <tbody>
         {% for line in lines %}
         <tr>
-          <td><a href="{% url 'receiving:delivery_list' %}?product={{ line.product_id }}" title="All deliveries of {{ line.product.name }}">{{ line.product.name }}</a>{% if line.batch %}<div class="rcv-muted">Batch {{ line.batch.batch_number }}{% if line.batch.expiry_date %} · expires {{ line.batch.expiry_date|date:"M j, Y" }}{% endif %}</div>{% endif %}</td>
-          <td class="fig" style="text-align:right;">{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}<div class="rcv-muted">= {{ line.base_quantity }} {{ line.product.base_unit }}s</div>{% endif %}</td>
-          <td class="fig" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
+          <td><a href="{% url 'receiving:delivery_list' %}?product={{ line.product_id }}" title="All purchase orders of {{ line.product.name }}">{{ line.product.name }}</a>{% if line.batch %}<div class="rcv-muted">Batch {{ line.batch.batch_number }}{% if line.batch.expiry_date %} · expires {{ line.batch.expiry_date|date:"M j, Y" }}{% endif %}</div>{% endif %}</td>
+          <td class="fig" style="text-align:right;">{{ line.ordered_quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</td>
+          {% if received %}
+          <td class="fig{% if line.quantity != line.ordered_quantity %} rcv-diff{% endif %}" style="text-align:right;">{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}<div class="rcv-muted">= {{ line.base_quantity }} {{ line.product.base_unit }}s</div>{% endif %}</td>
+          {% endif %}
+          <td class="fig" style="text-align:right;">{% if line.ordered_unit_cost is None %}—{% else %}₱{{ line.ordered_unit_cost|floatformat:"2g" }}{% endif %}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
+          {% if received %}
+          <td class="fig{% if line.unit_cost != line.ordered_unit_cost %} rcv-diff{% endif %}" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
           <td class="fig" style="text-align:right;">{% if line.previous_cost is None %}—{% else %}₱{{ line.previous_cost|floatformat:"2g" }}{% endif %}</td>
           <td class="fig" style="text-align:right;">₱{{ line.line_total|floatformat:"2g" }}</td>
+          {% else %}
+          <td class="fig" style="text-align:right;">{% if line.ordered_total is None %}—{% else %}₱{{ line.ordered_total|floatformat:"2g" }}{% endif %}</td>
+          {% endif %}
         </tr>
         {% endfor %}
       </tbody>
       <tfoot>
-        <tr><td colspan="4"><strong>Total</strong></td><td class="fig" style="text-align:right;"><strong>₱{{ total|floatformat:"2g" }}</strong></td></tr>
+        <tr><td colspan="{% if received %}6{% else %}3{% endif %}"><strong>Total{% if not received %} (expected){% endif %}</strong></td><td class="fig" style="text-align:right;"><strong>₱{% if received %}{{ total|floatformat:"2g" }}{% else %}{{ ordered_total|floatformat:"2g" }}{% endif %}</strong></td></tr>
       </tfoot>
     </table>
   </div>
@@ -97,6 +136,42 @@
   </div>
   {% endif %}
 
-  <div style="padding: 0 20px 16px;"><a href="{% url 'receiving:delivery_list' %}" class="btn btn-ghost"><i class="bi bi-arrow-left" aria-hidden="true"></i> All deliveries</a></div>
+  {% if can_cancel %}
+  <div class="rcv-box" style="margin-top:16px;">
+    <h2>Cancel this purchase order</h2>
+    <p class="rcv-muted" style="margin-bottom:8px;">For goods that won't come. Nothing was added to stock, so nothing changes there; the order is kept, marked cancelled.</p>
+    <form method="post" action="{% url 'receiving:cancel_order' delivery.pk %}" class="rcv-void" onsubmit="return confirm('Cancel {{ delivery.po_label }}?');">
+      {% csrf_token %}
+      <div class="form-group">
+        <label class="form-label" for="cancel-reason">Reason <span class="req">required</span></label>
+        <input type="text" id="cancel-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Supplier out of stock">
+      </div>
+      <button type="submit" class="btn btn-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> Cancel order</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <section class="rcv-history" aria-labelledby="rcv-history-h">
+    <h2 id="rcv-history-h">History</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Note</th></tr></thead>
+        <tbody>
+          {% for event in events %}
+          <tr>
+            <td class="fig">{{ event.at|date:"M d, Y · g:i A" }}</td>
+            <td>{% if event.user %}{{ event.user.get_full_name|default:event.user.username }}{% else %}—{% endif %}</td>
+            <td>{{ event.get_kind_display }}</td>
+            <td>{{ event.note|default:"" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="rcv-muted">Nothing recorded.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div style="padding: 0 20px 16px;"><a href="{% url 'receiving:delivery_list' %}" class="btn btn-ghost"><i class="bi bi-arrow-left" aria-hidden="true"></i> All purchase orders</a></div>
 </div>
 {% endblock %}

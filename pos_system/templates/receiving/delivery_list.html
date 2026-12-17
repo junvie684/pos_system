@@ -4,7 +4,7 @@
 
 {% block topbar_actions %}
   <a href="{% url 'receiving:new_delivery' %}" class="btn btn-primary" data-open-new-delivery>
-    <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">New delivery</span>
+    <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">New purchase order</span>
   </a>
 {% endblock %}
 
@@ -14,8 +14,9 @@
   .rcv-filters .form-group { margin: 0; }
   .rcv-filters .form-control { min-height: 36px; height: 36px; font-size: 14px; }
   .rcv-pager { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 20px; }
-  tr.is-voided td { color: var(--ink-3); }
-  tr.is-voided td.strike { text-decoration: line-through; }
+  .rcv-muted { color: var(--ink-3); font-size: 12px; }
+  tr.is-voided td, tr.is-cancelled td { color: var(--ink-3); }
+  tr.is-voided td.strike, tr.is-cancelled td.strike { text-decoration: line-through; }
 </style>
 
 <div class="card table-card">
@@ -27,6 +28,13 @@
       <select id="f-supplier" name="supplier" class="form-control">
         <option value="">All suppliers</option>
         {% for s in suppliers %}<option value="{{ s.pk }}"{% if filters.supplier == s.pk %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-status">Status</label>
+      <select id="f-status" name="status" class="form-control">
+        <option value="">All statuses</option>
+        {% for value, label in statuses %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </div>
     <div class="form-group">
@@ -47,28 +55,31 @@
     <table>
       <thead>
         <tr>
-          <th scope="col">Date</th>
+          <th scope="col">Date / time</th>
           <th scope="col">Supplier</th>
-          <th scope="col">Receipt no.</th>
-          <th scope="col" style="text-align:right;">Items</th>
+          <th scope="col">PO #</th>
+          <th scope="col" style="text-align:right;">Total units</th>
           <th scope="col" style="text-align:right;">Total cost</th>
-          <th scope="col">Received by</th>
-          <th scope="col"><span class="sr-only">Status</span></th>
+          <th scope="col">Status</th>
         </tr>
       </thead>
       <tbody>
         {% for d in deliveries %}
-        <tr{% if d.is_voided %} class="is-voided"{% endif %}>
-          <td class="fig"><a href="{% url 'receiving:delivery_detail' d.pk %}">{{ d.delivered_on|date:"M d, Y" }}</a></td>
+        <tr class="is-{{ d.status }}">
+          <td class="fig"><a href="{% url 'receiving:delivery_detail' d.pk %}">{{ d.ordered_at|date:"M d, Y · g:i A" }}</a></td>
           <td>{{ d.supplier.name }}</td>
-          <td class="fig">{{ d.receipt_number|default:"—" }}</td>
-          <td class="fig" style="text-align:right;">{{ d.item_count }}</td>
-          <td class="fig strike" style="text-align:right;">₱{{ d.total|default:0|floatformat:"2g" }}</td>
-          <td>{% if d.recorded_by %}{{ d.recorded_by.get_full_name|default:d.recorded_by.username }}{% else %}—{% endif %}</td>
-          <td>{% if d.is_voided %}<span class="badge badge-red">Voided</span>{% endif %}</td>
+          <td class="fig"><a href="{% url 'receiving:delivery_detail' d.pk %}">{{ d.po_label|default:"—" }}</a>{% if d.receipt_number %}<div class="rcv-muted">Inv. {{ d.receipt_number }}</div>{% endif %}</td>
+          {% if d.status == 'ordered' or d.status == 'cancelled' %}
+          <td class="fig" style="text-align:right;">{{ d.ordered_units|default:0 }}</td>
+          <td class="fig strike" style="text-align:right;">₱{{ d.ordered_total|default:0|floatformat:"2g" }}</td>
+          {% else %}
+          <td class="fig" style="text-align:right;">{{ d.received_units|default:0 }}</td>
+          <td class="fig strike" style="text-align:right;">₱{{ d.received_total|default:0|floatformat:"2g" }}</td>
+          {% endif %}
+          <td>{% if d.status == 'ordered' %}<span class="badge badge-amber">Ordered</span>{% elif d.status == 'received' %}<span class="badge badge-green">Received</span>{% elif d.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>{% else %}<span class="badge badge-red">Voided</span>{% endif %}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="7" class="empty-cell"><i class="bi bi-truck" aria-hidden="true"></i>{% if raw %}No deliveries match these filters.{% else %}No deliveries yet. Use New delivery when the next one arrives.{% endif %}</td></tr>
+        <tr><td colspan="6" class="empty-cell"><i class="bi bi-truck" aria-hidden="true"></i>{% if raw %}No purchase orders match these filters.{% else %}No purchase orders yet. Use New purchase order to place one, or to record goods that just arrived.{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>

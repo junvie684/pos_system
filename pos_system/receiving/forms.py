@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 from typing import NamedTuple
 
 from django import forms
+from django.db.models import Q
 from django.utils import timezone
 
 from products.models import Product, ProductUnit
@@ -35,26 +36,50 @@ class SupplierForm(forms.ModelForm):
         return name
 
 
-class DeliveryForm(forms.Form):
-    """The delivery's header. Its lines are read by parse_lines."""
-    supplier       = forms.ModelChoiceField(queryset=Supplier.objects.none(),
-                                            error_messages={'invalid_choice': 'Choose a supplier from the list.',
-                                                            'required': 'Choose a supplier.'})
-    delivered_on   = forms.DateField(error_messages={'required': 'Enter the delivery date.'})
+class OrderForm(forms.Form):
+    """A purchase order's header (Save as ordered, Edit). Its lines are read by parse_lines.
+    keep_supplier: a PO's current supplier stays choosable while editing, even if inactive."""
+    supplier = forms.ModelChoiceField(queryset=Supplier.objects.none(),
+                                      error_messages={'invalid_choice': 'Choose a supplier from the list.',
+                                                      'required': 'Choose a supplier.'})
+    notes    = forms.CharField(required=False)
+
+    def __init__(self, *args, keep_supplier=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Built per form so it is scoped to the current store, active suppliers only.
+        suppliers = Q(is_active=True)
+        if keep_supplier is not None:
+            suppliers |= Q(pk=keep_supplier.pk)
+        self.fields['supplier'].queryset = Supplier.objects.filter(suppliers)
+
+
+def _not_future(day):
+    if day > timezone.localdate():
+        raise forms.ValidationError("The received-on date can't be in the future.")
+    return day
+
+
+class DeliveryForm(OrderForm):
+    """Receive now: the order header plus the received-on date and invoice / DR #."""
+    delivered_on   = forms.DateField(error_messages={'required': 'Enter the received-on date.'})
     receipt_number = forms.CharField(max_length=60, required=False)
-    notes          = forms.CharField(required=False)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Built per form so it is scoped to the current store, active suppliers only.
-        self.fields['supplier'].queryset = Supplier.objects.filter(is_active=True)
         self.fields['delivered_on'].initial = timezone.localdate
 
     def clean_delivered_on(self):
-        day = self.cleaned_data['delivered_on']
-        if day > timezone.localdate():
-            raise forms.ValidationError("The delivery date can't be in the future.")
-        return day
+        return _not_future(self.cleaned_data['delivered_on'])
+
+
+class ReceiveForm(forms.Form):
+    """The receive page's header. Its lines are read by parse_received_lines."""
+    delivered_on   = forms.DateField(error_messages={'required': 'Enter the received-on date.'})
+    receipt_number = forms.CharField(max_length=60, required=False)
+    notes          = forms.CharField(required=False)
+
+    def clean_delivered_on(self):
+        return _not_future(self.cleaned_data['delivered_on'])
 
 
 MAX_LINES = 500
@@ -174,3 +199,24 @@ def parse_batch_details(data, lines):
             errors[f'lines-{i}-batch_number'] = [f'Use at most {BATCH_NUMBER_MAX} characters.']
         details[product.pk] = BatchDetails(expiry, number)
     return details, errors
+
+
+RECEIVED_QTY_ERROR = 'Enter a whole number of 0 or more.'
+
+
+def parse_received_lines(data, order):
+    """Read line-<pk>-quantity (whole, 0..MAX_INT) and line-<pk>-unit_cost for every line
+    of order. Returns ({line pk: (quantity, unit_cost)}, {field: [message]}); a line
+    missing from the data is an error, so the dict always covers every line when valid."""
+    received, errors = {}, {}
+    for line in order.lines.all():
+        qty_key, cost_key = f'line-{line.pk}-quantity', f'line-{line.pk}-unit_cost'
+        quantity, unit_cost = parse_pk(data.get(qty_key, '')), _unit_cost(data.get(cost_key, ''))
+        if quantity is None:
+            errors[qty_key] = [RECEIVED_QTY_ERROR]
+        elif quantity > line.ordered_quantity:
+            errors[qty_key] = ['Received more than ordered. Put extra items on a new purchase order.']
+        if unit_cost is None:
+            errors[cost_key] = [COST_ERROR]
+        received[line.pk] = (quantity, unit_cost)
+    return (received if not errors else {}), errors

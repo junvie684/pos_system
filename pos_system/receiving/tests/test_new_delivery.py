@@ -13,9 +13,11 @@ AJAX = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
 D = Decimal
 
 
-def delivery_post(supplier, lines, delivered_on=None, receipt_number='DR-1001', notes=''):
-    """lines: [(product_or_pk, quantity, unit_cost)] as the screen would send them."""
+def delivery_post(supplier, lines, delivered_on=None, receipt_number='DR-1001', notes='', action='receive'):
+    """lines: [(product_or_pk, quantity, unit_cost)] as the screen would send them.
+    action 'receive' is the Receive now shortcut; 'order' saves an ordered PO."""
     data = {
+        'action': action,
         'supplier': str(getattr(supplier, 'pk', supplier)),
         'delivered_on': (delivered_on or timezone.localdate()).isoformat(),
         'receipt_number': receipt_number,
@@ -111,7 +113,7 @@ class NewDeliveryTests(TestCase):
     def test_rejects_future_date_and_empty_delivery(self):
         tomorrow = timezone.localdate() + timedelta(days=1)
         data = self.post(delivery_post(self.supplier, [(self.soap, 1, '1.00')], delivered_on=tomorrow)).json()
-        self.assertEqual(data['errors']['delivered_on'], ["The delivery date can't be in the future."])
+        self.assertEqual(data['errors']['delivered_on'], ["The received-on date can't be in the future."])
         data = self.post(delivery_post(self.supplier, [])).json()
         self.assertEqual(data['errors']['__all__'], ['Add at least one item.'])
         self.assertNothingSaved()

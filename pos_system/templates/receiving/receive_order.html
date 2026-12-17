@@ -1,0 +1,140 @@
+{% extends 'base.html' %}
+{% block title %}Receive {{ order.po_label }} — POS{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block content %}
+<style>
+  .rcv-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 20px; padding: 16px 20px; }
+  .rcv-head dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .rcv-head dd { margin: 2px 0 0; font-weight: 600; }
+  .rcv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; padding: 0 20px; }
+  .rcv-err { color: var(--red-ink); font-size: 12px; margin-top: 4px; }
+  .rcv-muted { color: var(--ink-3); font-size: 13px; }
+  .rcv-lines input.form-control { min-width: 90px; max-width: 130px; }
+  .rcv-lines input.is-diff { border-color: var(--amber, #b7791f); background: var(--amber-tint, #fff7e6); font-weight: 700; }
+  .rcv-batch-fields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .rcv-total td { font-weight: 700; border-top: 2px solid var(--rule-strong); }
+  .rcv-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 16px 20px; }
+  .rcv-alert { margin: 0 20px 12px; padding: 10px 14px; border: 1px solid var(--red); background: var(--red-tint); color: var(--red-ink); }
+</style>
+
+<div class="card table-card">
+  {% include 'partials/inventory_tabs.html' %}
+
+  <dl class="rcv-head">
+    <div><dt>PO #</dt><dd class="fig">{{ order.po_label }}</dd></div>
+    <div><dt>Supplier</dt><dd>{{ order.supplier.name }}</dd></div>
+    <div><dt>Ordered</dt><dd class="fig">{{ order.ordered_at|date:"M d, Y · g:i A" }}{% if order.ordered_by %} <span class="rcv-muted">by {{ order.ordered_by.get_full_name|default:order.ordered_by.username }}</span>{% endif %}</dd></div>
+    <div><dt>Payment term</dt><dd>{{ order.supplier.payment_term|default:"Not set" }}</dd></div>
+  </dl>
+
+  {% if general_errors %}
+  <div class="rcv-alert" role="alert">{% for m in general_errors %}<p>{{ m }}</p>{% endfor %}</div>
+  {% endif %}
+
+  <form method="post" novalidate id="rcv-receive">
+    {% csrf_token %}
+    <div class="rcv-grid">
+      <div class="form-group">
+        <label class="form-label" for="rcv-date">Received on <span class="req">required</span></label>
+        <input type="date" id="rcv-date" name="delivered_on" class="form-control fig" max="{% now 'Y-m-d' %}"
+               value="{% if form.is_bound %}{{ form.data.delivered_on }}{% else %}{{ form.initial.delivered_on|date:'Y-m-d' }}{% endif %}">
+        {% for m in form.delivered_on.errors %}<div class="rcv-err" role="alert">{{ m }}</div>{% endfor %}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rcv-receipt">Invoice / DR # <span class="req">optional</span></label>
+        <input type="text" id="rcv-receipt" name="receipt_number" class="form-control fig" maxlength="60" autocomplete="off"
+               value="{% if form.is_bound %}{{ form.data.receipt_number }}{% endif %}">
+        {% for m in form.receipt_number.errors %}<div class="rcv-err" role="alert">{{ m }}</div>{% endfor %}
+      </div>
+    </div>
+    <div class="form-group" style="padding: 0 20px;">
+      <label class="form-label" for="rcv-notes">Notes <span class="req">optional</span></label>
+      <textarea id="rcv-notes" name="notes" class="form-control" rows="2">{% if form.is_bound %}{{ form.data.notes }}{% else %}{{ form.initial.notes }}{% endif %}</textarea>
+    </div>
+
+    <div class="table-wrap">
+      <table class="rcv-lines">
+        <thead>
+          <tr>
+            <th scope="col">Product</th>
+            <th scope="col" style="text-align:right;">Ordered qty</th>
+            <th scope="col">Received</th>
+            <th scope="col" style="text-align:right;">Ordered price</th>
+            <th scope="col">Actual price (₱)</th>
+            <th scope="col" style="text-align:right;">Line total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}{% with line=row.line %}
+          <tr data-line>
+            <td>
+              <strong>{{ line.product.name }}</strong>
+              {% if line.product.track_batches %}
+              <div class="rcv-batch-fields">
+                <label class="rcv-muted">Expiry <input type="date" name="lines-{{ row.i }}-expiry" class="form-control fig" value="{{ row.expiry }}" aria-label="Expiry date of {{ line.product.name }}"></label>
+                <label class="rcv-muted">Batch no. <input type="text" name="lines-{{ row.i }}-batch_number" class="form-control fig" maxlength="60" autocomplete="off" placeholder="Auto" value="{{ row.batch_number }}" aria-label="Batch number of {{ line.product.name }}"></label>
+              </div>
+              {% if row.expiry_error %}<div class="rcv-err" role="alert">{{ row.expiry_error }}</div>{% endif %}
+              {% if row.batch_error %}<div class="rcv-err" role="alert">{{ row.batch_error }}</div>{% endif %}
+              {% endif %}
+            </td>
+            <td class="fig" style="text-align:right;">{{ line.ordered_quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</td>
+            <td>
+              <input type="number" name="line-{{ line.pk }}-quantity" class="form-control fig rcv-qty{% if row.qty_diff %} is-diff{% endif %}"
+                     min="0" max="{{ line.ordered_quantity }}" step="1" inputmode="numeric" value="{{ row.quantity }}"
+                     data-ordered="{{ line.ordered_quantity }}" aria-label="Received quantity of {{ line.product.name }}">
+              {% if row.qty_error %}<div class="rcv-err" role="alert">{{ row.qty_error }}</div>{% endif %}
+            </td>
+            <td class="fig" style="text-align:right;">₱{{ line.ordered_unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
+            <td>
+              <input type="number" name="line-{{ line.pk }}-unit_cost" class="form-control fig rcv-cost{% if row.cost_diff %} is-diff{% endif %}"
+                     min="0" step="0.01" inputmode="decimal" value="{{ row.unit_cost }}"
+                     data-ordered="{{ line.ordered_unit_cost|stringformat:'s' }}" aria-label="Actual price of {{ line.product.name }}">
+              {% if row.cost_error %}<div class="rcv-err" role="alert">{{ row.cost_error }}</div>{% endif %}
+            </td>
+            <td class="fig rcv-line-total" style="text-align:right;">{% if row.total is None %}—{% else %}₱{{ row.total|floatformat:"2g" }}{% endif %}</td>
+          </tr>
+          {% endwith %}{% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="rcv-total"><td colspan="5">Total <span class="rcv-muted">(check it against the invoice)</span></td><td class="fig" id="rcv-total" style="text-align:right;">₱{{ total|floatformat:"2g" }}</td></tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <div class="rcv-actions">
+      <a href="{% url 'receiving:delivery_detail' order.pk %}" class="btn btn-ghost">Back</a>
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Confirm received</button>
+    </div>
+  </form>
+</div>
+
+<script>
+// Highlights what differs from the order and keeps line totals and the total current.
+(() => {
+  const form = document.getElementById('rcv-receive');
+  const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const same = (input) => input.value.trim() !== '' && Number(input.value) === Number(input.dataset.ordered);
+  function refresh() {
+    let total = 0;
+    form.querySelectorAll('tr[data-line]').forEach(row => {
+      const qty = row.querySelector('.rcv-qty'), cost = row.querySelector('.rcv-cost');
+      qty.classList.toggle('is-diff', !same(qty));
+      cost.classList.toggle('is-diff', !same(cost));
+      const ok = qty.value.trim() !== '' && cost.value.trim() !== '' && isFinite(qty.value) && isFinite(cost.value);
+      const line = ok ? Number(qty.value) * Number(cost.value) : null;
+      row.querySelector('.rcv-line-total').textContent = line === null ? '—' : peso(line);
+      total += line || 0;
+    });
+    document.getElementById('rcv-total').textContent = peso(total);
+  }
+  form.addEventListener('input', refresh);
+  form.addEventListener('submit', e => {
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn.disabled) { e.preventDefault(); return; }
+    btn.disabled = true;   // one click, one receipt
+  });
+})();
+</script>
+{% endblock %}
