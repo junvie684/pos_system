@@ -97,6 +97,14 @@ class HistoryTests(TestCase):
         self.assertContains(resp, 'Voided')
         self.assertContains(resp, 'Entered twice')
 
+    def test_void_success_and_second_void_messages(self):
+        d = self.receive(self.soap, 24, '12.00')
+        resp = self.client.post(f'/receiving/{d.pk}/void/', {'reason': 'Entered twice'}, follow=True)
+        self.assertContains(resp, 'Purchase order voided. Its items were taken back off stock.')
+        resp = self.client.post(f'/receiving/{d.pk}/void/', {'reason': 'Again'}, follow=True)
+        self.assertContains(resp, 'This purchase order is already voided.')
+        self.assertNotContains(resp, 'This delivery')
+
     def test_void_blocked_message(self):
         Product.all_objects.filter(pk=self.soap.pk).update(stock=0)
         self.soap.refresh_from_db()

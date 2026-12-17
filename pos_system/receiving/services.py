@@ -230,7 +230,7 @@ def void_delivery(delivery, *, user, reason):
         # Re-read under lock: another tab may have voided it a moment ago.
         delivery = Delivery.all_objects.select_for_update().get(pk=delivery.pk)
         if delivery.voided_at is not None:
-            raise ReceivingError({'__all__': ['This delivery is already voided.']})
+            raise ReceivingError({'__all__': ['This purchase order is already voided.']})
         if delivery.status != Delivery.RECEIVED:
             raise ReceivingError({'__all__': ['Only a received purchase order can be voided.']})
 
