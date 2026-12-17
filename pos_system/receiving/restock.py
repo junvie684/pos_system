@@ -13,7 +13,7 @@ from products.models import Product, ProductUnit
 from batches.queries import sellable_expression
 from products.stock_levels import effective_level, needs_reorder_filter, store_default_level, suggested_order
 from tenants.middleware import get_current_tenant_id
-from .models import DeliveryLine, Supplier
+from .models import Supplier, received_lines
 from .services import LATEST_FIRST
 
 ZERO = Decimal('0.00')
@@ -22,7 +22,7 @@ ZERO = Decimal('0.00')
 def restock_groups(*, supplier_id=None, out_only=False):
     """[{'supplier': Supplier | None, 'rows': [...], 'estimate': Decimal, 'uncosted': int}],
     suppliers by name, 'No supplier yet' (None) last."""
-    latest = (DeliveryLine.objects.filter(product=OuterRef('pk'), delivery__voided_at__isnull=True)
+    latest = (received_lines().filter(product=OuterRef('pk'))
               .order_by(*LATEST_FIRST))
     default = store_default_level(get_current_tenant_id())   # read once, not per product
     products = (Product.objects.filter(needs_reorder_filter(default))

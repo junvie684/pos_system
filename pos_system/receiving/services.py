@@ -15,7 +15,7 @@ from batches.models import AdjustmentBatch, Batch, SaleItemBatch
 from batches.services import add_batch
 from products.models import Product
 from .forms import BASE_CHANGED
-from .models import Delivery, DeliveryLine, cost_per_base
+from .models import Delivery, DeliveryLine, cost_per_base, log_event, received_lines
 
 LATEST_FIRST = ('-delivery__delivered_on', '-delivery__recorded_at', '-pk')
 
@@ -38,9 +38,9 @@ class VoidBlocked(Exception):
 
 
 def latest_line(product):
-    """The product's latest non-voided delivery line, or None."""
-    return (DeliveryLine.all_objects
-            .filter(tenant_id=product.tenant_id, product=product, delivery__voided_at__isnull=True)
+    """The product's latest received delivery line, or None."""
+    return (received_lines(all_stores=True)
+            .filter(tenant_id=product.tenant_id, product=product)
             .order_by(*LATEST_FIRST).first())
 
 
@@ -64,6 +64,7 @@ def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, us
         delivery = Delivery.all_objects.create(
             tenant_id=tenant_id, supplier=supplier, delivered_on=delivered_on,
             receipt_number=receipt_number, notes=notes, recorded_by=user,
+            status=Delivery.RECEIVED, received_at=timezone.now(), received_by=user, ordered_by=user,
         )
         for i, (given, unit, quantity, unit_cost) in enumerate(lines):
             product = products[given.pk]
@@ -73,15 +74,16 @@ def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, us
             if unit is None and given.base_unit != product.base_unit:
                 raise ReceivingError({f'lines-{i}-unit': [BASE_CHANGED]})
             factor = 1 if unit is None else unit.factor
-            newer_exists = (DeliveryLine.all_objects
+            newer_exists = (received_lines(all_stores=True)
                             .filter(tenant_id=tenant_id, product=product,
-                                    delivery__voided_at__isnull=True,
                                     delivery__delivered_on__gt=delivered_on)
                             .exists())
             line = DeliveryLine.all_objects.create(
                 tenant_id=tenant_id, delivery=delivery, product=product,
                 quantity=quantity, unit_cost=unit_cost, previous_cost=product.cost,
                 unit=unit, unit_name='' if unit is None else unit.name, unit_factor=factor,
+                ordered_quantity=quantity, ordered_unit_cost=unit_cost,
+                base_unit_at_order=product.base_unit,
             )
             product.stock += quantity * factor
             if product.track_batches:
@@ -108,6 +110,8 @@ def void_delivery(delivery, *, user, reason):
         delivery = Delivery.all_objects.select_for_update().get(pk=delivery.pk)
         if delivery.voided_at is not None:
             raise ReceivingError({'__all__': ['This delivery is already voided.']})
+        if delivery.status != Delivery.RECEIVED:
+            raise ReceivingError({'__all__': ['Only a received purchase order can be voided.']})
 
         lines = list(DeliveryLine.all_objects.filter(delivery=delivery).order_by('pk'))
         products = _locked_products(delivery.tenant_id, [line.product_id for line in lines])
@@ -134,10 +138,12 @@ def void_delivery(delivery, *, user, reason):
         if short:
             raise VoidBlocked(short)
 
+        delivery.status = Delivery.VOIDED
         delivery.voided_at = timezone.now()
         delivery.voided_by = user
         delivery.void_reason = reason[:200]
-        delivery.save(update_fields=['voided_at', 'voided_by', 'void_reason'])
+        delivery.save(update_fields=['status', 'voided_at', 'voided_by', 'void_reason'])
+        log_event(delivery, 'voided', user, note=reason[:200])
 
         for batch in batches.values():
             batch.delete()   # the delivery line stays; only its batch goes
@@ -150,7 +156,9 @@ def void_delivery(delivery, *, user, reason):
                 if remaining is not None:
                     product.cost = remaining.cost_per_base
                 else:
-                    first = (DeliveryLine.all_objects.filter(tenant_id=product.tenant_id, product=product)
+                    first = (DeliveryLine.all_objects
+                             .filter(tenant_id=product.tenant_id, product=product,
+                                     delivery__status__in=[Delivery.RECEIVED, Delivery.VOIDED])
                              .order_by('pk').first())
                     product.cost = first.previous_cost
             product.save(update_fields=['stock', 'cost'])

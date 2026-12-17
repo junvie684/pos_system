@@ -27,7 +27,7 @@ class RestockQueryTests(TestCase):
         make_delivery(self.tenant, self.acme, [(self.rice, 1, '1')], delivered_on=self.today - timedelta(days=1))
         make_delivery(self.tenant, self.bolt, [(self.soap, 1, '1')], delivered_on=self.today)
         voided = make_delivery(self.tenant, self.bolt, [(self.rice, 1, '1')], delivered_on=self.today)
-        Delivery.all_objects.filter(pk=voided.pk).update(voided_at=timezone.now())
+        Delivery.all_objects.filter(pk=voided.pk).update(voided_at=timezone.now(), status=Delivery.VOIDED)
         ctx = tenant_context(self.tenant.id)
         ctx.__enter__()
         self.addCleanup(ctx.__exit__, None, None, None)

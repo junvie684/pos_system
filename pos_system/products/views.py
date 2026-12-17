@@ -289,7 +289,7 @@ from .figures import figures
 from .models import Product, Category
 from .forms import ProductForm
 
-from receiving.models import DeliveryLine
+from receiving.models import Delivery, DeliveryLine
 from receiving.services import LATEST_FIRST
 from sales.money import line_net
 from stock.models import StockAdjustment
@@ -437,7 +437,8 @@ def product_sales_history(request, product_id):
         'has_data': len(history) > 0,
         'no_chart': len(history) == 0,
         'fig': fig,
-        'deliveries': (DeliveryLine.objects.filter(product=product)
+        'deliveries': (DeliveryLine.objects.filter(product=product, quantity__gt=0,
+                                                    delivery__status__in=[Delivery.RECEIVED, Delivery.VOIDED])
                        .select_related('delivery__supplier')
                        .order_by(*LATEST_FIRST)[:20]),
         'batches': sorted(Batch.objects.filter(product=product),

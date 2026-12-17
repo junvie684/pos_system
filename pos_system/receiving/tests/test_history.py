@@ -73,7 +73,7 @@ class HistoryTests(TestCase):
 
     def test_list_shows_totals_and_voided_badge(self):
         d = make_delivery(self.tenant, self.acme, [(self.soap, 3, '10.00'), (self.rice, 2, '2.50')], receipt_number='X1')
-        Delivery.all_objects.filter(pk=d.pk).update(voided_at=timezone.now())
+        Delivery.all_objects.filter(pk=d.pk).update(voided_at=timezone.now(), status=Delivery.VOIDED)
         resp = self.client.get('/receiving/')
         self.assertContains(resp, '₱35.00')
         self.assertContains(resp, 'Voided')

@@ -34,7 +34,7 @@ class IntegrationTests(TestCase):
         kept = make_delivery(self.tenant, self.supplier, [(self.soap, 24, '12.00')])
         voided = make_delivery(self.tenant, self.supplier, [(self.soap, 6, '11.00')],
                                delivered_on=timezone.localdate() - timedelta(days=2))
-        Delivery.all_objects.filter(pk=voided.pk).update(voided_at=timezone.now())
+        Delivery.all_objects.filter(pk=voided.pk).update(voided_at=timezone.now(), status=Delivery.VOIDED)
         resp = self.client.get(f'/products/{self.soap.pk}/history/')
         self.assertContains(resp, 'Acme Trading')
         self.assertContains(resp, '₱12.00')
