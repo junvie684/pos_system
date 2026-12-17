@@ -115,8 +115,8 @@ class ArrivedMeansReceivedTests(TestCase):
             void_delivery(d, user=self.manager, reason='Oops')
             d.refresh_from_db()
             self.assertEqual(d.status, Delivery.VOIDED)
-            self.assertEqual(d.events.get().kind, 'voided')
-            self.assertEqual(d.events.get().note, 'Oops')
+            self.assertEqual(list(d.events.values_list('kind', flat=True)), ['created_received', 'voided'])
+            self.assertEqual(d.events.get(kind='voided').note, 'Oops')
             with self.assertRaises(ReceivingError):
                 void_delivery(d, user=self.manager, reason='Again')
         po = Delivery.all_objects.create(tenant_id=self.t.id, supplier=self.acme)

@@ -49,6 +49,156 @@ def _locked_products(tenant_id, product_ids):
             .filter(tenant_id=tenant_id, pk__in=product_ids)}
 
 
+def _line_data(lines):
+    return [[product.pk, '' if unit is None else unit.name, quantity, str(unit_cost)]
+            for product, unit, quantity, unit_cost in lines]
+
+
+def _make_lines(order, lines, products):
+    """Create an ordered order's lines (nothing received yet)."""
+    for i, (given, unit, quantity, unit_cost) in enumerate(lines):
+        product = products[given.pk]
+        if unit is not None and unit.product_id != product.pk:
+            raise ReceivingError({'__all__': ['A unit does not belong to its product.']})
+        # Split since the line was read (kilo -> 1/2 kilo): its quantity is in the old base.
+        if unit is None and given.base_unit != product.base_unit:
+            raise ReceivingError({f'lines-{i}-unit': [BASE_CHANGED]})
+        DeliveryLine.all_objects.create(
+            tenant_id=order.tenant_id, delivery=order, product=product,
+            quantity=0, unit_cost=unit_cost, unit=unit,
+            unit_name='' if unit is None else unit.name,
+            unit_factor=1 if unit is None else unit.factor,
+            ordered_quantity=quantity, ordered_unit_cost=unit_cost,
+            base_unit_at_order=product.base_unit,
+        )
+
+
+def create_order(*, supplier, lines, notes, user, log=True):
+    """Place a purchase order. lines: [(product, unit, quantity, unit_cost)] as for
+    receive_delivery. Changes no stock or cost. Returns the Delivery (status ordered)."""
+    tenant_id = supplier.tenant_id
+    with transaction.atomic():
+        products = _locked_products(tenant_id, [p.pk for p, _, _, _ in lines])
+        order = Delivery.all_objects.create(
+            tenant_id=tenant_id, supplier=supplier, notes=notes, recorded_by=user,
+            status=Delivery.ORDERED, ordered_by=user,
+        )
+        _make_lines(order, lines, products)
+        if log:
+            log_event(order, 'created', user, lines=_line_data(lines))
+    return order
+
+
+def _snapshot(supplier_id, notes, lines):
+    return {'supplier': supplier_id, 'notes': notes, 'lines': _line_data(lines)}
+
+
+def edit_order(order, *, supplier, lines, notes, user):
+    """Change an ordered purchase order's supplier, notes and lines."""
+    with transaction.atomic():
+        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        if order.status != Delivery.ORDERED:
+            raise ReceivingError({'__all__': ['Only an ordered purchase order can be edited.']})
+        old = list(DeliveryLine.all_objects.filter(delivery=order).select_related('product', 'unit')
+                   .order_by('pk'))
+        before = {'supplier': order.supplier_id, 'notes': order.notes,
+                  'lines': [[l.product_id, l.unit_name, l.ordered_quantity, str(l.ordered_unit_cost)]
+                            for l in old]}
+        products = _locked_products(order.tenant_id, [p.pk for p, _, _, _ in lines])
+        DeliveryLine.all_objects.filter(delivery=order).delete()
+        order.supplier = supplier
+        order.notes = notes
+        order.save(update_fields=['supplier', 'notes'])
+        _make_lines(order, lines, products)
+        log_event(order, 'edited', user, before=before, after=_snapshot(supplier.pk, notes, lines))
+    return order
+
+
+def _apply_received_line(product, line, delivered_on, batch_details, tenant_id):
+    """Add one received line to stock, create its batch and set the product's cost."""
+    factor = line.unit_factor
+    newer_exists = (received_lines(all_stores=True)
+                    .filter(tenant_id=tenant_id, product=product,
+                            delivery__delivered_on__gt=delivered_on)
+                    .exists())
+    line.previous_cost = product.cost
+    line.save(update_fields=['quantity', 'unit_cost', 'previous_cost'])
+    product.stock += line.quantity * factor
+    if product.track_batches:
+        details = batch_details.get(product.pk)
+        add_batch(product, line.quantity * factor, source='delivery', received_on=delivered_on,
+                  expiry_date=details.expiry_date if details else None,
+                  batch_number=details.batch_number if details else '',
+                  unit_cost=cost_per_base(line.unit_cost, factor), delivery_line=line)
+    if not newer_exists:
+        product.cost = cost_per_base(line.unit_cost, factor)
+    product.save(update_fields=['stock', 'cost'])
+
+
+def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
+                  batch_details=None, log=True):
+    """Receive an ordered purchase order. received: {line pk: (quantity, unit_cost)} for
+    every line. Quantity 0 adds nothing. batch_details: {product pk: BatchDetails}."""
+    batch_details = batch_details or {}
+    with transaction.atomic():
+        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        if order.status != Delivery.ORDERED:
+            raise ReceivingError({'__all__': ['This purchase order was already received or cancelled.']})
+        lines = list(DeliveryLine.all_objects.filter(delivery=order).order_by('pk'))
+        products = _locked_products(order.tenant_id, [l.product_id for l in lines])
+        for line in lines:
+            quantity, _ = received[line.pk]
+            key = f'line-{line.pk}-quantity'
+            if quantity > line.ordered_quantity:
+                raise ReceivingError({key: ['Received more than ordered. '
+                                            'Put extra items on a new purchase order.']})
+            if line.unit_id is None and products[line.product_id].base_unit != line.base_unit_at_order:
+                raise ReceivingError({key: [BASE_CHANGED]})
+        order.delivered_on = delivered_on
+        order.receipt_number = receipt_number
+        order.notes = notes
+        order.status = Delivery.RECEIVED
+        order.received_at = timezone.now()
+        order.received_by = user
+        order.save(update_fields=['delivered_on', 'receipt_number', 'notes', 'status',
+                                  'received_at', 'received_by'])
+        # Status is saved first so the "newer delivery" check in _apply_received_line sees
+        # only other received orders (this order's own lines still have quantity 0 or are
+        # excluded by the date comparison).
+        for line in lines:
+            quantity, unit_cost = received[line.pk]
+            line.quantity = quantity
+            line.unit_cost = unit_cost
+            if quantity == 0:
+                line.save(update_fields=['quantity', 'unit_cost'])
+                continue
+            _apply_received_line(products[line.product_id], line, delivered_on,
+                                 batch_details, order.tenant_id)
+        if log:
+            log_event(order, 'received', user, lines=[
+                [l.product_id, l.unit_name, l.ordered_quantity, str(l.ordered_unit_cost),
+                 l.quantity, str(l.unit_cost)] for l in lines])
+    return order
+
+
+def cancel_order(order, *, reason, user):
+    """Cancel an ordered purchase order."""
+    reason = (reason or '').strip()
+    if not reason:
+        raise ReceivingError({'reason': ['Give a reason.']})
+    with transaction.atomic():
+        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        if order.status != Delivery.ORDERED:
+            raise ReceivingError({'__all__': ['Only an ordered purchase order can be cancelled.']})
+        order.status = Delivery.CANCELLED
+        order.cancelled_at = timezone.now()
+        order.cancelled_by = user
+        order.cancel_reason = reason[:200]
+        order.save(update_fields=['status', 'cancelled_at', 'cancelled_by', 'cancel_reason'])
+        log_event(order, 'cancelled', user, note=reason[:200])
+    return order
+
+
 def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, user, batch_details=None):
     """Record a delivery, add its quantities to stock and set product costs.
     lines: [(product, unit, quantity, unit_cost)], one per product; unit is a ProductUnit
@@ -56,46 +206,17 @@ def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, us
     Stock grows by quantity x factor; the product's cost is set per base unit.
     batch_details: {product pk: BatchDetails}; a line whose product tracks batches also
     creates a Batch (in base units) with that expiry and number.
+    Shortcut for create_order + receive_order with received = ordered.
     Returns the Delivery."""
-    batch_details = batch_details or {}
-    tenant_id = supplier.tenant_id
     with transaction.atomic():
-        products = _locked_products(tenant_id, [p.pk for p, _, _, _ in lines])
-        delivery = Delivery.all_objects.create(
-            tenant_id=tenant_id, supplier=supplier, delivered_on=delivered_on,
-            receipt_number=receipt_number, notes=notes, recorded_by=user,
-            status=Delivery.RECEIVED, received_at=timezone.now(), received_by=user, ordered_by=user,
-        )
-        for i, (given, unit, quantity, unit_cost) in enumerate(lines):
-            product = products[given.pk]
-            if unit is not None and unit.product_id != product.pk:
-                raise ReceivingError({'__all__': ['A unit does not belong to its product.']})
-            # Split since the line was read (kilo -> ½ kilo): its quantity is in the old base.
-            if unit is None and given.base_unit != product.base_unit:
-                raise ReceivingError({f'lines-{i}-unit': [BASE_CHANGED]})
-            factor = 1 if unit is None else unit.factor
-            newer_exists = (received_lines(all_stores=True)
-                            .filter(tenant_id=tenant_id, product=product,
-                                    delivery__delivered_on__gt=delivered_on)
-                            .exists())
-            line = DeliveryLine.all_objects.create(
-                tenant_id=tenant_id, delivery=delivery, product=product,
-                quantity=quantity, unit_cost=unit_cost, previous_cost=product.cost,
-                unit=unit, unit_name='' if unit is None else unit.name, unit_factor=factor,
-                ordered_quantity=quantity, ordered_unit_cost=unit_cost,
-                base_unit_at_order=product.base_unit,
-            )
-            product.stock += quantity * factor
-            if product.track_batches:
-                details = batch_details.get(product.pk)
-                add_batch(product, quantity * factor, source='delivery', received_on=delivered_on,
-                          expiry_date=details.expiry_date if details else None,
-                          batch_number=details.batch_number if details else '',
-                          unit_cost=cost_per_base(unit_cost, factor), delivery_line=line)
-            if not newer_exists:
-                product.cost = cost_per_base(unit_cost, factor)
-            product.save(update_fields=['stock', 'cost'])
-    return delivery
+        order = create_order(supplier=supplier, lines=lines, notes=notes, user=user, log=False)
+        received = {l.pk: (l.ordered_quantity, l.ordered_unit_cost)
+                    for l in DeliveryLine.all_objects.filter(delivery=order)}
+        order = receive_order(order, received=received, delivered_on=delivered_on,
+                              receipt_number=receipt_number, notes=notes, user=user,
+                              batch_details=batch_details, log=False)
+        log_event(order, 'created_received', user, lines=_line_data(lines))
+    return order
 
 
 def void_delivery(delivery, *, user, reason):
