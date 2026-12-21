@@ -223,6 +223,18 @@ def parse_received_lines(data, order):
     return (received if not errors else {}), errors
 
 
+def parse_prices(data, lines):
+    """Read line-<pk>-unit_cost for each of lines (the correct page's received lines).
+    Returns ({line pk: unit_cost}, {field: [message]})."""
+    prices, errors = {}, {}
+    for line in lines:
+        key = f'line-{line.pk}-unit_cost'
+        prices[line.pk] = _unit_cost(data.get(key, ''))
+        if prices[line.pk] is None:
+            errors[key] = [COST_ERROR]
+    return (prices if not errors else {}), errors
+
+
 def parse_discounts(data):
     """Read discount-<i>-kind/value (i in 0..9, in order) from the POST data. A blank value
     skips the row. Returns (steps, errors) with errors keyed by discount-<i>-value."""

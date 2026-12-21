@@ -237,6 +237,60 @@ def cancel_order(order, *, reason, user):
     return order
 
 
+def _correction_data(order, lines):
+    return {'lines': [[l.pk, str(l.unit_cost), str(l.discount_amount), str(l.cost_per_base)] for l in lines],
+            'discounts': _discount_data(*_stored(order)), 'discount_total': str(order.discount_total)}
+
+
+def correct_order(order, *, prices, discounts, reason, user):
+    """Correct a received PO's actual prices and invoice discounts. prices: {line pk:
+    unit_cost} for every line received with quantity > 0 (lines received as 0 are left
+    alone). Stock doesn't change; batch costs follow, and so does the product's cost when
+    this PO set it and it is still the latest. Past sales keep the cost they recorded."""
+    reason = (reason or '').strip()
+    if not reason:
+        raise ReceivingError({'reason': ['Give a reason.']})
+    with transaction.atomic():
+        # Same lock order as void_delivery (order, products, batches): no deadlock between them.
+        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        if order.status != Delivery.RECEIVED:
+            raise ReceivingError({'__all__': ['Only a received purchase order can be corrected.']})
+        lines = list(DeliveryLine.all_objects.filter(delivery=order, quantity__gt=0).order_by('pk'))
+        products = _locked_products(order.tenant_id, [l.product_id for l in lines])
+        batches = {b.delivery_line_id: b for b in
+                   Batch.all_objects.select_for_update().filter(delivery_line__in=lines)}
+        if set(prices) != {l.pk for l in lines}:
+            raise ReceivingError({'__all__': ['This purchase order changed while you were correcting it. '
+                                              'Open it again.']})
+        steps = [(s.kind, Decimal(s.value).quantize(CENT, rounding=ROUND_HALF_UP)) for s in discounts]
+        stored_steps, _ = _stored(order)
+        if (all(prices[l.pk] == l.unit_cost for l in lines)
+                and steps == [(s.kind, s.value) for s in stored_steps]):
+            raise ReceivingError({'__all__': ['Nothing changed.']})
+
+        before = _correction_data(order, lines)
+        old_cost = {l.pk: l.cost_per_base for l in lines}
+        for line in lines:
+            line.unit_cost = prices[line.pk]
+            line.save(update_fields=['unit_cost'])
+        _set_discounts(order, lines, discounts)
+        for line in lines:
+            batch = batches.get(line.pk)
+            if batch is not None:
+                batch.unit_cost = line.cost_per_base
+                batch.save(update_fields=['unit_cost'])
+            product = products[line.product_id]
+            latest = latest_line(product)
+            # Only a cost this PO set, and nothing newer or a hand edit has replaced.
+            if (latest is not None and latest.pk == line.pk and product.cost is not None
+                    and product.cost.quantize(FOUR_PLACES) == old_cost[line.pk]):
+                product.cost = line.cost_per_base
+                product.save(update_fields=['cost'])
+        log_event(order, 'corrected', user, note=reason[:200], before=before,
+                  after=_correction_data(order, lines))
+    return order
+
+
 def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, user, batch_details=None,
                      discounts=()):
     """Record a delivery, add its quantities to stock and set product costs.

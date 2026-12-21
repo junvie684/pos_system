@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% block title %}Correct {{ order.po_label }} — POS{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block content %}
+<style>
+  .rcv-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 20px; padding: 16px 20px; }
+  .rcv-head dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .rcv-head dd { margin: 2px 0 0; font-weight: 600; }
+  .rcv-err { color: var(--red-ink); font-size: 12px; margin-top: 4px; }
+  .rcv-muted { color: var(--ink-3); font-size: 13px; }
+  .rcv-lines input.form-control { min-width: 90px; max-width: 130px; }
+  .rcv-total td { font-weight: 700; border-top: 2px solid var(--rule-strong); }
+  .rcv-reason { padding: 0 20px; }
+  .rcv-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; padding: 16px 20px; }
+  .rcv-alert { margin: 0 20px 12px; padding: 10px 14px; border: 1px solid var(--red); background: var(--red-tint); color: var(--red-ink); }
+</style>
+
+<div class="card table-card">
+  {% include 'partials/inventory_tabs.html' %}
+
+  <dl class="rcv-head">
+    <div><dt>PO #</dt><dd class="fig">{{ order.po_label }}</dd></div>
+    <div><dt>Supplier</dt><dd>{{ order.supplier.name }}</dd></div>
+    <div><dt>Received on</dt><dd class="fig">{{ order.delivered_on|date:"M d, Y"|default:"—" }}</dd></div>
+    <div><dt>Invoice / DR #</dt><dd class="fig">{{ order.receipt_number|default:"—" }}</dd></div>
+  </dl>
+
+  {% if general_errors %}
+  <div class="rcv-alert" role="alert">{% for m in general_errors %}<p>{{ m }}</p>{% endfor %}</div>
+  {% endif %}
+
+  <form method="post" novalidate id="rcv-correct">
+    {% csrf_token %}
+    <div class="table-wrap">
+      <table class="rcv-lines">
+        <thead>
+          <tr>
+            <th scope="col">Product</th>
+            <th scope="col" style="text-align:right;">Received qty</th>
+            <th scope="col">Actual price (₱)</th>
+            <th scope="col" style="text-align:right;">Line total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}{% with line=row.line %}
+          <tr data-line data-qty="{{ line.quantity }}">
+            <td><strong>{{ line.product.name }}</strong></td>
+            <td class="fig" style="text-align:right;">{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</td>
+            <td>
+              <input type="number" name="line-{{ line.pk }}-unit_cost" class="form-control fig rcv-cost"
+                     min="0" step="0.01" inputmode="decimal" value="{{ row.unit_cost }}"
+                     aria-label="Actual price of {{ line.product.name }}">
+              {% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}
+              {% if row.error %}<div class="rcv-err" role="alert">{{ row.error }}</div>{% endif %}
+            </td>
+            <td class="fig rcv-line-total" style="text-align:right;">{% if row.total is None %}—{% else %}₱{{ row.total|floatformat:"2g" }}{% endif %}</td>
+          </tr>
+          {% endwith %}{% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="rcv-sub"><td colspan="3">Subtotal</td><td class="fig" id="rcv-subtotal" style="text-align:right;">₱{{ total|floatformat:"2g" }}</td></tr>
+          <tr class="rcv-total"><td colspan="3">Total <span class="rcv-muted">(check it against the invoice)</span></td><td class="fig" id="rcv-total" style="text-align:right;">₱{{ total|floatformat:"2g" }}</td></tr>
+        </tfoot>
+      </table>
+    </div>
+
+    {% include 'receiving/_discount_lines.html' %}
+
+    <div class="form-group rcv-reason">
+      <label class="form-label" for="rcv-reason">Reason <span class="req">required</span></label>
+      <input type="text" id="rcv-reason" name="reason" class="form-control" maxlength="200" required
+             value="{{ reason }}" placeholder="e.g. Invoice re-checked">
+      {% if reason_error %}<div class="rcv-err" role="alert">{{ reason_error }}</div>{% endif %}
+    </div>
+
+    <div class="rcv-actions">
+      <span class="rcv-muted">Past sales keep the cost they were recorded with.</span>
+      <a href="{% url 'receiving:delivery_detail' order.pk %}" class="btn btn-ghost">Back</a>
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Save correction</button>
+    </div>
+  </form>
+</div>
+
+<script>
+// Keeps line totals, the discount steps and the total current.
+(() => {
+  const form = document.getElementById('rcv-correct');
+  const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function refresh() {
+    let total = 0;
+    const anchor = document.getElementById('rcv-total').closest('tr');
+    form.querySelectorAll('tr[data-line]').forEach(row => {
+      const cost = row.querySelector('.rcv-cost');
+      const ok = cost.value.trim() !== '' && isFinite(cost.value);
+      const line = ok ? Number(row.dataset.qty) * Number(cost.value) : null;
+      row.querySelector('.rcv-line-total').textContent = line === null ? '—' : peso(line);
+      total += line || 0;
+    });
+    const section = form.querySelector('.rcv-discounts');
+    const r = rcvDiscounts.amounts(Math.round(total * 100), section);
+    rcvDiscounts.show(section, r);
+    anchor.parentNode.querySelectorAll('.rcv-step').forEach(tr => tr.remove());
+    r.steps.forEach((c, i) => {
+      const tr = document.createElement('tr'), a = document.createElement('td'), b = a.cloneNode();
+      tr.className = 'rcv-step'; a.colSpan = 3; a.textContent = r.labels[i];
+      b.className = 'fig'; b.style.textAlign = 'right'; b.textContent = '−' + peso(c / 100);
+      tr.append(a, b); anchor.parentNode.insertBefore(tr, anchor);
+    });
+    document.getElementById('rcv-subtotal').textContent = peso(total);
+    document.getElementById('rcv-total').textContent = peso(r.total / 100);
+    form.querySelector('button[type="submit"]').disabled = r.over;
+  }
+  rcvDiscounts.bind(form.querySelector('.rcv-discounts'), refresh);
+  form.addEventListener('input', refresh);
+  refresh();
+  form.addEventListener('submit', e => {
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn.disabled) { e.preventDefault(); return; }
+    btn.disabled = true;   // one click, one correction
+  });
+})();
+</script>
+{% endblock %}

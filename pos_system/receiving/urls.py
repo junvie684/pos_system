@@ -11,6 +11,7 @@ urlpatterns = [
     path('<int:pk>/edit/',              views.edit_po,                   name='edit_order'),
     path('<int:pk>/receive/',           views.receive_po,                name='receive_order'),
     path('<int:pk>/cancel/',            views.cancel_po,                 name='cancel_order'),
+    path('<int:pk>/correct/',           views.correct_po,                name='correct_order'),
     path('<int:pk>/void/',              views.void,                      name='void_delivery'),
     path('restock/',                    views_restock.restock_list,      name='restock_list'),
     path('api/products/',               views.product_lookup,            name='product_lookup'),

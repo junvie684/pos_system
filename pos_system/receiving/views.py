@@ -17,11 +17,11 @@ from products.models import Category, Product, ProductUnit
 from products.units import unit_payloads
 from products.views import _cost_text, _save_product
 from .forms import (DeliveryForm, OrderForm, ReceiveForm, parse_batch_details, parse_lines, parse_pk,
-                    parse_discounts, parse_received_lines, _unit_cost)
+                    parse_discounts, parse_prices, parse_received_lines, _unit_cost)
 from .discounts import MAX_DISCOUNT_LINES
 from .models import Delivery, DeliveryLine, Supplier
-from .services import (ReceivingError, VoidBlocked, cancel_order, create_order, edit_order,
-                       receive_delivery, receive_order, void_delivery)
+from .services import (ReceivingError, VoidBlocked, cancel_order, correct_order, create_order,
+                       edit_order, receive_delivery, receive_order, void_delivery)
 
 PRODUCT_SEARCH_LIMIT = 20
 
@@ -273,6 +273,16 @@ def _receive_rows(lines, data, errors):
     return rows
 
 
+def _posted_discount_rows(data, errors):
+    """The discount editor's rows as posted, with their errors, to show the page again."""
+    rows = []
+    for i in range(MAX_DISCOUNT_LINES):
+        kind, value = data.get(f'discount-{i}-kind', ''), data.get(f'discount-{i}-value', '')
+        if kind or value.strip():
+            rows.append({'kind': kind, 'value': value, 'error': ' '.join(errors.get(f'discount-{i}-value', []))})
+    return rows
+
+
 @feature_required('can_access_receiving')
 def receive_po(request, pk):
     """Confirm what arrived on an ordered PO: received quantities and actual prices."""
@@ -311,15 +321,8 @@ def receive_po(request, pk):
     known = {f'line-{line.pk}-{f}' for line in lines for f in ('quantity', 'unit_cost')}
     known |= {f'lines-{i}-{f}' for i in range(len(lines)) for f in ('expiry', 'batch_number')}
     known |= {f'discount-{i}-value' for i in range(MAX_DISCOUNT_LINES)} | {'discounts'}
-    discount_rows = []
-    if request.method == 'POST':
-        for i in range(MAX_DISCOUNT_LINES):
-            kind, value = request.POST.get(f'discount-{i}-kind', ''), request.POST.get(f'discount-{i}-value', '')
-            if kind or value.strip():
-                discount_rows.append({'kind': kind, 'value': value,
-                                      'error': ' '.join(errors.get(f'discount-{i}-value', []))})
     return render(request, 'receiving/receive_order.html', {
-        'discount_rows': discount_rows,
+        'discount_rows': _posted_discount_rows(request.POST, errors) if request.method == 'POST' else [],
         'max_discount_lines': MAX_DISCOUNT_LINES,
         'discount_error': ' '.join(errors.get('discounts', [])),
         'order': order,
@@ -343,6 +346,54 @@ def cancel_po(request, pk):
     else:
         messages.success(request, f'{order.po_label} cancelled.')
     return redirect('receiving:delivery_detail', pk=order.pk)
+
+
+@manager_or_admin_required
+def correct_po(request, pk):
+    """Correct a received PO's actual prices and invoice discounts, with a reason."""
+    order = get_object_or_404(Delivery.objects.select_related('supplier'), pk=pk)
+    if order.status != Delivery.RECEIVED:
+        messages.info(request, f'{order.po_label} is {order.get_status_display().lower()}; '
+                               'only a received purchase order can be corrected.')
+        return redirect('receiving:delivery_detail', pk=order.pk)
+    lines = list(order.lines.filter(quantity__gt=0).select_related('product').order_by('pk'))
+    errors, posted = {}, request.POST if request.method == 'POST' else None
+    if posted is not None:
+        prices, errors = parse_prices(posted, lines)
+        discounts, discount_errors = parse_discounts(posted)
+        errors.update(discount_errors)
+        if not posted.get('reason', '').strip():
+            errors['reason'] = ['Give a reason.']
+        if not errors:
+            try:
+                correct_order(order, prices=prices, discounts=discounts,
+                              reason=posted.get('reason', ''), user=request.user)
+            except ReceivingError as exc:
+                errors = exc.errors
+            else:
+                messages.success(request, f'{order.po_label} corrected.')
+                return redirect('receiving:delivery_detail', pk=order.pk)
+    rows = []
+    for line in lines:
+        key = f'line-{line.pk}-unit_cost'
+        cost = posted.get(key, '') if posted is not None else _money(line.unit_cost)
+        value = _unit_cost(cost)
+        rows.append({'line': line, 'unit_cost': cost, 'error': ' '.join(errors.get(key, [])),
+                     'total': None if value is None else line.quantity * value})
+    known = {f'line-{line.pk}-unit_cost' for line in lines} | {'reason', 'discounts'}
+    known |= {f'discount-{i}-value' for i in range(MAX_DISCOUNT_LINES)}
+    return render(request, 'receiving/correct_order.html', {
+        'order': order,
+        'rows': rows,
+        'discount_rows': (_posted_discount_rows(posted, errors) if posted is not None else
+                          [{'kind': d.kind, 'value': f'{d.value:.2f}', 'error': ''} for d in order.discounts.all()]),
+        'max_discount_lines': MAX_DISCOUNT_LINES,
+        'discount_error': ' '.join(errors.get('discounts', [])),
+        'reason': posted.get('reason', '') if posted is not None else '',
+        'reason_error': ' '.join(errors.get('reason', [])),
+        'general_errors': [m for key, msgs in errors.items() if key not in known for m in msgs],
+        'total': sum((row['total'] for row in rows if row['total'] is not None), Decimal('0.00')),
+    })
 
 
 def _parse_date(raw):
@@ -458,6 +509,7 @@ def delivery_detail(request, pk):
         'is_ordered': delivery.status == Delivery.ORDERED,
         'can_cancel': is_manager and delivery.status == Delivery.ORDERED,
         'can_void': is_manager and delivery.status == Delivery.RECEIVED,
+        'can_correct': is_manager and delivery.status == Delivery.RECEIVED,
         'can_edit_products': getattr(getattr(request.user, 'profile', None), 'can_access_products', False),
         'events': list(delivery.events.select_related('user')),
     })

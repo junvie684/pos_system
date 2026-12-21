@@ -133,6 +133,12 @@
     </table>
   </div>
 
+  {% if can_correct %}
+  <div class="rcv-po-actions" style="margin-top:16px;">
+    <a href="{% url 'receiving:correct_order' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-pencil-square" aria-hidden="true"></i> Correct prices / discount</a>
+  </div>
+  {% endif %}
+
   {% if can_void %}
   <div class="rcv-box" style="margin-top:16px;">
     <h2>Void this purchase order</h2>
