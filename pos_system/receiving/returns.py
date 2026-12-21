@@ -9,9 +9,10 @@ from django.db.models import F
 from django.utils import timezone
 
 from batches.models import Batch
-from batches.services import take_from_batch
+from batches.services import add_batch, take_from_batch
 from products.models import Product
-from .models import Delivery, DeliveryLine, ReturnLine, SupplierReturn, log_event, returnable
+from .models import (Delivery, DeliveryLine, Replacement, ReturnLine, SupplierReturn, log_event,
+                     returnable)
 from .services import CENT, ReceivingError, _locked_products
 
 REASONS = dict(SupplierReturn.REASON_CHOICES)
@@ -146,3 +147,79 @@ def cancel_return(ret, *, reason, user):
         log_event(ret.order, 'return_cancelled', user, note=f'{ret.label} · {reason}'[:200],
                   supplier_return=ret, reason=reason, lines=_line_data(return_lines))
         return ret
+
+
+OWED_GONE = 'A replacement on this page was already recorded or cancelled. Open the page again.'
+
+
+def open_replacement_lines(supplier):
+    """Lines still owed a replacement by this supplier."""
+    return (ReturnLine.all_objects
+            .filter(supplier_return__order__supplier=supplier,
+                    supplier_return__status=SupplierReturn.FOR_REPLACEMENT,
+                    replaced_quantity__lt=F('quantity'))
+            .select_related('supplier_return', 'product', 'delivery_line')
+            .order_by('supplier_return__number', 'pk'))
+
+
+def _apply_replacements(lines_by_pk, entries, *, received_on, user, came_with):
+    """Record replacements for return lines. The returns and their products must already be
+    locked. entries: {return line pk: (quantity, BatchDetails | None)}. Returns
+    [[return line pk, quantity], ...]."""
+    entries = {pk: (qty, details) for pk, (qty, details) in entries.items() if qty and qty > 0}
+    for pk, (qty, _) in entries.items():
+        if qty > lines_by_pk[pk].remaining:
+            raise ReceivingError({f'owed-{pk}-quantity': [f'Only {lines_by_pk[pk].remaining} still owed.']})
+    done, per_return = [], {}
+    for pk, (qty, details) in entries.items():
+        rl = lines_by_pk[pk]
+        product = rl.product
+        batch = None
+        if product.track_batches:
+            batch = add_batch(product, qty, source='replacement', received_on=received_on,
+                              expiry_date=details.expiry_date if details else None,
+                              batch_number=details.batch_number if details else '',
+                              unit_cost=rl.unit_cost)
+        Replacement.all_objects.create(
+            tenant_id=rl.tenant_id, return_line=rl, quantity=qty, received_on=received_on,
+            came_with=came_with, batch=batch, recorded_by=user)
+        Product.all_objects.filter(pk=product.pk).update(stock=F('stock') + qty)
+        rl.replaced_quantity += qty
+        ReturnLine.all_objects.filter(pk=rl.pk).update(replaced_quantity=rl.replaced_quantity)
+        done.append([pk, qty])
+        per_return.setdefault(rl.supplier_return_id, (rl.supplier_return, []))[1].append(rl)
+    for ret, got in per_return.values():
+        full = not ReturnLine.all_objects.filter(supplier_return=ret,
+                                                 replaced_quantity__lt=F('quantity')).exists()
+        if full:
+            ret.status = SupplierReturn.REPLACED
+            ret.save(update_fields=['status'])
+        items = ', '.join(f'{entries[rl.pk][0]} {rl.product.base_unit} {rl.product.name}' for rl in got)
+        event = log_event(ret.order, 'return_replaced', user,
+                  note=f'{ret.label} · replacement received · {items}'[:200], supplier_return=ret,
+                  lines=[[rl.pk, rl.product_id, entries[rl.pk][0], str(rl.unit_cost),
+                          str((entries[rl.pk][0] * rl.unit_cost).quantize(CENT, rounding=ROUND_HALF_UP))]
+                         for rl in got],
+                  came_with=came_with.pk if came_with else None, full=full)
+        event.data['supplier_return'] = ret.pk   # log_event's own keyword is the FK
+        event.save(update_fields=['data'])
+    return done
+
+
+def record_replacement(ret, *, entries, received_on, user):
+    """A replacement that came on its own. entries: {return line pk: (quantity, BatchDetails | None)}."""
+    with transaction.atomic():
+        ret = SupplierReturn.all_objects.select_for_update().get(pk=ret.pk)
+        if ret.status != SupplierReturn.FOR_REPLACEMENT:
+            raise ReceivingError({'__all__': ['This return is not waiting for a replacement.']})
+        if not any(qty and qty > 0 for qty, _ in entries.values()):
+            raise ReceivingError({'__all__': ['Enter how many came.']})
+        if received_on > timezone.localdate():
+            raise ReceivingError({'received_on': ["The date can't be in the future."]})
+        lines = {rl.pk: rl for rl in ReturnLine.all_objects.filter(supplier_return=ret)
+                 .select_related('product', 'supplier_return').order_by('pk')}
+        if any(pk not in lines for pk in entries):
+            raise ReceivingError({'__all__': ['A line does not belong to this return.']})
+        _locked_products(ret.tenant_id, [rl.product_id for rl in lines.values()])
+        _apply_replacements(lines, entries, received_on=received_on, user=user, came_with=None)
+        return SupplierReturn.all_objects.get(pk=ret.pk)

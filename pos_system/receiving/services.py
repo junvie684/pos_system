@@ -200,16 +200,29 @@ def _set_discounts(order, lines, steps):
 
 
 def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
-                  batch_details=None, discounts=(), log=True):
+                  batch_details=None, discounts=(), log=True, replacements=None):
     """Receive an ordered purchase order. received: {line pk: (quantity, unit_cost)} for
-    every line. Quantity 0 adds nothing. batch_details: {product pk: BatchDetails}."""
+    every line. Quantity 0 adds nothing. batch_details: {product pk: BatchDetails}.
+    replacements: {return line pk: (quantity, BatchDetails | None)} owed by this supplier;
+    they add stock and batches but not this order's lines or cost."""
+    from .returns import OWED_GONE, _apply_replacements, open_replacement_lines  # returns imports us
     batch_details = batch_details or {}
+    replacements = replacements or {}
     with transaction.atomic():
         order = Delivery.all_objects.select_for_update().get(pk=order.pk)
         if order.status != Delivery.ORDERED:
             raise ReceivingError({'__all__': ['This purchase order was already received or cancelled.']})
         lines = list(DeliveryLine.all_objects.filter(delivery=order).order_by('pk'))
-        products = _locked_products(order.tenant_id, [l.product_id for l in lines])
+        owed = {}
+        if replacements:
+            return_ids = sorted(set(ReturnLine.all_objects.filter(pk__in=list(replacements))
+                                    .values_list('supplier_return_id', flat=True)))
+            list(SupplierReturn.all_objects.select_for_update().filter(pk__in=return_ids).order_by('pk'))
+            owed = {rl.pk: rl for rl in open_replacement_lines(order.supplier).filter(pk__in=list(replacements))}
+            if set(replacements) - set(owed):
+                raise ReceivingError({'__all__': [OWED_GONE]})
+        products = _locked_products(order.tenant_id, [l.product_id for l in lines]
+                                    + [rl.product_id for rl in owed.values()])
         if any(line.pk not in received for line in lines):
             raise ReceivingError({'__all__': ['This purchase order changed while you were receiving it. '
                                               'Open it again.']})
@@ -241,8 +254,11 @@ def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
                 continue
             _apply_received_line(products[line.product_id], line, delivered_on,
                                  batch_details, order.tenant_id)
+        # After the lines: product.save() above writes stock from memory, this adds with F().
+        replaced = _apply_replacements(owed, replacements, received_on=delivered_on, user=user,
+                                       came_with=order) if owed else []
         if log:
-            log_event(order, 'received', user, lines=[
+            log_event(order, 'received', user, replacements=replaced, lines=[
                 [l.product_id, l.unit_name, l.ordered_quantity, str(l.ordered_unit_cost),
                  l.quantity, str(l.unit_cost)] for l in lines],
                 discounts=_discount_data(steps, amounts), discount_total=str(order.discount_total))

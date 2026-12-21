@@ -15,7 +15,7 @@ from products.models import Product, ProductUnit
 from batches.queries import sellable_expression
 from products.stock_levels import effective_level, needs_reorder_filter, store_default_level, suggested_order
 from tenants.middleware import get_current_tenant_id
-from .models import Delivery, DeliveryLine, Supplier, received_lines
+from .models import Delivery, DeliveryLine, ReturnLine, Supplier, SupplierReturn, received_lines
 from .services import LATEST_FIRST, list_cost, with_last_price
 
 ZERO = Decimal('0.00')
@@ -29,10 +29,15 @@ def restock_groups(*, supplier_id=None, out_only=False):
     on_order = (DeliveryLine.objects.filter(product=OuterRef('pk'), delivery__status=Delivery.ORDERED)
                 .order_by().values('product')
                 .annotate(units=Sum(F('ordered_quantity') * F('unit_factor'))).values('units'))
+    owed = (ReturnLine.objects.filter(product=OuterRef('pk'),
+                                      supplier_return__status=SupplierReturn.FOR_REPLACEMENT)
+            .order_by().values('product')
+            .annotate(units=Sum(F('quantity') - F('replaced_quantity'))).values('units'))
     default = store_default_level(get_current_tenant_id())   # read once, not per product
     products = (with_last_price(Product.objects.filter(needs_reorder_filter(default)))
                 .annotate(sellable=sellable_expression(),
-                          on_order=Coalesce(Subquery(on_order, output_field=IntegerField()), 0),
+                          on_order=(Coalesce(Subquery(on_order, output_field=IntegerField()), 0)
+                                    + Coalesce(Subquery(owed, output_field=IntegerField()), 0)),
                           last_supplier_id=Subquery(latest.values('delivery__supplier_id')[:1]),
                           last_delivered_on=Subquery(latest.values('delivery__delivered_on')[:1]))
                 .order_by('name'))
