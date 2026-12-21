@@ -16,6 +16,8 @@ from tenants.base_model import TenantModel
 from tenants.middleware import get_current_tenant_id
 from tenants.models import Tenant
 
+from .discounts import KIND_CHOICES as DISCOUNT_KIND_CHOICES, step_label
+
 
 def cost_per_base(unit_cost, factor):
     """What one base unit cost, when `factor` of them were bought at `unit_cost`."""
@@ -74,6 +76,7 @@ class Delivery(TenantModel):
     voided_at      = models.DateTimeField(null=True, blank=True)
     voided_by      = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     void_reason    = models.CharField(max_length=200, blank=True)
+    discount_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     class Meta:
         ordering = ['-ordered_at', '-pk']
@@ -118,6 +121,8 @@ class DeliveryLine(TenantModel):
     ordered_quantity   = models.PositiveIntegerField(default=0)
     ordered_unit_cost  = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     base_unit_at_order = models.CharField(max_length=30, blank=True)
+    # This line's share of the invoice discounts, in pesos.
+    discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     class Meta:
         ordering = ['pk']
@@ -135,11 +140,24 @@ class DeliveryLine(TenantModel):
     @property
     def cost_per_base(self):
         """unit_cost per base unit, at 4 places (what the product's cost was set to)."""
-        return cost_per_base(self.unit_cost, self.unit_factor)
+        if not self.quantity or not self.discount_amount:
+            return cost_per_base(self.unit_cost, self.unit_factor)
+        return (self.net_total / (self.quantity * self.unit_factor)).quantize(Decimal('0.0001'), ROUND_HALF_UP)
 
     @property
     def line_total(self):
         return self.quantity * self.unit_cost
+
+    @property
+    def net_total(self):
+        return self.line_total - self.discount_amount
+
+    @property
+    def net_unit_cost(self):
+        """The discounted price per line unit, for display."""
+        if not self.quantity:
+            return self.unit_cost
+        return (self.net_total / self.quantity).quantize(Decimal('0.01'), ROUND_HALF_UP)
 
 
 def received_lines(all_stores=False):
@@ -152,6 +170,7 @@ class PurchaseEvent(TenantModel):
     KIND_CHOICES = [
         ('created', 'Ordered'), ('edited', 'Edited'), ('received', 'Received'),
         ('created_received', 'Recorded as received'), ('cancelled', 'Cancelled'), ('voided', 'Voided'),
+        ('corrected', 'Prices / discount corrected'),
     ]
     order = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name='events')
     kind  = models.CharField(max_length=20, choices=KIND_CHOICES)
@@ -167,3 +186,18 @@ class PurchaseEvent(TenantModel):
 def log_event(order, kind, user, note='', **data):
     return PurchaseEvent.all_objects.create(tenant_id=order.tenant_id, order=order, kind=kind,
                                             user=user, note=note, data=data)
+
+
+class InvoiceDiscount(TenantModel):
+    order    = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name='discounts')
+    position = models.PositiveSmallIntegerField()
+    kind     = models.CharField(max_length=10, choices=DISCOUNT_KIND_CHOICES)
+    value    = models.DecimalField(max_digits=12, decimal_places=2)
+    amount   = models.DecimalField(max_digits=12, decimal_places=2)  # the pesos this step took
+
+    class Meta:
+        ordering = ['position', 'pk']
+
+    @property
+    def label(self):
+        return step_label(self.kind, self.value)
