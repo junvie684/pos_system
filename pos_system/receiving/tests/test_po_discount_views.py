@@ -6,8 +6,9 @@ from django.utils import timezone
 from products.models import Product, ProductUnit
 from receiving.discounts import AMOUNT, PERCENT, DiscountStep
 from receiving.forms import parse_discounts
-from receiving.models import Delivery, DeliveryLine
+from receiving.models import Delivery, DeliveryLine, InvoiceDiscount
 from receiving.services import create_order
+from receiving.tests.test_new_delivery import AJAX, delivery_post
 from receiving.tests.helpers import make_supplier
 from tenants.middleware import tenant_context
 from tenants.test_utils import make_product, make_tenant, make_user, pos_login
@@ -93,3 +94,47 @@ class ReceivePageTests(TestCase):
         self.assertContains(resp, 'The discounts are more than the total.')
         self.assertEqual(Delivery.all_objects.get(pk=order.pk).status, Delivery.ORDERED)
         self.assertContains(resp, 'value="150"')
+
+
+class ReceiveNowTests(TestCase):
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.supplier = make_supplier(self.tenant)
+        self.user = make_user(self.tenant, 'stock1', can_access_receiving=True)
+        self.soap = make_product(self.tenant, 'Soap', stock=10)
+        pos_login(self.client, self.user)
+
+    def post(self, action='receive', **extra):
+        data = delivery_post(self.supplier, [(self.soap, 10, '100.00')], action=action)
+        data.update(extra)
+        return self.client.post('/receiving/new/', data, **AJAX).json()
+
+    def test_receive_now_with_discount(self):
+        resp = self.post(**{'discount-0-kind': 'percent', 'discount-0-value': '10'})
+        self.assertTrue(resp['success'], resp)
+        order = Delivery.all_objects.get()
+        self.assertEqual(order.discount_total, D('100.00'))
+
+    def test_save_as_ordered_ignores_discounts(self):
+        resp = self.post('order', **{'discount-0-kind': 'percent', 'discount-0-value': '10'})
+        self.assertTrue(resp['success'], resp)
+        self.assertEqual(Delivery.all_objects.get().status, Delivery.ORDERED)
+        self.assertFalse(InvoiceDiscount.all_objects.exists())
+
+    def test_receive_now_bad_discount(self):
+        resp = self.post(**{'discount-0-kind': 'percent', 'discount-0-value': 'abc'})
+        self.assertFalse(resp['success'])
+        self.assertIn('discount-0-value', resp['errors'])
+        self.assertFalse(Delivery.all_objects.exists())
+
+    def test_receive_now_discount_more_than_total(self):
+        resp = self.post(**{'discount-0-kind': 'amount', 'discount-0-value': '5000'})
+        self.assertFalse(resp['success'])
+        self.assertIn('discounts', resp['errors'])
+        self.assertFalse(Delivery.all_objects.exists())
+
+    def test_modal_has_receive_only_discount_section(self):
+        resp = self.client.get('/receiving/')
+        self.assertContains(resp, 'rcv-discounts')

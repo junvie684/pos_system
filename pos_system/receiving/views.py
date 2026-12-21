@@ -174,6 +174,10 @@ def new_delivery(request):
     if lines and receiving:
         batch_details, batch_errors = parse_batch_details(request.POST, lines)
         errors.update(batch_errors)
+    discounts = []
+    if receiving:   # Save as ordered never reads the discount fields
+        discounts, discount_errors = parse_discounts(request.POST)
+        errors.update(discount_errors)
     if not form.is_valid():
         errors.update({field: list(msgs) for field, msgs in form.errors.items()})
     if errors:
@@ -186,6 +190,7 @@ def new_delivery(request):
                 supplier=data['supplier'], delivered_on=data['delivered_on'],
                 receipt_number=data['receipt_number'].strip(), notes=data['notes'].strip(),
                 lines=lines, user=request.user, batch_details=batch_details,
+                discounts=discounts,
             )
         else:
             order = create_order(supplier=data['supplier'], lines=lines, notes=data['notes'].strip(),
@@ -365,6 +370,8 @@ def _new_delivery_context(request, opened=False):
         'open_new_delivery': opened,
         'editing': None,   # the ordered PO being edited (edit_po), else a new one
         'initial_notes': '',
+        'discount_rows': [],   # a fresh modal starts with one blank less line
+        'max_discount_lines': MAX_DISCOUNT_LINES,
     }
 
 

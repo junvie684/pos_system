@@ -150,6 +150,11 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
     </table>
   </div>
 
+  {% if not editing %}
+  {# Invoice discounts: shown with the date and invoice fields once Receive now is pressed; Save as ordered ignores them. #}
+  <div class="rcv-receive-only" id="rcv-discounts-wrap">{% include 'receiving/_discount_lines.html' %}</div>
+  {% endif %}
+
       <div class="rcv-actions">
         <span class="rcv-muted rcv-receive-only" style="margin-right:auto;">Check the received-on date, invoice / DR # and expiry dates, then confirm.</span>
         <button type="button" class="btn btn-ghost" onclick="closeNewDelivery()">Cancel</button>
@@ -294,8 +299,23 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
   function updateTotal() {
     const total = lines.reduce((sum, { row }) =>
       sum + (Number(row.querySelector('.rcv-qty').value) || 0) * (Number(row.querySelector('.rcv-cost').value) || 0), 0);
-    document.getElementById('rcv-total').textContent = peso(total);
+    const section = document.querySelector('#rcv-discounts-wrap .rcv-discounts');
+    const totalCell = document.getElementById('rcv-total');
+    const anchor = totalCell.closest('tr');
+    anchor.parentNode.querySelectorAll('.rcv-step').forEach(tr => tr.remove());
+    if (!section) { totalCell.textContent = peso(total); return; }   // editing: no discounts
+    const r = rcvDiscounts.amounts(Math.round(total * 100), section);
+    rcvDiscounts.show(section, r);
+    r.steps.forEach((c, i) => {
+      const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td');
+      tr.className = 'rcv-step'; a.colSpan = 4; a.textContent = r.labels[i];
+      b.className = 'fig'; b.style.textAlign = 'right'; b.textContent = '−' + peso(c / 100);
+      tr.append(a, b, document.createElement('td')); anchor.parentNode.insertBefore(tr, anchor);
+    });
+    totalCell.textContent = peso(r.total / 100);
   }
+  const discountSection = document.querySelector('#rcv-discounts-wrap .rcv-discounts');
+  if (discountSection) rcvDiscounts.bind(discountSection, updateTotal);
 
   // Scanners type fast and end with Enter: treat Enter as "exact barcode, else search".
   let timer = null;
@@ -372,12 +392,35 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
     });
   }
 
-  function clearErrors() { document.querySelectorAll('.rcv-err').forEach(el => { el.textContent = ''; }); }
+  function clearErrors() {
+    document.querySelectorAll('.rcv-err:not(.rcv-disc-over)').forEach(el => { el.textContent = ''; });
+    document.querySelectorAll('.rcv-disc-row .rcv-err').forEach(el => el.remove());
+    const over = document.querySelector('.rcv-disc-over');
+    if (over) { delete over.dataset.server; updateTotal(); }
+  }
 
   function showErrors(errors) {
     let first = null;
     Object.entries(errors).forEach(([key, msgs]) => {
       const text = msgs.map(m => (typeof m === 'string' ? m : m.message)).join(' ');
+      const d = key.match(/^discount-(\d+)-value$/);
+      if (d || key === 'discounts') {
+        const section = document.querySelector('#rcv-discounts-wrap .rcv-discounts');
+        if (!section) return;
+        let target;
+        if (d) {
+          const row = section.querySelectorAll('.rcv-disc-rows .rcv-disc-row')[Number(d[1])];
+          if (!row) return;
+          target = document.createElement('div');
+          target.className = 'rcv-err'; target.setAttribute('role', 'alert');
+          row.append(target);
+        } else {
+          target = section.querySelector('.rcv-disc-over');
+          target.dataset.server = '1'; target.hidden = false;   // stays until the discounts change
+        }
+        target.textContent = text; first = first || target;
+        return;
+      }
       const m = key.match(/^lines-(\d+)-(\w+)$/);
       const el = m ? lines[Number(m[1])]?.row.querySelector(`[data-line-err="${m[2]}"]`)
                    : document.querySelector(`[data-err="${key}"]`) || document.querySelector('[data-err="__all__"]');
@@ -400,6 +443,10 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
     clearErrors();
     const fd = new FormData(document.getElementById('rcv-form'));
     fd.append('action', action);
+    // The discount section sits outside the form element; Save as ordered ignores it.
+    if (action === 'receive') {
+      document.querySelectorAll('#rcv-discounts-wrap [name^="discount-"]').forEach(el => fd.append(el.name, el.value));
+    }
     fd.append('lines-TOTAL_FORMS', String(lines.length));
     lines.forEach(({ product, row }, i) => {
       fd.append(`lines-${i}-product`, product.id);
