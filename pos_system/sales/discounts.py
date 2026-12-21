@@ -84,6 +84,9 @@ def _spread(amount, after, remaining):
     return [_money(Decimal(c) / 100) for c in cents]
 
 
+spread_by_share = _spread
+
+
 def compute(grosses, line_inputs, sale_input):
     grosses = [_money(g) for g in grosses]
     line_own = []
