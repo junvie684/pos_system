@@ -17,8 +17,8 @@ from batches.services import add_batch
 from products.models import Product
 from .discounts import DiscountError, DiscountStep, apply_discounts, spread
 from .forms import BASE_CHANGED
-from .models import (Delivery, DeliveryLine, InvoiceDiscount, cost_per_base, log_event,
-                     received_lines)
+from .models import (Delivery, DeliveryLine, InvoiceDiscount, ReturnLine, SupplierReturn, cost_per_base,
+                     log_event, received_lines)
 
 LATEST_FIRST = ('-delivery__delivered_on', '-delivery__received_at', '-pk')
 
@@ -357,6 +357,9 @@ def void_delivery(delivery, *, user, reason):
             raise ReceivingError({'__all__': ['This purchase order is already voided.']})
         if delivery.status != Delivery.RECEIVED:
             raise ReceivingError({'__all__': ['Only a received purchase order can be voided.']})
+        if (SupplierReturn.all_objects.filter(order=delivery)
+                .exclude(status=SupplierReturn.CANCELLED).exists()):
+            raise ReceivingError({'__all__': ["Can't void: this purchase order has returns. Cancel them first."]})
 
         lines = list(DeliveryLine.all_objects.filter(delivery=delivery).order_by('pk'))
         products = _locked_products(delivery.tenant_id, [line.product_id for line in lines])
@@ -390,6 +393,8 @@ def void_delivery(delivery, *, user, reason):
         delivery.save(update_fields=['status', 'voided_at', 'voided_by', 'void_reason'])
         log_event(delivery, 'voided', user, note=reason[:200])
 
+        # Only cancelled returns can be left; let go of their batch so it can be deleted.
+        ReturnLine.all_objects.filter(batch__in=list(batches.values())).update(batch=None)
         for batch in batches.values():
             batch.delete()   # the delivery line stays; only its batch goes
         for line in lines:
