@@ -1,0 +1,41 @@
+{# Rows for recording replacements. Context: lines (ReturnLine objects: product, remaining,
+   supplier_return), prefix ('rline' on the return page, 'owed' on the receive page). A row may carry
+   .posted_quantity / .posted_expiry / .posted_batch_number (kept input) and .error. #}
+<div class="table-wrap">
+  <table class="rcv-lines">
+    <thead>
+      <tr>
+        <th scope="col">Product</th>
+        {% if show_return %}<th scope="col">Return</th>{% endif %}
+        <th scope="col" style="text-align:right;">Owed</th>
+        <th scope="col">Came in</th>
+        <th scope="col">Expires</th>
+        <th scope="col">Batch #</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for line in lines %}
+      <tr>
+        <td><strong>{{ line.product.name }}</strong></td>
+        {% if show_return %}<td class="fig">{{ line.supplier_return.label }}</td>{% endif %}
+        <td class="fig" style="text-align:right;">{{ line.remaining }} {{ line.product.base_unit }}</td>
+        <td>
+          <input type="text" inputmode="numeric" class="form-control fig" style="max-width:100px;"
+                 name="{{ prefix }}-{{ line.pk }}-quantity" id="{{ prefix }}-{{ line.pk }}-quantity"
+                 value="{{ line.posted_quantity|default:'0' }}" aria-label="{{ line.product.name }}: {{ line.product.base_unit }} that came"
+                 {% if line.error %}aria-invalid="true"{% endif %}>
+          {% if line.error %}<div class="rcv-err" role="alert">{{ line.error }}</div>{% endif %}
+        </td>
+        {% if line.product.track_batches %}
+        <td><input type="date" class="form-control fig" name="{{ prefix }}-{{ line.pk }}-expiry"
+                   value="{{ line.posted_expiry|default:'' }}" aria-label="{{ line.product.name }}: expiry date"></td>
+        <td><input type="text" class="form-control fig" maxlength="60" name="{{ prefix }}-{{ line.pk }}-batch_number"
+                   value="{{ line.posted_batch_number|default:'' }}" aria-label="{{ line.product.name }}: batch number"></td>
+        {% else %}
+        <td class="rcv-muted">—</td><td class="rcv-muted">—</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

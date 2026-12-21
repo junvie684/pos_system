@@ -1,0 +1,231 @@
+{% extends 'base.html' %}
+{% block title %}{{ ret.label }} — POS{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block content %}
+<style>
+  .rcv-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 20px; padding: 16px 20px; }
+  .rcv-head dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .rcv-head dd { margin: 2px 0 0; font-weight: 600; }
+  .rcv-box { margin: 0 20px 16px; padding: 12px 16px; border: 1px solid var(--rule-strong); }
+  .rcv-box.is-cancelled { background: var(--paper-2); }
+  .rcv-box h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  .rcv-muted { color: var(--ink-3); }
+  .rcv-po-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 16px; }
+  .rcv-history { padding: 0 20px 16px; }
+  .rcv-history h2 { font-size: 15px; font-weight: 700; margin: 8px 0; }
+  .rcv-lines input.form-control { min-width: 90px; max-width: 130px; }
+  .rcv-err { color: var(--red-ink); font-size: 12px; margin-top: 4px; }
+  .rcv-replace-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+</style>
+
+<div class="card table-card">
+  {% include 'partials/inventory_tabs.html' %}
+
+  <dl class="rcv-head">
+    <div><dt>Return #</dt><dd class="fig">{{ ret.label }}
+      {% if ret.status == 'deducting' or ret.status == 'for_replacement' %}<span class="badge badge-amber">{{ ret.get_status_display }}</span>{% elif ret.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>{% else %}<span class="badge badge-green">{{ ret.get_status_display }}</span>{% endif %}</dd></div>
+    <div><dt>Purchase order</dt><dd><a href="{% url 'receiving:delivery_detail' order.pk %}" class="fig">{{ order.po_label }}</a></dd></div>
+    <div><dt>Supplier</dt><dd>{{ order.supplier.name }}</dd></div>
+    <div><dt>Method</dt><dd>{{ ret.get_method_display }}</dd></div>
+    <div><dt>Reason</dt><dd>{{ ret.get_reason_display }}</dd></div>
+    {% if ret.note %}<div><dt>Note</dt><dd>{{ ret.note }}</dd></div>{% endif %}
+    <div><dt>Recorded</dt><dd>{% if ret.created_by %}{{ ret.created_by.get_full_name|default:ret.created_by.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ ret.created_at|date:"M d, Y · g:i A" }}</span></dd></div>
+    <div><dt>Amount to pay on {{ order.po_label }}</dt><dd class="fig">₱{{ amount_to_pay|floatformat:"2g" }}</dd></div>
+  </dl>
+
+  {% if ret.status == 'deducted' %}
+  <div class="rcv-box" role="status">
+    <h2><span class="badge badge-green">Deducted</span> on {{ ret.deducted_on|date:"M d, Y" }}</h2>
+    {% if ret.deduct_reference %}<p>Reference: <span class="fig">{{ ret.deduct_reference }}</span></p>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if ret.status == 'cancelled' %}
+  <div class="rcv-box is-cancelled" role="status">
+    <h2><span class="badge badge-gray">Cancelled</span> by {% if ret.cancelled_by %}{{ ret.cancelled_by.get_full_name|default:ret.cancelled_by.username }}{% else %}—{% endif %} on {{ ret.cancelled_at|date:"M d, Y g:i A" }}</h2>
+    <p>Reason: {{ ret.cancel_reason }}</p>
+  </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Product</th>
+          <th scope="col" style="text-align:right;">Quantity</th>
+          <th scope="col" style="text-align:right;">Unit cost</th>
+          <th scope="col" style="text-align:right;">Value</th>
+          {% if is_replacement %}
+          <th scope="col" style="text-align:right;">Replaced</th>
+          <th scope="col" style="text-align:right;">Still owed</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in lines %}
+        <tr>
+          <td>{{ line.product.name }}</td>
+          <td class="fig" style="text-align:right;">{{ line.quantity }} {{ line.product.base_unit }}</td>
+          <td class="fig" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}</td>
+          <td class="fig" style="text-align:right;">₱{{ line.value|floatformat:"2g" }}</td>
+          {% if is_replacement %}
+          <td class="fig" style="text-align:right;">{{ line.replaced_quantity }}</td>
+          <td class="fig" style="text-align:right;">{% if ret.status == 'cancelled' %}—{% else %}{{ line.remaining }}{% endif %}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr><td colspan="3"><strong>Total</strong></td><td class="fig" style="text-align:right;"><strong>₱{{ total|floatformat:"2g" }}</strong></td>{% if is_replacement %}<td colspan="2"></td>{% endif %}</tr>
+      </tfoot>
+    </table>
+  </div>
+
+  {% if replacements %}
+  <section class="rcv-history" aria-labelledby="rcv-repl-h">
+    <h2 id="rcv-repl-h">Replacements</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Product</th><th scope="col" style="text-align:right;">Quantity</th><th scope="col">Came</th><th scope="col">Batch</th></tr></thead>
+        <tbody>
+          {% for r in replacements %}
+          <tr>
+            <td class="fig">{{ r.received_on|date:"M d, Y" }}</td>
+            <td>{{ r.return_line.product.name }}</td>
+            <td class="fig" style="text-align:right;">{{ r.quantity }} {{ r.return_line.product.base_unit }}</td>
+            <td>{% if r.came_with %}came with <a href="{% url 'receiving:delivery_detail' r.came_with_id %}" class="fig">{{ r.came_with.po_label }}</a>{% else %}on its own{% endif %}</td>
+            <td class="fig">{% if r.batch %}{{ r.batch.batch_number|default:"—" }}{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if can_replace %}
+  <section class="rcv-box" aria-labelledby="rcv-rec-h">
+    <h2 id="rcv-rec-h">Record replacement</h2>
+    <p class="rcv-muted" style="margin-bottom:8px;">Enter what came, in base units. Leave the rest at 0.</p>
+    <form method="post" action="{% url 'receiving:record_replacement' ret.pk %}" novalidate>
+      {% csrf_token %}
+      <div class="rcv-replace-head">
+        <div class="form-group" style="margin:0;">
+          <label class="form-label" for="rec-received-on">Received on</label>
+          <input type="date" id="rec-received-on" name="received_on" class="form-control fig" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required>
+        </div>
+      </div>
+      {% include 'receiving/_replacement_rows.html' with lines=owed_lines prefix='rline' %}
+      <div style="margin-top:10px;"><button type="submit" class="btn btn-primary"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> Record replacement</button></div>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if can_deduct or can_cancel %}
+  <div class="rcv-po-actions">
+    {% if can_deduct %}<button type="button" class="btn btn-primary" onclick="openModal('modal-deducted')"><i class="bi bi-check2-circle" aria-hidden="true"></i> Mark deducted</button>{% endif %}
+    {% if can_cancel %}<button type="button" class="btn btn-danger" onclick="openModal('modal-cancel')"><i class="bi bi-x-circle" aria-hidden="true"></i> Cancel return</button>{% endif %}
+  </div>
+  {% endif %}
+
+  <section class="rcv-history" aria-labelledby="rcv-history-h">
+    <h2 id="rcv-history-h">History</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Note</th></tr></thead>
+        <tbody>
+          {% for event in events %}
+          <tr>
+            <td class="fig">{{ event.at|date:"M d, Y · g:i A" }}</td>
+            <td>{% if event.user %}{{ event.user.get_full_name|default:event.user.username }}{% else %}—{% endif %}</td>
+            <td>{{ event.get_kind_display }}</td>
+            <td>{{ event.note|default:"" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="rcv-muted">Nothing recorded.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div style="padding: 0 20px 16px;"><a href="{% url 'receiving:return_list' %}" class="btn btn-ghost"><i class="bi bi-arrow-left" aria-hidden="true"></i> All returns</a></div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{% if can_deduct %}
+<div class="modal-backdrop" id="modal-deducted" role="dialog" aria-modal="true" aria-labelledby="deducted-title">
+  <div class="modal-box" style="max-width:440px;">
+    <form method="post" action="{% url 'receiving:mark_deducted' ret.pk %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <span class="modal-title" id="deducted-title">Mark deducted</span>
+        <button type="button" class="modal-close" onclick="closeModal('modal-deducted')" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="rcv-muted" style="margin-bottom:10px;">The supplier took {{ total|floatformat:"2g" }} off the bill for {{ ret.label }}.</p>
+        <div class="form-group">
+          <label class="form-label" for="ded-on">Date</label>
+          <input type="date" id="ded-on" name="deducted_on" class="form-control fig" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ded-ref">Reference <span class="rcv-muted">(optional)</span></label>
+          <input type="text" id="ded-ref" name="reference" class="form-control" maxlength="60" placeholder="e.g. credit memo number">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-deducted')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Mark deducted</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% if can_cancel %}
+<div class="modal-backdrop" id="modal-cancel" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+  <div class="modal-box" style="max-width:440px;">
+    <form method="post" action="{% url 'receiving:cancel_return' ret.pk %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <span class="modal-title" id="cancel-title">Cancel return</span>
+        <button type="button" class="modal-close" onclick="closeModal('modal-cancel')" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="rcv-muted" style="margin-bottom:10px;">Items not yet replaced go back on stock. The return is kept, marked cancelled.</p>
+        <div class="form-group">
+          <label class="form-label" for="cancel-reason">Reason <span class="req">required</span></label>
+          <input type="text" id="cancel-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Entered by mistake">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-cancel')">Keep return</button>
+        <button type="submit" class="btn btn-danger">Cancel return</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+<script>
+let lastFocus = null;
+function openModal(id) {
+  const el = document.getElementById(id);
+  lastFocus = document.activeElement;
+  el.classList.add('open');
+  const first = el.querySelector('input:not([type=hidden]), textarea, .btn-ghost');
+  if (first) setTimeout(() => first.focus(), 30);
+}
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+  if (lastFocus) lastFocus.focus();
+}
+document.querySelectorAll('.modal-backdrop').forEach(el => {
+  el.addEventListener('click', e => { if (e.target === el) closeModal(el.id); });
+});
+document.addEventListener('keydown', e => {
+  const dlg = document.querySelector('.modal-backdrop.open');
+  if (dlg && e.key === 'Escape') closeModal(dlg.id);
+});
+</script>
+{% endblock %}

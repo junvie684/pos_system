@@ -261,3 +261,58 @@ def parse_discounts(data):
         else:
             steps.append(DiscountStep(kind, value))
     return steps, errors
+
+
+WHOLE_ERROR = 'Enter a whole number.'
+
+
+def parse_date(raw):
+    """A YYYY-MM-DD date, or None when blank or not a date."""
+    try:
+        return datetime.strptime((raw or '').strip(), '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def parse_return_lines(data, lines):
+    """Read line-<pk>-quantity (base units) for each PO line on the new-return page. A blank
+    field means 0. Returns ({line pk: quantity}, {field: [message]}); a bad field reads as 0."""
+    quantities, errors = {}, {}
+    for line in lines:
+        key = f'line-{line.pk}-quantity'
+        raw = (data.get(key) or '').strip()
+        value = parse_pk(raw) if raw else 0
+        if value is None:
+            errors[key] = [WHOLE_ERROR]
+            value = 0
+        quantities[line.pk] = value
+    return quantities, errors
+
+
+def parse_replacements(data, lines, prefix):
+    """Read <prefix>-<pk>-quantity / -expiry / -batch_number for each return line (prefix is
+    'rline' on the return page, 'owed' on the receive page). A blank quantity means 0; expiry
+    and batch number are read only for products that track batches. Returns
+    ({return line pk: (quantity, BatchDetails | None)}, {field: [message]})."""
+    entries, errors = {}, {}
+    for line in lines:
+        base = f'{prefix}-{line.pk}'
+        raw = (data.get(f'{base}-quantity') or '').strip()
+        quantity = parse_pk(raw) if raw else 0
+        if quantity is None:
+            errors[f'{base}-quantity'] = [WHOLE_ERROR]
+            quantity = 0
+        details = None
+        if line.product.track_batches:
+            raw_expiry = (data.get(f'{base}-expiry') or '').strip()
+            number = (data.get(f'{base}-batch_number') or '').strip()
+            expiry = None
+            if raw_expiry:
+                expiry = parse_date(raw_expiry)
+                if expiry is None:
+                    errors[f'{base}-expiry'] = [DATE_ERROR]
+            if len(number) > BATCH_NUMBER_MAX:
+                errors[f'{base}-batch_number'] = [f'Use at most {BATCH_NUMBER_MAX} characters.']
+            details = BatchDetails(expiry, number)
+        entries[line.pk] = (quantity, details)
+    return entries, errors

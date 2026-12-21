@@ -1,0 +1,96 @@
+{% extends 'base.html' %}
+{% block title %}Return to supplier — {{ order.po_label }} — POS{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block content %}
+<style>
+  .rcv-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 20px; padding: 16px 20px; }
+  .rcv-head dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .rcv-head dd { margin: 2px 0 0; font-weight: 600; }
+  .rcv-err { color: var(--red-ink); font-size: 12px; margin-top: 4px; }
+  .rcv-muted { color: var(--ink-3); font-size: 13px; }
+  .rcv-alert { margin: 0 20px 12px; padding: 10px 14px; border: 1px solid var(--red); background: var(--red-tint); color: var(--red-ink); }
+  .rcv-lines input.form-control { min-width: 90px; max-width: 130px; }
+  .rcv-ret-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 20px; padding: 16px 20px; }
+  .rcv-method label { display: block; font-weight: 500; }
+  .rcv-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 16px 20px; }
+</style>
+
+<div class="card table-card">
+  {% include 'partials/inventory_tabs.html' %}
+
+  <dl class="rcv-head">
+    <div><dt>Return to supplier</dt><dd><a href="{% url 'receiving:delivery_detail' order.pk %}" class="fig">{{ order.po_label }}</a></dd></div>
+    <div><dt>Supplier</dt><dd>{{ order.supplier.name }}</dd></div>
+    <div><dt>Received on</dt><dd class="fig">{{ order.delivered_on|date:"M d, Y"|default:"—" }}</dd></div>
+  </dl>
+
+  {% if general_errors %}
+  <div class="rcv-alert" role="alert">{% for m in general_errors %}<p>{{ m }}</p>{% endfor %}</div>
+  {% endif %}
+
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="table-wrap">
+      <table class="rcv-lines">
+        <thead>
+          <tr>
+            <th scope="col">Product</th>
+            <th scope="col" style="text-align:right;">Received</th>
+            <th scope="col" style="text-align:right;">Already returned</th>
+            <th scope="col" style="text-align:right;">Can return</th>
+            <th scope="col">Return now (base units)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}{% with line=row.line %}
+          <tr>
+            <td><strong>{{ line.product.name }}</strong></td>
+            <td class="fig" style="text-align:right;">{% if line.unit_factor != 1 %}{{ line.quantity }} {{ line.unit_name }} · {% endif %}{{ line.base_quantity }} {{ line.product.base_unit }}</td>
+            <td class="fig" style="text-align:right;">{{ row.returned }} {{ line.product.base_unit }}</td>
+            <td class="fig" style="text-align:right;">{{ row.can }} {{ line.product.base_unit }}</td>
+            <td>
+              <input type="text" inputmode="numeric" class="form-control fig" name="line-{{ line.pk }}-quantity"
+                     id="line-{{ line.pk }}-quantity" value="{{ row.value }}" placeholder="0"
+                     aria-label="{{ line.product.name }}: {{ line.product.base_unit }} to return"{% if row.error %} aria-invalid="true"{% endif %}>
+              {% if row.error %}<div class="rcv-err" role="alert">{{ row.error }}</div>{% endif %}
+            </td>
+          </tr>
+          {% endwith %}{% empty %}
+          <tr><td colspan="5" class="empty-cell">Nothing on this purchase order can still be returned.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if rows %}
+    <div class="rcv-ret-fields">
+      <fieldset class="rcv-method">
+        <legend class="form-label">How does the supplier make it good?</legend>
+        <label><input type="radio" name="method" value="deduct"{% if method != 'replacement' %} checked{% endif %}> Deduct <span class="rcv-muted">(take it off what we pay)</span></label>
+        <label><input type="radio" name="method" value="replacement"{% if method == 'replacement' %} checked{% endif %}> Replacement <span class="rcv-muted">(they send new items)</span></label>
+        {% if field_errors.method %}<div class="rcv-err" role="alert">{{ field_errors.method }}</div>{% endif %}
+      </fieldset>
+      <div class="form-group">
+        <label class="form-label" for="ret-reason">Reason</label>
+        <select id="ret-reason" name="reason" class="form-control"{% if field_errors.reason %} aria-invalid="true"{% endif %}>
+          <option value="">Choose a reason</option>
+          {% for value, label in reasons %}<option value="{{ value }}"{% if reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {% if field_errors.reason %}<div class="rcv-err" role="alert">{{ field_errors.reason }}</div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ret-note">Note <span class="rcv-muted">(required for Other)</span></label>
+        <input type="text" id="ret-note" name="note" class="form-control" maxlength="200" value="{{ note }}"{% if field_errors.note %} aria-invalid="true"{% endif %}>
+        {% if field_errors.note %}<div class="rcv-err" role="alert">{{ field_errors.note }}</div>{% endif %}
+      </div>
+    </div>
+    <p class="rcv-muted" style="padding:0 20px;">The items come off stock as soon as you save.</p>
+    <div class="rcv-actions">
+      <a href="{% url 'receiving:delivery_detail' order.pk %}" class="btn btn-ghost">Cancel</a>
+      <button type="submit" class="btn btn-primary"><i class="bi bi-arrow-return-left" aria-hidden="true"></i> Return to supplier</button>
+    </div>
+    {% endif %}
+  </form>
+</div>
+{% endblock %}

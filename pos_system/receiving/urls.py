@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_restock, views_suppliers
+from . import views, views_restock, views_returns, views_suppliers
 
 app_name = 'receiving'
 urlpatterns = [
@@ -13,6 +13,12 @@ urlpatterns = [
     path('<int:pk>/cancel/',            views.cancel_po,                 name='cancel_order'),
     path('<int:pk>/correct/',           views.correct_po,                name='correct_order'),
     path('<int:pk>/void/',              views.void,                      name='void_delivery'),
+    path('<int:pk>/return/',            views_returns.new_return,        name='new_return'),
+    path('returns/',                    views_returns.return_list,       name='return_list'),
+    path('returns/<int:pk>/',           views_returns.return_detail,     name='return_detail'),
+    path('returns/<int:pk>/deducted/',  views_returns.deducted,          name='mark_deducted'),
+    path('returns/<int:pk>/replacement/', views_returns.replacement,     name='record_replacement'),
+    path('returns/<int:pk>/cancel/',    views_returns.cancel,            name='cancel_return'),
     path('restock/',                    views_restock.restock_list,      name='restock_list'),
     path('api/products/',               views.product_lookup,            name='product_lookup'),
     path('suppliers/',                  views_suppliers.supplier_list,   name='supplier_list'),

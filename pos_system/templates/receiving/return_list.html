@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}Returns — POS{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block content %}
+<style>
+  .rcv-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px 20px; }
+  .rcv-filters .form-group { margin: 0; }
+  .rcv-filters .form-control { min-height: 36px; height: 36px; font-size: 14px; }
+  .rcv-pager { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 20px; }
+  tr.is-cancelled td { color: var(--ink-3); }
+</style>
+
+<div class="card table-card">
+  {% include 'partials/inventory_tabs.html' %}
+
+  <form method="get" class="rcv-filters" role="search" aria-label="Filter returns">
+    <div class="form-group">
+      <label class="form-label" for="f-status">Status</label>
+      <select id="f-status" name="status" class="form-control">
+        {% for value, label in statuses %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-ghost">Filter</button>
+    {% if status != 'all' %}<a href="{% url 'receiving:return_list' %}" class="btn btn-ghost">Clear</a>{% endif %}
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Date / time</th>
+          <th scope="col">Return #</th>
+          <th scope="col">PO #</th>
+          <th scope="col">Supplier</th>
+          <th scope="col">Method</th>
+          <th scope="col" style="text-align:right;">Total value</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in returns %}
+        <tr class="is-{{ r.status }}">
+          <td class="fig"><a href="{% url 'receiving:return_detail' r.pk %}">{{ r.created_at|date:"M d, Y · g:i A" }}</a></td>
+          <td class="fig"><a href="{% url 'receiving:return_detail' r.pk %}">{{ r.label }}</a></td>
+          <td class="fig"><a href="{% url 'receiving:delivery_detail' r.order_id %}">{{ r.order.po_label }}</a></td>
+          <td>{{ r.order.supplier.name }}</td>
+          <td>{{ r.get_method_display }}</td>
+          <td class="fig" style="text-align:right;">₱{{ r.total_value|default:0|floatformat:"2g" }}</td>
+          <td>{% if r.status == 'deducting' or r.status == 'for_replacement' %}<span class="badge badge-amber">{{ r.get_status_display }}</span>{% elif r.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>{% else %}<span class="badge badge-green">{{ r.get_status_display }}</span>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="empty-cell"><i class="bi bi-arrow-return-left" aria-hidden="true"></i>{% if status != 'all' %}No returns match this filter.{% else %}No returns yet. Open a received purchase order and use Return to supplier.{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if page_obj.paginator.num_pages > 1 %}
+  <nav class="rcv-pager" aria-label="Pages">
+    {% if page_obj.has_previous %}<a class="btn btn-ghost btn-sm" href="?{{ page_query }}{% if page_query %}&{% endif %}page={{ page_obj.previous_page_number }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Newer</a>{% endif %}
+    <span class="fig">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="btn btn-ghost btn-sm" href="?{{ page_query }}{% if page_query %}&{% endif %}page={{ page_obj.next_page_number }}">Older <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}
