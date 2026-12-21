@@ -1,7 +1,8 @@
 from django.contrib import admin
 
 from tenants.admin_mixins import AllStoresAdminMixin
-from .models import Delivery, DeliveryLine, InvoiceDiscount, Supplier
+from .models import (Delivery, DeliveryLine, InvoiceDiscount, Replacement, ReturnLine, Supplier,
+                     SupplierReturn)
 
 
 @admin.register(Supplier)
@@ -45,3 +46,62 @@ class DeliveryAdmin(AllStoresAdminMixin, admin.ModelAdmin):
 
     def get_queryset(self, request):
         return Delivery.all_objects.all()
+
+
+class ReadOnlyInline(admin.TabularInline):
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields]
+
+    def get_queryset(self, request):
+        return self.model.all_objects.all()
+
+
+class ReturnLineInline(ReadOnlyInline):
+    model = ReturnLine
+
+
+class ReplacementInline(ReadOnlyInline):
+    model = Replacement
+
+
+@admin.register(SupplierReturn)
+class SupplierReturnAdmin(AllStoresAdminMixin, admin.ModelAdmin):
+    list_display = ('number', 'order', 'method', 'status', 'reason', 'created_at')
+    inlines      = [ReturnLineInline]
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_queryset(self, request):
+        return SupplierReturn.all_objects.all()
+
+
+@admin.register(ReturnLine)
+class ReturnLineAdmin(AllStoresAdminMixin, admin.ModelAdmin):
+    # Replacements hang off a return line, so they are shown here (inlines can't nest).
+    list_display = ('supplier_return', 'product', 'quantity', 'replaced_quantity', 'value')
+    inlines      = [ReplacementInline]
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_queryset(self, request):
+        return ReturnLine.all_objects.all()

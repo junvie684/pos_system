@@ -171,8 +171,12 @@ class PurchaseEvent(TenantModel):
         ('created', 'Ordered'), ('edited', 'Edited'), ('received', 'Received'),
         ('created_received', 'Recorded as received'), ('cancelled', 'Cancelled'), ('voided', 'Voided'),
         ('corrected', 'Prices / discount corrected'),
+        ('return_created', 'Returned to supplier'), ('return_deducted', 'Return deducted'),
+        ('return_replaced', 'Replacement received'), ('return_cancelled', 'Return cancelled'),
     ]
     order = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name='events')
+    supplier_return = models.ForeignKey('SupplierReturn', on_delete=models.SET_NULL, null=True, blank=True,
+                                        related_name='events')
     kind  = models.CharField(max_length=20, choices=KIND_CHOICES)
     user  = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     at    = models.DateTimeField(auto_now_add=True)
@@ -183,9 +187,9 @@ class PurchaseEvent(TenantModel):
         ordering = ['at', 'pk']
 
 
-def log_event(order, kind, user, note='', **data):
+def log_event(order, kind, user, note='', supplier_return=None, **data):
     return PurchaseEvent.all_objects.create(tenant_id=order.tenant_id, order=order, kind=kind,
-                                            user=user, note=note, data=data)
+                                            user=user, note=note, supplier_return=supplier_return, data=data)
 
 
 class InvoiceDiscount(TenantModel):
@@ -201,3 +205,112 @@ class InvoiceDiscount(TenantModel):
     @property
     def label(self):
         return step_label(self.kind, self.value)
+
+
+def next_return_number(tenant_id):
+    """Next return number for a store. Locks the store row; call inside a transaction."""
+    list(Tenant.objects.select_for_update().filter(pk=tenant_id))
+    highest = SupplierReturn.all_objects.filter(tenant_id=tenant_id).aggregate(m=models.Max('number'))['m']
+    return (highest or 0) + 1
+
+
+class SupplierReturn(TenantModel):
+    DEDUCT, REPLACEMENT = 'deduct', 'replacement'
+    DEDUCTING, DEDUCTED, FOR_REPLACEMENT, REPLACED, CANCELLED = (
+        'deducting', 'deducted', 'for_replacement', 'replaced', 'cancelled')
+    OPEN = (DEDUCTING, FOR_REPLACEMENT)
+    METHOD_CHOICES = [(DEDUCT, 'Deduct'), (REPLACEMENT, 'Replacement')]
+    STATUS_CHOICES = [(DEDUCTING, 'Deducting'), (DEDUCTED, 'Deducted'), (FOR_REPLACEMENT, 'For replacement'),
+                      (REPLACED, 'Replaced'), (CANCELLED, 'Cancelled')]
+    REASON_CHOICES = [('damaged', 'Damaged'), ('lacking', 'Lacking / short delivery'),
+                      ('defective', 'Defective'), ('other', 'Other')]
+
+    number  = models.PositiveIntegerField(null=True)
+    order   = models.ForeignKey(Delivery, on_delete=models.PROTECT, related_name='returns')
+    method  = models.CharField(max_length=12, choices=METHOD_CHOICES)
+    status  = models.CharField(max_length=16, choices=STATUS_CHOICES, db_index=True)
+    reason  = models.CharField(max_length=12, choices=REASON_CHOICES)
+    note    = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')
+    deducted_on      = models.DateField(null=True, blank=True)
+    deduct_reference = models.CharField(max_length=60, blank=True)
+    deducted_by      = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    deducted_at      = models.DateTimeField(null=True, blank=True)
+    cancelled_at     = models.DateTimeField(null=True, blank=True)
+    cancelled_by     = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    cancel_reason    = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        constraints = [
+            models.UniqueConstraint('tenant_id', 'number', name='receiving_return_number_per_store'),
+        ]
+
+    def __str__(self):
+        return self.label
+
+    @property
+    def label(self):
+        return f'RET-{self.number:04d}' if self.number else ''
+
+    @property
+    def total(self):
+        return sum((line.value for line in ReturnLine.all_objects.filter(supplier_return=self)), Decimal('0.00'))
+
+    def save(self, *args, **kwargs):
+        if self.number is None:
+            if not self.tenant_id:
+                self.tenant_id = get_current_tenant_id()
+            with transaction.atomic():
+                self.number = next_return_number(self.tenant_id)
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
+
+class ReturnLine(TenantModel):
+    supplier_return = models.ForeignKey(SupplierReturn, on_delete=models.CASCADE, related_name='lines')
+    delivery_line   = models.ForeignKey(DeliveryLine, on_delete=models.PROTECT, related_name='return_lines')
+    product         = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='+')
+    batch           = models.ForeignKey('batches.Batch', on_delete=models.PROTECT, null=True, blank=True,
+                                        related_name='+')
+    quantity        = models.PositiveIntegerField()  # base units
+    unit_cost       = models.DecimalField(max_digits=12, decimal_places=4)
+    value           = models.DecimalField(max_digits=12, decimal_places=2)
+    replaced_quantity = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['pk']
+
+    @property
+    def remaining(self):
+        return self.quantity - self.replaced_quantity
+
+
+class Replacement(TenantModel):
+    return_line = models.ForeignKey(ReturnLine, on_delete=models.CASCADE, related_name='replacements')
+    quantity    = models.PositiveIntegerField()  # base units
+    received_on = models.DateField()
+    came_with   = models.ForeignKey(Delivery, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    batch       = models.OneToOneField('batches.Batch', on_delete=models.PROTECT, null=True, blank=True,
+                                       related_name='replacement')
+    recorded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+
+def returnable(line):
+    """Base units of a received line that can still be returned (replacements don't restore it)."""
+    returned = (ReturnLine.all_objects.filter(delivery_line=line)
+                .exclude(supplier_return__status=SupplierReturn.CANCELLED)
+                .aggregate(t=models.Sum('quantity'))['t'] or 0)
+    return line.quantity * line.unit_factor - returned
+
+
+def amount_to_pay(order):
+    """What is owed on a PO: lines less invoice discounts less returns taken off the bill."""
+    gross = sum((line.line_total for line in DeliveryLine.all_objects.filter(delivery=order)), Decimal('0.00'))
+    deducted = ReturnLine.all_objects.filter(
+        supplier_return__order=order,
+        supplier_return__status__in=(SupplierReturn.DEDUCTING, SupplierReturn.DEDUCTED),
+    ).aggregate(t=models.Sum('value'))['t'] or Decimal('0.00')
+    return gross - order.discount_total - deducted

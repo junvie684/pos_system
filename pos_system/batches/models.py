@@ -13,7 +13,8 @@ from tenants.base_model import TenantModel
 
 
 class Batch(TenantModel):
-    SOURCES = [('delivery', 'Delivery'), ('opening', 'Opening stock'), ('adjustment', 'Adjustment')]
+    SOURCES = [('delivery', 'Delivery'), ('opening', 'Opening stock'), ('adjustment', 'Adjustment'),
+               ('replacement', 'Replacement')]
 
     product            = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='batches')
     batch_number       = models.CharField(max_length=60, blank=True)
