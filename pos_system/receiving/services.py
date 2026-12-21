@@ -6,7 +6,7 @@ locked, so a sale at the same moment can't lose an update.
 Cost rule: a product's cost is the unit cost of its latest non-voided delivery
 line, "latest" meaning the latest delivery date, then the latest recorded.
 """
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.utils import timezone
@@ -14,13 +14,16 @@ from django.utils import timezone
 from batches.models import AdjustmentBatch, Batch, SaleItemBatch
 from batches.services import add_batch
 from products.models import Product
+from .discounts import DiscountError, DiscountStep, apply_discounts, spread
 from .forms import BASE_CHANGED
-from .models import Delivery, DeliveryLine, cost_per_base, log_event, received_lines
+from .models import (Delivery, DeliveryLine, InvoiceDiscount, log_event,
+                     received_lines)
 
 LATEST_FIRST = ('-delivery__delivered_on', '-delivery__received_at', '-pk')
 
 
 FOUR_PLACES = Decimal('0.0001')
+CENT = Decimal('0.01')
 
 
 class ReceivingError(Exception):
@@ -122,21 +125,52 @@ def _apply_received_line(product, line, delivered_on, batch_details, tenant_id):
                             delivery__delivered_on__gt=delivered_on)
                     .exists())
     line.previous_cost = product.cost
-    line.save(update_fields=['quantity', 'unit_cost', 'previous_cost'])
+    line.save(update_fields=['quantity', 'unit_cost', 'previous_cost', 'discount_amount'])
     product.stock += line.quantity * factor
     if product.track_batches:
         details = batch_details.get(product.pk)
         add_batch(product, line.quantity * factor, source='delivery', received_on=delivered_on,
                   expiry_date=details.expiry_date if details else None,
                   batch_number=details.batch_number if details else '',
-                  unit_cost=cost_per_base(line.unit_cost, factor), delivery_line=line)
+                  unit_cost=line.cost_per_base, delivery_line=line)
     if not newer_exists:
-        product.cost = cost_per_base(line.unit_cost, factor)
+        product.cost = line.cost_per_base
     product.save(update_fields=['stock', 'cost'])
 
 
+def _discount_data(steps, amounts):
+    return [[s.kind, str(s.value), str(a)] for s, a in zip(steps, amounts)]
+
+
+def _stored(order):
+    rows = list(InvoiceDiscount.all_objects.filter(order=order).order_by('position'))
+    return [DiscountStep(r.kind, r.value) for r in rows], [r.amount for r in rows]
+
+
+def _set_discounts(order, lines, steps):
+    """Store the order's invoice discount steps and spread their total over the lines
+    (in memory and saved). lines already hold their received quantity and unit cost."""
+    steps = [DiscountStep(s.kind, Decimal(s.value).quantize(CENT, rounding=ROUND_HALF_UP))
+             for s in steps]
+    try:
+        amounts = apply_discounts(sum((l.line_total for l in lines), Decimal('0')), steps)
+        shares = spread(sum(amounts, Decimal('0.00')), [l.line_total for l in lines])
+    except DiscountError as exc:
+        raise ReceivingError({'discounts': [str(exc)]})
+    InvoiceDiscount.all_objects.filter(order=order).delete()
+    for i, (step, amount) in enumerate(zip(steps, amounts)):
+        InvoiceDiscount.all_objects.create(tenant_id=order.tenant_id, order=order, position=i,
+                                           kind=step.kind, value=step.value, amount=amount)
+    for line, share in zip(lines, shares):
+        line.discount_amount = share
+        line.save(update_fields=['discount_amount'])
+    order.discount_total = sum(amounts, Decimal('0.00'))
+    order.save(update_fields=['discount_total'])
+    return steps, amounts
+
+
 def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
-                  batch_details=None, log=True):
+                  batch_details=None, discounts=(), log=True):
     """Receive an ordered purchase order. received: {line pk: (quantity, unit_cost)} for
     every line. Quantity 0 adds nothing. batch_details: {product pk: BatchDetails}."""
     batch_details = batch_details or {}
@@ -169,10 +203,10 @@ def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
         # only other received orders (this order's own lines still have quantity 0 or are
         # excluded by the date comparison).
         for line in lines:
-            quantity, unit_cost = received[line.pk]
-            line.quantity = quantity
-            line.unit_cost = unit_cost
-            if quantity == 0:
+            line.quantity, line.unit_cost = received[line.pk]
+        steps, amounts = _set_discounts(order, lines, discounts)
+        for line in lines:
+            if line.quantity == 0:
                 line.save(update_fields=['quantity', 'unit_cost'])
                 continue
             _apply_received_line(products[line.product_id], line, delivered_on,
@@ -180,7 +214,8 @@ def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
         if log:
             log_event(order, 'received', user, lines=[
                 [l.product_id, l.unit_name, l.ordered_quantity, str(l.ordered_unit_cost),
-                 l.quantity, str(l.unit_cost)] for l in lines])
+                 l.quantity, str(l.unit_cost)] for l in lines],
+                discounts=_discount_data(steps, amounts), discount_total=str(order.discount_total))
     return order
 
 
@@ -202,7 +237,8 @@ def cancel_order(order, *, reason, user):
     return order
 
 
-def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, user, batch_details=None):
+def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, user, batch_details=None,
+                     discounts=()):
     """Record a delivery, add its quantities to stock and set product costs.
     lines: [(product, unit, quantity, unit_cost)], one per product; unit is a ProductUnit
     of that product (quantity and unit_cost are per that unit) or None for the base unit.
@@ -217,8 +253,9 @@ def receive_delivery(*, supplier, delivered_on, receipt_number, notes, lines, us
                     for l in DeliveryLine.all_objects.filter(delivery=order)}
         order = receive_order(order, received=received, delivered_on=delivered_on,
                               receipt_number=receipt_number, notes=notes, user=user,
-                              batch_details=batch_details, log=False)
-        log_event(order, 'created_received', user, lines=_line_data(lines))
+                              batch_details=batch_details, discounts=discounts, log=False)
+        log_event(order, 'created_received', user, lines=_line_data(lines),
+                  discounts=_discount_data(*_stored(order)), discount_total=str(order.discount_total))
     return order
 
 
