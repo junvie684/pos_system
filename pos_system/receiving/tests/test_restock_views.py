@@ -23,7 +23,7 @@ class RestockViewTests(TestCase):
         self.soap = self.product('Soap', stock=3, level=10, cost='12.50', barcode='4801')
         self.rice = self.product('Rice', stock=0)
         self.salt = self.product('Salt', stock=2)
-        make_delivery(self.tenant, self.acme, [(self.soap, 1, '1')], delivered_on=self.today - timedelta(days=2))
+        make_delivery(self.tenant, self.acme, [(self.soap, 1, '12.50')], delivered_on=self.today - timedelta(days=2))
         make_delivery(self.tenant, self.bolt, [(self.rice, 1, '1')])
         self.stockman = make_user(self.tenant, 'stock1', can_access_receiving=True)
         pos_login(self.client, self.stockman)

@@ -23,9 +23,9 @@ class RestockQueryTests(TestCase):
         self.soap = self.product('Soap', stock=3, level=10, cost='12.50')
         self.rice = self.product('Rice', stock=2, cost=None)
         self.salt = self.product('Salt', stock=0)
-        make_delivery(self.tenant, self.acme, [(self.soap, 1, '1')], delivered_on=self.today - timedelta(days=7))
+        make_delivery(self.tenant, self.acme, [(self.soap, 1, '12.50')], delivered_on=self.today - timedelta(days=7))
         make_delivery(self.tenant, self.acme, [(self.rice, 1, '1')], delivered_on=self.today - timedelta(days=1))
-        make_delivery(self.tenant, self.bolt, [(self.soap, 1, '1')], delivered_on=self.today)
+        make_delivery(self.tenant, self.bolt, [(self.soap, 1, '12.50')], delivered_on=self.today)
         voided = make_delivery(self.tenant, self.bolt, [(self.rice, 1, '1')], delivered_on=self.today)
         Delivery.all_objects.filter(pk=voided.pk).update(voided_at=timezone.now(), status=Delivery.VOIDED)
         ctx = tenant_context(self.tenant.id)
@@ -54,9 +54,14 @@ class RestockQueryTests(TestCase):
         self.assertEqual((salt['level'], salt['level_is_default'], salt['last_delivered_on']), (5, True, None))
 
     def test_estimate_skips_uncosted(self):
-        acme, bolt, _ = restock_groups()
+        acme, bolt, none = restock_groups()
         self.assertEqual((bolt['estimate'], bolt['uncosted']), (D('212.50'), 0))
-        self.assertEqual((acme['estimate'], acme['uncosted']), (D('0.00'), 1))
+        # Rice has no cost of its own but was last received at ₱1: its list cost.
+        [rice] = acme['rows']
+        self.assertEqual((rice['unit_cost'], acme['estimate'], acme['uncosted']),
+                         (D('1.0000'), rice['suggested'] * D('1.0000'), 0))
+        # Salt: never received and no cost.
+        self.assertEqual((none['estimate'], none['uncosted']), (D('0.00'), 1))
 
     def test_excludes_ok_and_inactive(self):
         self.product('Plenty', stock=50)

@@ -1,8 +1,9 @@
 """
 The restock list: every active product at or below its reorder level, grouped by
-the supplier of its latest (non-voided) delivery. Unit cost is the product's own
-cost throughout, so the list, its estimates, the CSV and a pre-filled delivery
-agree. Four queries (one is the store's default level), however many products.
+the supplier of its latest (non-voided) delivery. Unit cost is the product's list
+cost throughout (services.list_cost: its last invoice price before discounts, else its
+cost), so the list, its estimates, the CSV and a pre-filled order agree. Four queries
+(one is the store's default level), however many products.
 """
 from decimal import Decimal
 from math import ceil
@@ -15,7 +16,7 @@ from batches.queries import sellable_expression
 from products.stock_levels import effective_level, needs_reorder_filter, store_default_level, suggested_order
 from tenants.middleware import get_current_tenant_id
 from .models import Delivery, DeliveryLine, Supplier, received_lines
-from .services import LATEST_FIRST
+from .services import LATEST_FIRST, list_cost, with_last_price
 
 ZERO = Decimal('0.00')
 
@@ -29,7 +30,7 @@ def restock_groups(*, supplier_id=None, out_only=False):
                 .order_by().values('product')
                 .annotate(units=Sum(F('ordered_quantity') * F('unit_factor'))).values('units'))
     default = store_default_level(get_current_tenant_id())   # read once, not per product
-    products = (Product.objects.filter(needs_reorder_filter(default))
+    products = (with_last_price(Product.objects.filter(needs_reorder_filter(default)))
                 .annotate(sellable=sellable_expression(),
                           on_order=Coalesce(Subquery(on_order, output_field=IntegerField()), 0),
                           last_supplier_id=Subquery(latest.values('delivery__supplier_id')[:1]),
@@ -55,6 +56,7 @@ def restock_groups(*, supplier_id=None, out_only=False):
         })
         suggested = max(0, suggested_order(p, default) - p.on_order)
         order_unit = order_units.get(p.pk)
+        unit_cost = list_cost(p)
         group['rows'].append({
             'product': p,
             'stock': p.sellable_stock,
@@ -64,13 +66,13 @@ def restock_groups(*, supplier_id=None, out_only=False):
             'suggested': suggested,
             'order_unit': order_unit,
             'order_quantity': suggested if order_unit is None else ceil(suggested / order_unit.factor),
-            'unit_cost': p.cost,
+            'unit_cost': unit_cost,
             'last_delivered_on': p.last_delivered_on,
         })
-        if p.cost is None:
+        if unit_cost is None:
             group['uncosted'] += 1
         else:
-            group['estimate'] += suggested * p.cost
+            group['estimate'] += suggested * unit_cost
 
     return sorted(groups.values(),
                   key=lambda g: (g['supplier'] is None, (g['supplier'].name.lower() if g['supplier'] else '')))

@@ -183,3 +183,15 @@ class ReceiveDiscountTests(TestCase):
         o = self.receive(self.order())
         self.assertEqual(self.now(self.cola).cost, D('56.2500'))
         self.assertEqual(Delivery.all_objects.get(pk=o.pk).discount_total, 0)
+
+    def test_amount_split_over_equal_lines_keeps_every_centavo(self):
+        products = [self.chips()] + [make_product(self.tenant, name, stock=0) for name in ('Soap', 'Salt')]
+        o = create_order(supplier=self.supplier, user=self.user, notes='',
+                         lines=[(p, None, 1, D('100.00')) for p in products])
+        self.receive(o, discounts=[DiscountStep('amount', D('100'))])
+        o = Delivery.all_objects.get(pk=o.pk)
+        lines = list(o.lines.order_by('pk'))
+        self.assertEqual([l.discount_amount for l in lines], [D('33.34'), D('33.33'), D('33.33')])
+        self.assertEqual(o.discount_total, D('100.00'))
+        self.assertEqual(sum(l.net_total for l in lines), D('300.00') - o.discount_total)
+        self.assertEqual(sum(l.net_total for l in lines), D('200.00'))

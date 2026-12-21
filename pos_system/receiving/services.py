@@ -9,6 +9,7 @@ line, "latest" meaning the latest delivery date, then the latest recorded.
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
 from batches.models import AdjustmentBatch, Batch, SaleItemBatch
@@ -16,7 +17,7 @@ from batches.services import add_batch
 from products.models import Product
 from .discounts import DiscountError, DiscountStep, apply_discounts, spread
 from .forms import BASE_CHANGED
-from .models import (Delivery, DeliveryLine, InvoiceDiscount, log_event,
+from .models import (Delivery, DeliveryLine, InvoiceDiscount, cost_per_base, log_event,
                      received_lines)
 
 LATEST_FIRST = ('-delivery__delivered_on', '-delivery__received_at', '-pk')
@@ -45,6 +46,35 @@ def latest_line(product):
     return (received_lines(all_stores=True)
             .filter(tenant_id=product.tenant_id, product=product)
             .order_by(*LATEST_FIRST).first())
+
+
+def with_last_price(products):
+    """Annotates a Product queryset with its latest received line's price, before invoice
+    discounts (last_unit_cost, per that line's unit) and that unit's factor (last_unit_factor);
+    None for a product never received. Read with list_cost()."""
+    latest = (received_lines(all_stores=True)
+              .filter(tenant_id=OuterRef('tenant_id'), product=OuterRef('pk'))
+              .order_by(*LATEST_FIRST))
+    return products.annotate(last_unit_cost=Subquery(latest.values('unit_cost')[:1]),
+                             last_unit_factor=Subquery(latest.values('unit_factor')[:1]))
+
+
+def list_cost(product):
+    """What one base unit cost on the supplier's last invoice before its discounts (4 dp),
+    for pre-filling an order price: product.cost is net of discounts, and staff enter the
+    invoice's discount again. Falls back to product.cost for a product never received.
+    The product must come from with_last_price()."""
+    if product.last_unit_cost is None:
+        return product.cost
+    return cost_per_base(product.last_unit_cost, product.last_unit_factor)
+
+
+def list_costs(products):
+    """{product id: list_cost} for these products, in one query."""
+    ids = [p.pk for p in products]
+    if not ids:
+        return {}
+    return {p.pk: list_cost(p) for p in with_last_price(Product.all_objects.filter(pk__in=ids))}
 
 
 def _locked_products(tenant_id, product_ids):

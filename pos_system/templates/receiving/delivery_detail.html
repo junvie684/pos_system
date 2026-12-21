@@ -91,7 +91,7 @@
           <th scope="col" style="text-align:right;">Ordered price</th>
           {% if received %}
           <th scope="col" style="text-align:right;">Actual price</th>
-          {% if delivery.discount_total > 0 %}<th scope="col" style="text-align:right;">After discount</th>{% endif %}
+          {% if has_discount %}<th scope="col" style="text-align:right;">After discount</th>{% endif %}
           <th scope="col" style="text-align:right;">Previous cost</th>
           {% endif %}
           <th scope="col" style="text-align:right;">Line total</th>
@@ -108,7 +108,7 @@
           <td class="fig" style="text-align:right;">{% if line.ordered_unit_cost is None %}—{% else %}₱{{ line.ordered_unit_cost|floatformat:"2g" }}{% endif %}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
           {% if received %}
           <td class="fig{% if line.unit_cost != line.ordered_unit_cost %} rcv-diff{% endif %}" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
-          {% if delivery.discount_total > 0 %}<td class="fig" style="text-align:right;">₱{{ line.net_unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>{% endif %}
+          {% if has_discount %}<td class="fig" style="text-align:right;">₱{{ line.net_unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>{% endif %}
           <td class="fig" style="text-align:right;">{% if line.previous_cost is None %}—{% else %}₱{{ line.previous_cost|floatformat:"2g" }}{% endif %}</td>
           <td class="fig" style="text-align:right;">₱{{ line.line_total|floatformat:"2g" }}</td>
           {% else %}
@@ -118,7 +118,7 @@
         {% endfor %}
       </tbody>
       <tfoot>
-        {% if received and discounts %}
+        {% if has_discount %}
         {% with span=7 %}
         <tr><td colspan="{{ span }}">Subtotal</td><td class="fig" style="text-align:right;">₱{{ subtotal|floatformat:"2g" }}</td></tr>
         {% for d in discounts %}

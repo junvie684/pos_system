@@ -145,6 +145,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
         <tr id="rcv-empty"><td colspan="6" class="empty-cell"><i class="bi bi-upc-scan" aria-hidden="true"></i>No items yet. Scan or search the first item.</td></tr>
       </tbody>
       <tfoot>
+        {% if not editing %}<tr class="rcv-sub rcv-receive-only"><td colspan="4">Subtotal</td><td class="fig" id="rcv-subtotal" style="text-align:right;">₱0.00</td><td></td></tr>{% endif %}
         <tr class="rcv-total"><td colspan="4">Total <span class="rcv-muted">(check it against the receipt)</span></td><td class="fig" id="rcv-total" style="text-align:right;">₱0.00</td><td></td></tr>
       </tfoot>
     </table>
@@ -182,7 +183,12 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
   const results = document.getElementById('rcv-results');
   const saveBtns = [...document.querySelectorAll('[data-rcv-action]')];
   const box = document.querySelector('.rcv-modal');
+  const receiveBtn = saveBtns.find(b => b.dataset.rcvAction === 'receive');
   const lines = [];   // {product, row}
+  let over = false;   // the discounts are more than the total
+  // Like the receive page: no confirming a receipt whose discounts exceed its total.
+  // Save as ordered ignores the discounts, so it stays enabled.
+  const guardReceive = () => { if (receiveBtn) receiveBtn.disabled = over && box.classList.contains('is-receiving'); };
 
   const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // Costs per base unit can have up to 4 decimals (10.4167), never fewer than 2.
@@ -258,7 +264,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
       // A new unit is a new price basis: start again from what the product costs now.
       sel.addEventListener('change', () => { resetCost(line); refresh(line); });
     }
-    resetCost(line);   // the input takes 2 decimals; p.cost (up to 4) only feeds the "old →" text
+    resetCost(line);   // the input takes 2 decimals; p.list_cost (up to 4) also feeds the "old →" text
     row.querySelector('button').addEventListener('click', () => {
       lines.splice(lines.indexOf(line), 1); row.remove();
       empty.hidden = lines.length > 0; updateTotal(); find.focus();
@@ -272,9 +278,11 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
     return id ? line.product.units.find(u => String(u.id) === id) : null;
   }
 
+  // Pre-filled from the list cost: the last invoice price before its discounts, so the
+  // invoice's "Less 10%" typed again isn't taken twice (p.cost is net of discounts).
   function resetCost(line) {
     const u = unitOf(line), p = line.product;
-    line.row.querySelector('.rcv-cost').value = p.cost === '' ? '' : (Number(p.cost) * (u ? u.factor : 1)).toFixed(2);
+    line.row.querySelector('.rcv-cost').value = p.list_cost === '' ? '' : (Number(p.list_cost) * (u ? u.factor : 1)).toFixed(2);
   }
 
   function refresh(line) {
@@ -285,7 +293,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
     const perBase = cost === null ? null : cost / factor;
     const qty = Number(row.querySelector('.rcv-qty').value) || 0;
     row.querySelector('.rcv-base').textContent = u && qty ? `= ${plural(qty * factor, p.base_unit)}` : '';
-    const old = p.cost === '' ? '—' : pesoBase(p.cost);
+    const old = p.list_cost === '' ? '—' : pesoBase(p.list_cost);
     let change = perBase === null ? `<span class="rcv-muted">${old} → ?</span>` : `${old} → ${pesoBase(perBase)}`;
     if (u) change += `<div class="rcv-muted">per ${esc(p.base_unit)}</div>`;
     const loss = perBase !== null && perBase >= Number(p.price);
@@ -304,7 +312,9 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
     const anchor = totalCell.closest('tr');
     anchor.parentNode.querySelectorAll('.rcv-step').forEach(tr => tr.remove());
     if (!section) { totalCell.textContent = peso(total); return; }   // editing: no discounts
+    document.getElementById('rcv-subtotal').textContent = peso(total);
     const r = rcvDiscounts.amounts(Math.round(total * 100), section);
+    over = r.over; guardReceive();
     rcvDiscounts.show(section, r);
     r.steps.forEach((c, i) => {
       const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td');
@@ -437,6 +447,7 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
       box.classList.add('is-receiving');
       btn.querySelector('span').textContent = 'Confirm received';
       btn.classList.replace('btn-ghost', 'btn-primary');
+      guardReceive();
       document.getElementById('rcv-date').focus();
       return;
     }
@@ -468,9 +479,9 @@ is_manager, open_new_delivery, can_quick_add and categories (the quick-add produ
       const data = await res.json();
       if (data.success) { window.location.href = data.redirect; return; }
       showErrors(data.errors);
-      saveBtns.forEach(b => { b.disabled = false; });
+      saveBtns.forEach(b => { b.disabled = false; }); guardReceive();
     } catch (err) {
-      saveBtns.forEach(b => { b.disabled = false; });
+      saveBtns.forEach(b => { b.disabled = false; }); guardReceive();
       window.showToast ? showToast(err.message, 'error') : alert(err.message);
     }
   }

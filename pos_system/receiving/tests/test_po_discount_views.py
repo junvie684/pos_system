@@ -196,3 +196,93 @@ class DisplayTests(TestCase):
         resp = self.client.get(f'/products/{self.cola.pk}/history/')
         self.assertContains(resp, '₱1,350.00')
         self.assertContains(resp, 'after discount ₱1,200.00')
+
+    def test_detail_with_zero_discount_rows_uses_plain_footer(self):
+        # Every line received at ₱0 with a % step: a ₱0 discount row is stored, discount_total 0.
+        with tenant_context(self.tenant.id):
+            order = create_order(supplier=self.supplier, lines=[(self.cola, self.case, 10, D('0.00'))],
+                                 notes='', user=self.user)
+            line = DeliveryLine.all_objects.get(delivery=order)
+            receive_order(order, received={line.pk: (10, D('0.00'))}, delivered_on=timezone.localdate(),
+                          receipt_number='INV-1', notes='', user=self.user,
+                          discounts=[DiscountStep(PERCENT, D('10'))])
+        self.assertTrue(InvoiceDiscount.all_objects.filter(order=order).exists())
+        self.assertEqual(Delivery.all_objects.get(pk=order.pk).discount_total, 0)
+        resp = self.client.get(f'/receiving/{order.pk}/')
+        self.assertNotContains(resp, 'After discount')
+        self.assertNotContains(resp, 'colspan="7"')
+        self.assertContains(resp, 'colspan="6"')
+
+
+class ListPriceTests(TestCase):
+    """Prefilled order prices are what the supplier last charged before invoice discounts,
+    so entering the invoice's "Less 10%" again doesn't discount twice."""
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.supplier = make_supplier(self.tenant)
+        self.user = make_user(self.tenant, 'stock1', can_access_receiving=True, role='manager')
+        cola = make_product(self.tenant, 'Cola', stock=0)
+        Product.all_objects.filter(pk=cola.pk).update(cost=D('52.0000'), base_unit='bottle', reorder_level=500,
+                                                      barcode='4800')
+        self.cola = Product.all_objects.get(pk=cola.pk)
+        self.case = ProductUnit.all_objects.create(tenant_id=self.tenant.id, product=self.cola, name='Case',
+                                                   factor=24, price=D('900.00'), for_receiving=True)
+        with tenant_context(self.tenant.id):
+            order = create_order(supplier=self.supplier, lines=[(self.cola, self.case, 10, D('1350.00'))],
+                                 notes='', user=self.user)
+            line = DeliveryLine.all_objects.get(delivery=order)
+            receive_order(order, received={line.pk: (10, D('1350.00'))}, delivered_on=timezone.localdate(),
+                          receipt_number='INV-1', notes='', user=self.user,
+                          discounts=[DiscountStep(PERCENT, D('10'))])
+        self.assertEqual(Product.all_objects.get(pk=self.cola.pk).cost, D('50.6250'))
+        pos_login(self.client, self.user)
+
+    def test_lookup_gives_undiscounted_price(self):
+        [p] = self.client.get('/receiving/api/products/?barcode=4800').json()['products']
+        self.assertEqual(p['list_cost'], '56.25')
+        self.assertEqual(p['cost'], '50.625')
+        self.assertEqual(f"{D(p['list_cost']) * 24:.2f}", '1350.00')
+
+    def test_no_received_line_falls_back_to_cost(self):
+        soap = make_product(self.tenant, 'Soap', stock=0)
+        Product.all_objects.filter(pk=soap.pk).update(cost=D('10.4167'), barcode='4801')
+        [p] = self.client.get('/receiving/api/products/?barcode=4801').json()['products']
+        self.assertEqual(p['list_cost'], '10.4167')
+        rice = make_product(self.tenant, 'Rice', stock=0)
+        Product.all_objects.filter(pk=rice.pk).update(cost=None, barcode='4802')
+        [p] = self.client.get('/receiving/api/products/?barcode=4802').json()['products']
+        self.assertEqual(p['list_cost'], '')
+
+    def test_lookup_query_count_flat(self):
+        for i in range(5):
+            make_product(self.tenant, f'Cola {i}', stock=0)
+        many = self.lookup_queries('Cola')
+        self.assertEqual(many, self.lookup_queries('Cola 0'))
+
+    def lookup_queries(self, q):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as ctx:
+            self.client.get('/receiving/api/products/', {'q': q})
+        return len(ctx.captured_queries)
+
+    def test_restock_prefill_and_row_use_undiscounted_price(self):
+        resp = self.client.get(f'/receiving/new/?supplier={self.supplier.pk}&restock=1')
+        [line] = resp.context['initial_lines']
+        self.assertEqual((line['list_cost'], line['unit']), ('56.25', self.case.pk))
+        from receiving.restock import restock_groups
+        with tenant_context(self.tenant.id):
+            [group] = restock_groups()
+        [row] = group['rows']
+        self.assertEqual(row['unit_cost'], D('56.2500'))
+        self.assertEqual(group['estimate'], row['suggested'] * D('56.2500'))
+
+    def test_restock_falls_back_to_cost_without_received_line(self):
+        soap = make_product(self.tenant, 'Soap', stock=0)
+        Product.all_objects.filter(pk=soap.pk).update(cost=D('12.50'), reorder_level=5)
+        from receiving.restock import restock_groups
+        with tenant_context(self.tenant.id):
+            row = next(r for g in restock_groups() for r in g['rows'] if r['product'].pk == soap.pk)
+        self.assertEqual(row['unit_cost'], D('12.50'))

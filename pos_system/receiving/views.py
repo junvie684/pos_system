@@ -21,7 +21,7 @@ from .forms import (DeliveryForm, OrderForm, ReceiveForm, parse_batch_details, p
 from .discounts import MAX_DISCOUNT_LINES
 from .models import Delivery, DeliveryLine, Supplier
 from .services import (ReceivingError, VoidBlocked, cancel_order, correct_order, create_order,
-                       edit_order, receive_delivery, receive_order, void_delivery)
+                       edit_order, list_costs, receive_delivery, receive_order, void_delivery)
 
 PRODUCT_SEARCH_LIMIT = 20
 
@@ -44,9 +44,11 @@ def _active_units(products):
 
 def _product_payloads(products):
     """What the New delivery screen needs per product. cost is per base unit, kept at
-    its stored precision; receiving_unit is the unit id to default the line to."""
+    its stored precision; list_cost is the same before invoice discounts (services.list_cost),
+    what an order line is pre-filled with; receiving_unit is the unit id to default the line to."""
     products = list(products)
     by_product = _active_units(products)
+    list_cost = list_costs(products)
     payloads = []
     for product in products:
         units = by_product.get(product.pk, [])
@@ -57,6 +59,7 @@ def _product_payloads(products):
             'barcode': product.barcode or '',
             'price': _money(product.price),
             'cost': '' if product.cost is None else _cost_text(product.cost),
+            'list_cost': '' if list_cost[product.pk] is None else _cost_text(list_cost[product.pk]),
             'stock': product.stock,
             'track_batches': product.track_batches,
             'base_unit': product.base_unit,
@@ -498,6 +501,9 @@ def delivery_detail(request, pk):
         'delivery': delivery,
         'lines': lines,
         'received': received,
+        # One condition for the "After discount" column and the discount footer: a PO received
+        # at ₱0 with a % step stores ₱0 discount rows but has nothing to show.
+        'has_discount': received and delivery.discount_total > 0,
         'subtotal': subtotal,
         'discounts': list(delivery.discounts.all()),
         'total': subtotal - delivery.discount_total,

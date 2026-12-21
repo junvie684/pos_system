@@ -40,7 +40,7 @@ class InvoiceDiscountInline(admin.TabularInline):
 @admin.register(Delivery)
 class DeliveryAdmin(AllStoresAdminMixin, admin.ModelAdmin):
     list_display    = ('po_number', 'status', 'delivered_on', 'supplier', 'receipt_number', 'recorded_by', 'voided_at')
-    readonly_fields = ('tenant_id',)
+    readonly_fields = ('tenant_id', 'discount_total')
     inlines         = [DeliveryLineInline, InvoiceDiscountInline]
 
     def get_queryset(self, request):

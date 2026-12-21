@@ -161,11 +161,11 @@ class ReceivingUnitTests(TestCase):
         pos_login(self.client, self.user)
         resp = self.client.get(f'/receiving/new/?supplier={self.supplier.pk}&items={self.cola.pk}:3')
         [line] = resp.context['initial_lines']
-        self.assertEqual((line['cost'], line['units']), ('10.4167', []))
+        self.assertEqual((line['cost'], line['list_cost'], line['units']), ('10.4167', '10.4167', []))
         # the screen never copies the 4 dp cost into the input; it rounds to 2 dp
         self.assertNotContains(resp, 'value="${esc(p.cost)}"')
-        self.assertContains(resp, "(Number(p.cost) * (u ? u.factor : 1)).toFixed(2)")
-        prefilled = f"{float(line['cost']):.2f}"
+        self.assertContains(resp, "(Number(p.list_cost) * (u ? u.factor : 1)).toFixed(2)")
+        prefilled = f"{float(line['list_cost']):.2f}"
         self.assertEqual(prefilled, '10.42')
         data = delivery_post(self.supplier, [(self.cola, 3, prefilled)])
         self.assertTrue(self.client.post('/receiving/new/', data, **AJAX).json()['success'])
