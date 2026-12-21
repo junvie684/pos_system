@@ -17,7 +17,7 @@ from batches.services import add_batch
 from products.models import Product
 from .discounts import DiscountError, DiscountStep, apply_discounts, spread
 from .forms import BASE_CHANGED
-from .models import (Delivery, DeliveryLine, InvoiceDiscount, ReturnLine, SupplierReturn, cost_per_base,
+from .models import (Delivery, DeliveryLine, InvoiceDiscount, PurchaseEvent, ReturnLine, SupplierReturn, cost_per_base,
                      log_event, received_lines)
 
 LATEST_FIRST = ('-delivery__delivered_on', '-delivery__received_at', '-pk')
@@ -283,43 +283,61 @@ def cancel_order(order, *, reason, user):
     return order
 
 
-def _correction_data(order, lines):
-    return {'lines': [[l.pk, str(l.unit_cost), str(l.discount_amount), str(l.cost_per_base)] for l in lines],
+CHANGED_WHILE_CORRECTING = 'This purchase order changed while you were correcting it. Open it again.'
+
+
+def _correction_data(order, lines, return_lines=()):
+    return {'returns': [[r.pk, str(r.unit_cost), str(r.value)] for r in return_lines],
+            'lines': [[l.pk, str(l.unit_cost), str(l.discount_amount), str(l.cost_per_base)] for l in lines],
             'discounts': _discount_data(*_stored(order)), 'discount_total': str(order.discount_total)}
 
 
-def correct_order(order, *, prices, discounts, reason, user):
+def correct_order(order, *, prices, discounts, reason, user, seen_event=None):
     """Correct a received PO's actual prices and invoice discounts. prices: {line pk:
     unit_cost} for every line received with quantity > 0 (lines received as 0 are left
     alone). Stock doesn't change; batch costs follow, and so does the product's cost when
-    this PO set it and it is still the latest. Past sales keep the cost they recorded."""
+    this PO set it and it is still the latest. Past sales keep the cost they recorded.
+    Lines of this PO's open returns (deducting / for replacement) are revalued at the new cost.
+    seen_event: pk of the PO's latest event when the page was opened; a newer one rejects it."""
     reason = (reason or '').strip()
     if not reason:
         raise ReceivingError({'reason': ['Give a reason.']})
     with transaction.atomic():
-        # Same lock order as void_delivery (order, products, batches): no deadlock between them.
+        # Lock order: order, its open returns, products, batches (as the return paths do).
         order = Delivery.all_objects.select_for_update().get(pk=order.pk)
         if order.status != Delivery.RECEIVED:
             raise ReceivingError({'__all__': ['Only a received purchase order can be corrected.']})
+        list(SupplierReturn.all_objects.select_for_update()
+             .filter(order=order, status__in=SupplierReturn.OPEN).order_by('pk'))
         lines = list(DeliveryLine.all_objects.filter(delivery=order, quantity__gt=0).order_by('pk'))
         products = _locked_products(order.tenant_id, [l.product_id for l in lines])
         batches = {b.delivery_line_id: b for b in
                    Batch.all_objects.select_for_update().filter(delivery_line__in=lines)}
         if set(prices) != {l.pk for l in lines}:
-            raise ReceivingError({'__all__': ['This purchase order changed while you were correcting it. '
-                                              'Open it again.']})
+            raise ReceivingError({'__all__': [CHANGED_WHILE_CORRECTING]})
+        if seen_event is not None:
+            newest = PurchaseEvent.all_objects.filter(order=order).order_by('-pk').values_list('pk', flat=True).first()
+            if newest != seen_event:
+                raise ReceivingError({'__all__': [CHANGED_WHILE_CORRECTING]})
         steps = [(s.kind, Decimal(s.value).quantize(CENT, rounding=ROUND_HALF_UP)) for s in discounts]
         stored_steps, _ = _stored(order)
         if (all(prices[l.pk] == l.unit_cost for l in lines)
                 and steps == [(s.kind, s.value) for s in stored_steps]):
             raise ReceivingError({'__all__': ['Nothing changed.']})
 
-        before = _correction_data(order, lines)
+        open_lines = list(ReturnLine.all_objects.select_related('delivery_line').filter(
+            supplier_return__order=order, supplier_return__status__in=SupplierReturn.OPEN).order_by('pk'))
+        before = _correction_data(order, lines, open_lines)
         old_cost = {l.pk: l.cost_per_base for l in lines}
         for line in lines:
             line.unit_cost = prices[line.pk]
             line.save(update_fields=['unit_cost'])
         _set_discounts(order, lines, discounts)
+        new_cost = {l.pk: l.cost_per_base for l in lines}
+        for rl in open_lines:
+            rl.unit_cost = new_cost.get(rl.delivery_line_id, rl.unit_cost)
+            rl.value = (rl.quantity * rl.unit_cost).quantize(CENT, rounding=ROUND_HALF_UP)
+            rl.save(update_fields=['unit_cost', 'value'])
         for line in lines:
             batch = batches.get(line.pk)
             if batch is not None:
@@ -333,7 +351,7 @@ def correct_order(order, *, prices, discounts, reason, user):
                 product.cost = line.cost_per_base
                 product.save(update_fields=['cost'])
         log_event(order, 'corrected', user, note=reason[:200], before=before,
-                  after=_correction_data(order, lines))
+                  after=_correction_data(order, lines, open_lines))
     return order
 
 

@@ -11,7 +11,7 @@ from django.db.models import F
 from archive.models import ArchivedRefundItem, ArchivedSaleItem
 from archive.routers import ARCHIVE_DB
 from batches.models import AdjustmentBatch, Batch, SaleItemBatch
-from receiving.models import DeliveryLine
+from receiving.models import DeliveryLine, Replacement, ReturnLine
 from sales.models import RefundItem, Sale, SaleItem
 from stock.models import StockAdjustment, StockCountLine
 
@@ -121,6 +121,12 @@ def split_base_unit(product, *, new_base, factor, user):
         RefundItem.all_objects.filter(tenant_id=tenant_id, sale_item__product=product).update(
             base_quantity=F('base_quantity') * n)
         DeliveryLine.all_objects.filter(**mine).update(unit_factor=F('unit_factor') * n)
+        # Returns to supplier: pieces x n, cost / n, so each line's value stays the same.
+        ReturnLine.all_objects.filter(**mine).update(
+            quantity=F('quantity') * n, replaced_quantity=F('replaced_quantity') * n)
+        _divide_each(ReturnLine.all_objects.filter(**mine), 'unit_cost', n)
+        Replacement.all_objects.filter(tenant_id=tenant_id, return_line__product=product).update(
+            quantity=F('quantity') * n)
         StockAdjustment.all_objects.filter(**mine).update(quantity_change=F('quantity_change') * n)
         # Per-base costs in history follow the base, so their money (qty x cost) stays the same.
         _divide_each(StockAdjustment.all_objects.filter(**mine), 'unit_cost', n)
