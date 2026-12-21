@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from products.models import Product, ProductUnit
+from .discounts import AMOUNT, MAX_DISCOUNT_LINES, PERCENT, DiscountStep
 from .models import DEFAULT_PAYMENT_TERMS, Supplier
 
 
@@ -220,3 +221,31 @@ def parse_received_lines(data, order):
             errors[cost_key] = [COST_ERROR]
         received[line.pk] = (quantity, unit_cost)
     return (received if not errors else {}), errors
+
+
+def parse_discounts(data):
+    """Read discount-<i>-kind/value (i in 0..9, in order) from the POST data. A blank value
+    skips the row. Returns (steps, errors) with errors keyed by discount-<i>-value."""
+    steps, errors = [], {}
+    for i in range(MAX_DISCOUNT_LINES):
+        raw = (data.get(f'discount-{i}-value') or '').strip()
+        if not raw:
+            continue
+        key, kind = f'discount-{i}-value', (data.get(f'discount-{i}-kind') or '').strip()
+        if kind not in (PERCENT, AMOUNT):
+            errors[key] = ['Choose % or \u20b1.']
+            continue
+        try:
+            value = Decimal(raw)
+            value = value.quantize(Decimal('0.01')) if value.is_finite() and abs(value) < Decimal('1e9') else None
+        except InvalidOperation:
+            value = None
+        if value is None:
+            errors[key] = ['Enter a number.']
+        elif kind == PERCENT and not Decimal('0') < value <= Decimal('100'):
+            errors[key] = ['Enter a percentage above 0, up to 100.']
+        elif kind == AMOUNT and value <= 0:
+            errors[key] = ['Enter an amount above zero.']
+        else:
+            steps.append(DiscountStep(kind, value))
+    return steps, errors

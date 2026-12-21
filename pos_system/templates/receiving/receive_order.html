@@ -98,10 +98,13 @@
           {% endwith %}{% endfor %}
         </tbody>
         <tfoot>
+          <tr class="rcv-sub"><td colspan="5">Subtotal</td><td class="fig" id="rcv-subtotal" style="text-align:right;">₱{{ total|floatformat:"2g" }}</td></tr>
           <tr class="rcv-total"><td colspan="5">Total <span class="rcv-muted">(check it against the invoice)</span></td><td class="fig" id="rcv-total" style="text-align:right;">₱{{ total|floatformat:"2g" }}</td></tr>
         </tfoot>
       </table>
     </div>
+
+    {% include 'receiving/_discount_lines.html' %}
 
     <div class="rcv-actions">
       <a href="{% url 'receiving:delivery_detail' order.pk %}" class="btn btn-ghost">Back</a>
@@ -118,6 +121,7 @@
   const same = (input) => input.value.trim() !== '' && Number(input.value) === Number(input.dataset.ordered);
   function refresh() {
     let total = 0;
+    const table = form.querySelector('.rcv-lines tfoot');
     form.querySelectorAll('tr[data-line]').forEach(row => {
       const qty = row.querySelector('.rcv-qty'), cost = row.querySelector('.rcv-cost');
       qty.classList.toggle('is-diff', !same(qty));
@@ -127,9 +131,23 @@
       row.querySelector('.rcv-line-total').textContent = line === null ? '—' : peso(line);
       total += line || 0;
     });
-    document.getElementById('rcv-total').textContent = peso(total);
+    const section = form.querySelector('.rcv-discounts');
+    const r = rcvDiscounts.amounts(Math.round(total * 100), section);
+    rcvDiscounts.show(section, r);
+    table.querySelectorAll('.rcv-step').forEach(tr => tr.remove());
+    r.steps.forEach((c, i) => {
+      const tr = document.createElement('tr'), a = document.createElement('td'), b = a.cloneNode();
+      tr.className = 'rcv-step'; a.colSpan = 5; a.textContent = r.labels[i];
+      b.className = 'fig'; b.style.textAlign = 'right'; b.textContent = '−' + peso(c / 100);
+      tr.append(a, b); sub.parentNode.insertBefore(tr, document.getElementById('rcv-total').closest('tr'));
+    });
+    document.getElementById('rcv-subtotal').textContent = peso(total);
+    document.getElementById('rcv-total').textContent = peso(r.total / 100);
+    form.querySelector('button[type="submit"]').disabled = r.over;
   }
+  rcvDiscounts.bind(form.querySelector('.rcv-discounts'), refresh);
   form.addEventListener('input', refresh);
+  refresh();
   form.addEventListener('submit', e => {
     const btn = form.querySelector('button[type="submit"]');
     if (btn.disabled) { e.preventDefault(); return; }

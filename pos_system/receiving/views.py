@@ -17,7 +17,8 @@ from products.models import Category, Product, ProductUnit
 from products.units import unit_payloads
 from products.views import _cost_text, _save_product
 from .forms import (DeliveryForm, OrderForm, ReceiveForm, parse_batch_details, parse_lines, parse_pk,
-                    parse_received_lines, _unit_cost)
+                    parse_discounts, parse_received_lines, _unit_cost)
+from .discounts import MAX_DISCOUNT_LINES
 from .models import Delivery, DeliveryLine, Supplier
 from .services import (ReceivingError, VoidBlocked, cancel_order, create_order, edit_order,
                        receive_delivery, receive_order, void_delivery)
@@ -284,6 +285,8 @@ def receive_po(request, pk):
         batch_details, batch_errors = parse_batch_details(
             request.POST, [(line.product, None, None, None) for line in lines])
         errors.update(batch_errors)
+        discounts, discount_errors = parse_discounts(request.POST)
+        errors.update(discount_errors)
         if not form.is_valid():
             errors.update({field: list(msgs) for field, msgs in form.errors.items()})
         if not errors:
@@ -291,7 +294,7 @@ def receive_po(request, pk):
             try:
                 receive_order(order, received=received, delivered_on=data['delivered_on'],
                               receipt_number=data['receipt_number'].strip(), notes=data['notes'].strip(),
-                              user=request.user, batch_details=batch_details)
+                              user=request.user, batch_details=batch_details, discounts=discounts)
             except ReceivingError as exc:
                 errors = exc.errors
             else:
@@ -302,7 +305,17 @@ def receive_po(request, pk):
     rows = _receive_rows(lines, request.POST if request.method == 'POST' else None, errors)
     known = {f'line-{line.pk}-{f}' for line in lines for f in ('quantity', 'unit_cost')}
     known |= {f'lines-{i}-{f}' for i in range(len(lines)) for f in ('expiry', 'batch_number')}
+    known |= {f'discount-{i}-value' for i in range(MAX_DISCOUNT_LINES)} | {'discounts'}
+    discount_rows = []
+    if request.method == 'POST':
+        for i in range(MAX_DISCOUNT_LINES):
+            kind, value = request.POST.get(f'discount-{i}-kind', ''), request.POST.get(f'discount-{i}-value', '')
+            if kind or value.strip():
+                discount_rows.append({'kind': kind, 'value': value,
+                                      'error': ' '.join(errors.get(f'discount-{i}-value', []))})
     return render(request, 'receiving/receive_order.html', {
+        'discount_rows': discount_rows,
+        'discount_error': ' '.join(errors.get('discounts', [])),
         'order': order,
         'form': form,
         'rows': rows,

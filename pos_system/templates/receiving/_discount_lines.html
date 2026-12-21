@@ -1,0 +1,111 @@
+{# Invoice discount lines. Needs discount_rows [{kind, value, error}] and discount_error. Rows are named
+   discount-<i>-kind / discount-<i>-value; rcvDiscounts (below) adds, removes and renumbers them. #}
+<style>
+  .rcv-discounts { padding: 12px 20px; }
+  .rcv-discounts h3 { font-size: 14px; margin: 0 0 8px; }
+  .rcv-disc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .rcv-disc-row select.form-control { width: 70px; }
+  .rcv-disc-row input.form-control { width: 130px; }
+  .rcv-disc-out { display: block; margin-top: 8px; font-size: 13px; color: var(--ink-3); }
+  .rcv-disc-out div { display: flex; justify-content: space-between; max-width: 320px; }
+  .rcv-disc-out .rcv-disc-total { font-weight: 700; color: inherit; }
+</style>
+<section class="rcv-discounts" aria-label="Invoice discounts">
+  <h3>Invoice discounts</h3>
+  <div class="rcv-disc-rows">
+    {% for row in discount_rows %}
+    <div class="rcv-disc-row">
+      <select name="discount-{{ forloop.counter0 }}-kind" class="form-control" aria-label="Discount type">
+        <option value="percent"{% if row.kind == 'percent' %} selected{% endif %}>%</option>
+        <option value="amount"{% if row.kind == 'amount' %} selected{% endif %}>₱</option>
+      </select>
+      <input type="number" name="discount-{{ forloop.counter0 }}-value" class="form-control fig" min="0" step="0.01"
+             inputmode="decimal" value="{{ row.value }}" aria-label="Discount value">
+      <button type="button" class="btn btn-ghost rcv-disc-remove" aria-label="Remove discount">Remove</button>
+      {% if row.error %}<div class="rcv-err" role="alert">{{ row.error }}</div>{% endif %}
+    </div>
+    {% empty %}
+    <div class="rcv-disc-row">
+      <select name="discount-0-kind" class="form-control" aria-label="Discount type">
+        <option value="percent">%</option>
+        <option value="amount">₱</option>
+      </select>
+      <input type="number" name="discount-0-value" class="form-control fig" min="0" step="0.01"
+             inputmode="decimal" aria-label="Discount value">
+      <button type="button" class="btn btn-ghost rcv-disc-remove" aria-label="Remove discount">Remove</button>
+    </div>
+    {% endfor %}
+  </div>
+  <template class="rcv-disc-tpl">
+    <div class="rcv-disc-row">
+      <select name="discount-__-kind" class="form-control" aria-label="Discount type">
+        <option value="percent">%</option>
+        <option value="amount">₱</option>
+      </select>
+      <input type="number" name="discount-__-value" class="form-control fig" min="0" step="0.01"
+             inputmode="decimal" aria-label="Discount value">
+      <button type="button" class="btn btn-ghost rcv-disc-remove" aria-label="Remove discount">Remove</button>
+    </div>
+  </template>
+  <button type="button" class="btn btn-ghost rcv-disc-add"{% if discount_rows|length >= 10 %} hidden{% endif %}>Add less line</button>
+  <output class="rcv-disc-out" aria-live="polite"></output>
+  <div class="rcv-err rcv-disc-over" role="alert"{% if not discount_error %} hidden{% endif %}>{% if discount_error %}{{ discount_error }}{% else %}The discounts are more than the total.{% endif %}</div>
+</section>
+<script>
+if (!window.rcvDiscounts) window.rcvDiscounts = (() => {
+  const MAX = 10, q = (s, sel) => s.querySelector(sel);
+  const peso = c => '₱' + (c / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const rows = s => [...s.querySelectorAll('.rcv-disc-rows .rcv-disc-row')];
+  // Whole centavos, Math.round (half-up for positives): same as the server.
+  function amounts(subtotal, section) {
+    const steps = []; let left = subtotal, over = false;
+    for (const row of rows(section)) {
+      const raw = q(row, 'input').value.trim(), v = Number(raw);
+      if (raw === '' || !isFinite(v) || v <= 0) continue;
+      const pct = q(row, 'select').value === 'percent';
+      if (pct && v > 100) continue;
+      const amt = pct ? Math.round(left * Math.round(v * 100) / 10000) : Math.round(v * 100);
+      if (amt > left) { over = true; break; }
+      steps.push({ label: pct ? 'Less ' + v + '%' : 'Less ' + peso(Math.round(v * 100)), cents: amt });
+      left -= amt;
+    }
+    return { steps: steps.map(s => s.cents), labels: steps.map(s => s.label), total: left, over };
+  }
+  function show(section, r) {
+    const out = q(section, '.rcv-disc-out');
+    const line = (cls, a, b) => {
+      const d = document.createElement('div'), x = document.createElement('span'), y = document.createElement('span');
+      d.className = cls; x.textContent = a; y.textContent = b; d.append(x, y); return d;
+    };
+    out.replaceChildren(...r.steps.map((c, i) => line('', r.labels[i], '−' + peso(c))));
+    if (r.steps.length) out.append(line('rcv-disc-total', 'Total after discounts', peso(r.total)));
+    q(section, '.rcv-disc-over').hidden = !r.over && !q(section, '.rcv-disc-over').dataset.server;
+  }
+  function renumber(section) {
+    rows(section).forEach((row, i) => row.querySelectorAll('[name^="discount-"]').forEach(el => {
+      el.name = el.name.replace(/^discount-[^-]*-/, 'discount-' + i + '-');
+    }));
+    q(section, '.rcv-disc-add').hidden = rows(section).length >= MAX;
+  }
+  function bind(section, onChange) {
+    const over = q(section, '.rcv-disc-over');
+    if (!over.hidden) over.dataset.server = '1';
+    section.addEventListener('input', () => { delete over.dataset.server; onChange(); });
+    section.addEventListener('click', e => {
+      if (e.target.closest('.rcv-disc-add')) {
+        const box = q(section, '.rcv-disc-rows');
+        if (rows(section).length >= MAX) return;
+        box.append(q(section, '.rcv-disc-tpl').content.cloneNode(true));
+        renumber(section);
+        q(box.lastElementChild, 'input').focus();
+      } else if (e.target.closest('.rcv-disc-remove')) {
+        e.target.closest('.rcv-disc-row').remove();
+        renumber(section);
+      } else return;
+      delete over.dataset.server;
+      onChange();
+    });
+  }
+  return { amounts, bind, show };
+})();
+</script>
