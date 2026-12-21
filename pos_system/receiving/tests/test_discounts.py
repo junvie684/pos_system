@@ -35,6 +35,24 @@ class DiscountMathTests(SimpleTestCase):
         with self.assertRaisesMessage(DiscountError, 'The discounts are more than the total.'):
             apply_discounts(D('100.00'), [DiscountStep(PERCENT, D('50')), DiscountStep(AMOUNT, D('50.01'))])
 
+    def test_percent_over_100_is_an_error(self):
+        with self.assertRaisesMessage(DiscountError, 'The discounts are more than the total.'):
+            apply_discounts(D('100.00'), [DiscountStep(PERCENT, D('150'))])
+
+    def test_negative_amount_is_an_error(self):
+        with self.assertRaisesMessage(DiscountError, 'Enter a discount above zero.'):
+            apply_discounts(D('100.00'), [DiscountStep(AMOUNT, D('-5'))])
+
+    def test_zero_percent_is_an_error(self):
+        with self.assertRaisesMessage(DiscountError, 'Enter a discount above zero.'):
+            apply_discounts(D('100.00'), [DiscountStep(PERCENT, D('0'))])
+
+    def test_multi_step_percent_rounding(self):
+        self.assertEqual(
+            apply_discounts(D('33.35'), [DiscountStep(PERCENT, D('10')), DiscountStep(PERCENT, D('10'))]),
+            [D('3.34'), D('3.00')],  # 3.335 -> 3.34; 30.01 * 10% = 3.001 -> 3.00
+        )
+
     def test_amount_equal_to_left_is_fine(self):
         self.assertEqual(apply_discounts(D('100.00'), [DiscountStep(AMOUNT, D('100'))]), [D('100.00')])
 

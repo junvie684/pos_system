@@ -1,4 +1,7 @@
-"""Invoice discount maths for supplier purchase orders. Pure: no DB, no model imports of its own.
+"""Invoice discount maths for supplier purchase orders. No DB access.
+
+Imports `sales.discounts` for the spread helper, which pulls in sales models at import time,
+but nothing here reads or writes the database.
 
 A discount is a list of steps applied in order. A percent step is taken off what is left
 after the previous steps; an amount (₱) step is taken off as a fixed peso amount.
@@ -35,12 +38,14 @@ def apply_discounts(subtotal, steps):
     left = subtotal
     amounts = []
     for step in steps:
+        if step.value <= 0:
+            raise DiscountError('Enter a discount above zero.')
         if step.kind == PERCENT:
             amount = _money(left * step.value / 100)
         else:
             amount = _money(step.value)
-            if amount > left:
-                raise DiscountError('The discounts are more than the total.')
+        if amount > left:
+            raise DiscountError('The discounts are more than the total.')
         amounts.append(amount)
         left -= amount
     return amounts
