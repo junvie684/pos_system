@@ -121,7 +121,7 @@
   const same = (input) => input.value.trim() !== '' && Number(input.value) === Number(input.dataset.ordered);
   function refresh() {
     let total = 0;
-    const table = form.querySelector('.rcv-lines tfoot');
+    const anchor = document.getElementById('rcv-total').closest('tr');
     form.querySelectorAll('tr[data-line]').forEach(row => {
       const qty = row.querySelector('.rcv-qty'), cost = row.querySelector('.rcv-cost');
       qty.classList.toggle('is-diff', !same(qty));
@@ -134,12 +134,12 @@
     const section = form.querySelector('.rcv-discounts');
     const r = rcvDiscounts.amounts(Math.round(total * 100), section);
     rcvDiscounts.show(section, r);
-    table.querySelectorAll('.rcv-step').forEach(tr => tr.remove());
+    anchor.parentNode.querySelectorAll('.rcv-step').forEach(tr => tr.remove());
     r.steps.forEach((c, i) => {
       const tr = document.createElement('tr'), a = document.createElement('td'), b = a.cloneNode();
       tr.className = 'rcv-step'; a.colSpan = 5; a.textContent = r.labels[i];
       b.className = 'fig'; b.style.textAlign = 'right'; b.textContent = '−' + peso(c / 100);
-      tr.append(a, b); sub.parentNode.insertBefore(tr, document.getElementById('rcv-total').closest('tr'));
+      tr.append(a, b); anchor.parentNode.insertBefore(tr, anchor);
     });
     document.getElementById('rcv-subtotal').textContent = peso(total);
     document.getElementById('rcv-total').textContent = peso(r.total / 100);

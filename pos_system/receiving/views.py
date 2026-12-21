@@ -315,6 +315,7 @@ def receive_po(request, pk):
                                       'error': ' '.join(errors.get(f'discount-{i}-value', []))})
     return render(request, 'receiving/receive_order.html', {
         'discount_rows': discount_rows,
+        'max_discount_lines': MAX_DISCOUNT_LINES,
         'discount_error': ' '.join(errors.get('discounts', [])),
         'order': order,
         'form': form,

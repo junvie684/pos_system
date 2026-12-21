@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import NamedTuple
 
 from django import forms
@@ -237,7 +237,7 @@ def parse_discounts(data):
             continue
         try:
             value = Decimal(raw)
-            value = value.quantize(Decimal('0.01')) if value.is_finite() and abs(value) < Decimal('1e9') else None
+            value = value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if value.is_finite() and abs(value) < Decimal('1e9') else None
         except InvalidOperation:
             value = None
         if value is None:

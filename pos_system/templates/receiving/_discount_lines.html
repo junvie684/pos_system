@@ -1,6 +1,7 @@
 {# Invoice discount lines. Needs discount_rows [{kind, value, error}] and discount_error. Rows are named
    discount-<i>-kind / discount-<i>-value; rcvDiscounts (below) adds, removes and renumbers them. #}
 <style>
+  .rcv-discounts [hidden] { display: none !important; }
   .rcv-discounts { padding: 12px 20px; }
   .rcv-discounts h3 { font-size: 14px; margin: 0 0 8px; }
   .rcv-disc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -47,7 +48,7 @@
       <button type="button" class="btn btn-ghost rcv-disc-remove" aria-label="Remove discount">Remove</button>
     </div>
   </template>
-  <button type="button" class="btn btn-ghost rcv-disc-add"{% if discount_rows|length >= 10 %} hidden{% endif %}>Add less line</button>
+  <button type="button" class="btn btn-ghost rcv-disc-add"{% if discount_rows|length >= max_discount_lines %} hidden{% endif %}>Add less line</button>
   <output class="rcv-disc-out" aria-live="polite"></output>
   <div class="rcv-err rcv-disc-over" role="alert"{% if not discount_error %} hidden{% endif %}>{% if discount_error %}{{ discount_error }}{% else %}The discounts are more than the total.{% endif %}</div>
 </section>
