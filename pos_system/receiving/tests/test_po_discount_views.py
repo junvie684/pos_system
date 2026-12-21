@@ -7,7 +7,7 @@ from products.models import Product, ProductUnit
 from receiving.discounts import AMOUNT, PERCENT, DiscountStep
 from receiving.forms import parse_discounts
 from receiving.models import Delivery, DeliveryLine, InvoiceDiscount
-from receiving.services import create_order
+from receiving.services import create_order, receive_order
 from receiving.tests.test_new_delivery import AJAX, delivery_post
 from receiving.tests.helpers import make_supplier
 from tenants.middleware import tenant_context
@@ -138,3 +138,61 @@ class ReceiveNowTests(TestCase):
     def test_modal_has_receive_only_discount_section(self):
         resp = self.client.get('/receiving/')
         self.assertContains(resp, 'rcv-discounts')
+
+
+class DisplayTests(TestCase):
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.tenant = make_tenant('store-a')
+        self.supplier = make_supplier(self.tenant)
+        self.user = make_user(self.tenant, 'stock1', can_access_receiving=True, can_access_products=True)
+        cola = make_product(self.tenant, 'Cola', stock=5)
+        Product.all_objects.filter(pk=cola.pk).update(cost=D('52.0000'), base_unit='bottle')
+        self.cola = Product.all_objects.get(pk=cola.pk)
+        self.case = ProductUnit.all_objects.create(tenant_id=self.tenant.id, product=self.cola, name='Case',
+                                                   factor=24, price=D('900.00'), for_receiving=True)
+        pos_login(self.client, self.user)
+
+    def received(self, discounts=True):
+        with tenant_context(self.tenant.id):
+            order = create_order(supplier=self.supplier, lines=[(self.cola, self.case, 10, D('1350.00'))],
+                                 notes='', user=self.user)
+            line = DeliveryLine.all_objects.get(delivery=order)
+            receive_order(order, received={line.pk: (10, D('1350.00'))}, delivered_on=timezone.localdate(),
+                          receipt_number='INV-1', notes='', user=self.user,
+                          discounts=[DiscountStep(PERCENT, D('10')), DiscountStep(AMOUNT, D('150'))]
+                          if discounts else [])
+        return Delivery.all_objects.get(pk=order.pk)
+
+    def test_detail_shows_discounts(self):
+        order = self.received()
+        resp = self.client.get(f'/receiving/{order.pk}/')
+        for text in ('Subtotal', '₱13,500.00', 'Less 10%', '₱1,350.00', 'Less ₱150.00', '₱12,000.00',
+                     'After discount', '₱1,200.00'):
+            self.assertContains(resp, text)
+
+    def test_detail_without_discounts_has_no_discount_rows(self):
+        order = self.received(discounts=False)
+        resp = self.client.get(f'/receiving/{order.pk}/')
+        self.assertNotContains(resp, 'After discount')
+        self.assertNotContains(resp, 'Less ')
+        self.assertContains(resp, '₱13,500.00')
+
+    def test_list_total_is_after_discount(self):
+        self.received()
+        resp = self.client.get('/receiving/')
+        self.assertContains(resp, '₱12,000.00')
+        self.assertNotContains(resp, '₱13,500.00')
+
+    def test_cost_went_up_uses_discounted_cost(self):
+        order = self.received()
+        self.assertEqual(Product.all_objects.get(pk=self.cola.pk).cost, D('50.0000'))
+        resp = self.client.get(f'/receiving/{order.pk}/')
+        self.assertNotContains(resp, 'Cost went up')
+
+    def test_product_history_shows_discounted_price(self):
+        self.received()
+        resp = self.client.get(f'/products/{self.cola.pk}/history/')
+        self.assertContains(resp, '₱1,350.00')
+        self.assertContains(resp, 'after discount ₱1,200.00')

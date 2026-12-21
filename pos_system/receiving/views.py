@@ -4,7 +4,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import DecimalField, F, Q, Sum
+from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -412,6 +412,8 @@ def _render_delivery_list(request, params, extra):
         ordered_total=Sum(F('lines__ordered_quantity') * F('lines__ordered_unit_cost'), output_field=money),
         received_units=Sum('lines__quantity'),
         received_total=Sum(F('lines__quantity') * F('lines__unit_cost'), output_field=money),
+    ).annotate(
+        received_net=ExpressionWrapper(F('received_total') - F('discount_total'), output_field=money),
     ).order_by(*Delivery._meta.ordering)   # Meta ordering is dropped once a query aggregates
 
     page_obj = Paginator(deliveries, 25).get_page(params.get('page'))
@@ -440,11 +442,14 @@ def delivery_detail(request, pk):
                               else line.ordered_quantity * line.ordered_unit_cost)
     is_manager = request.user.is_staff or request.user.is_superuser
     received = delivery.status in (Delivery.RECEIVED, Delivery.VOIDED)
+    subtotal = sum((line.line_total for line in lines), Decimal('0.00'))
     return render(request, 'receiving/delivery_detail.html', {
         'delivery': delivery,
         'lines': lines,
         'received': received,
-        'total': sum((line.line_total for line in lines), Decimal('0.00')),
+        'subtotal': subtotal,
+        'discounts': list(delivery.discounts.all()),
+        'total': subtotal - delivery.discount_total,
         'ordered_total': sum((line.ordered_total for line in lines if line.ordered_total is not None),
                              Decimal('0.00')),
         # Compared as shown (2 dp): 10.4167 -> 10.42 is no visible rise.

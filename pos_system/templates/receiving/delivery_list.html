@@ -74,7 +74,7 @@
           <td class="fig strike" style="text-align:right;">₱{{ d.ordered_total|default:0|floatformat:"2g" }}</td>
           {% else %}
           <td class="fig" style="text-align:right;">{{ d.received_units|default:0 }}</td>
-          <td class="fig strike" style="text-align:right;">₱{{ d.received_total|default:0|floatformat:"2g" }}</td>
+          <td class="fig strike" style="text-align:right;">₱{{ d.received_net|default:0|floatformat:"2g" }}</td>
           {% endif %}
           <td>{% if d.status == 'ordered' %}<span class="badge badge-amber">Ordered</span>{% elif d.status == 'received' %}<span class="badge badge-green">Received</span>{% elif d.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>{% else %}<span class="badge badge-red">Voided</span>{% endif %}</td>
         </tr>
