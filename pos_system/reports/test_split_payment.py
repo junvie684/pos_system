@@ -7,9 +7,9 @@ from django.utils import timezone
 from archive.services import archive_store
 from archive.tests import BOTH_DBS, age
 from reports.pnl import _collect, build_pnl
-from sales.models import Refund, Sale
+from sales.models import Refund, Sale, SaleItem
 from tenants.middleware import tenant_context
-from tenants.test_utils import make_product, make_refund, make_sale, make_tenant, make_user, pos_login
+from tenants.test_utils import make_product, make_refund, make_sale, make_tenant, make_user, pos_login, sale_post
 
 
 def split(sale, method, amount):
@@ -61,6 +61,26 @@ class CashClosingSplitTests(TestCase):
         self.assertEqual(ctx['total_refunds'], 1000)
         self.assertEqual(ctx['cash_refunds'], 700)     # ₱300 went back by GCash
         self.assertEqual(ctx['net_amount'], 500)
+
+    def test_cash_closing_after_real_checkout_and_refunds(self):
+        data = sale_post([(self.product, 3, '500.00')], cash_tendered='1000', reference_number='1234')
+        data.update({'split_method': 'gcash', 'split_amount': '800'})   # ₱1,500: ₱700 cash + ₱800 GCash
+        self.client.post('/new/', data)
+        sale = Sale.all_objects.get()
+        item = SaleItem.all_objects.get(sale=sale)
+        for _ in range(2):   # ₱500 cash, then ₱200 cash + ₱300 GCash
+            self.client.post(f'/refund/{sale.pk}/', {f'qty_{item.pk}': '1'})
+        self.assertEqual([r.split_amount for r in Refund.all_objects.order_by('pk')], [0, 300])
+
+        ctx = self.shift()
+
+        self.assertEqual(ctx['cash_sales'], 700)
+        self.assertEqual(ctx['non_cash_sales'], 800)
+        self.assertEqual([(r['label'], r['amount'], r['count']) for r in ctx['method_rows']],
+                         [('GCash', 800, 1), ('Cash', 700, 1)])
+        self.assertEqual(ctx['total_refunds'], 1000)
+        self.assertEqual(ctx['cash_refunds'], 700)
+        self.assertEqual(ctx['net_amount'], 500)       # 500 + 700 - 700
 
 
 class PnlSplitTests(TestCase):

@@ -153,6 +153,21 @@ class SplitCheckoutTests(TestCase):
         sale = Sale.all_objects.get()
         self.assertEqual((sale.status, sale.split_method, sale.split_amount), ('pending', '', Decimal('0')))
 
+    def test_paying_a_held_sale_with_a_split(self):
+        self.post(status='pending')
+        held = Sale.all_objects.get()
+        data = sale_post([(self.product, 1, '1000.00')], cash_tendered='1000', reference_number='1234')
+        data.update({'split_method': 'gcash', 'split_amount': '300'})
+
+        self.client.post(f'/pending/{held.pk}/resume/', data)
+
+        sale = Sale.all_objects.get()   # the held sale itself, not a second one
+        self.assertEqual(
+            (sale.pk, sale.status, sale.payment_method, sale.split_method, sale.split_amount,
+             sale.cash_tendered, sale.change_given, sale.reference_number),
+            (held.pk, 'completed', 'cash', 'gcash', Decimal('300.00'),
+             Decimal('1000.00'), Decimal('300.00'), '1234'))
+
 
 class SplitTillTests(TestCase):
     """The till page: the Split button, its panel and what comes back after a refusal."""
