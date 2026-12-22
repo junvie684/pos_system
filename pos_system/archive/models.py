@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from django.db import models
 
-from sales.models import REASONS, DiscountLabelMixin, Sale
+from sales.models import REASONS, DiscountLabelMixin, Sale, SplitPaymentMixin
 from tenants.base_model import TenantModel
 from tenants.models import DEFAULT_VAT_RATE, TAX_TYPES, TAX_VAT
 
@@ -31,7 +31,7 @@ def _name(value):
     return Name(value) if value else None
 
 
-class ArchivedSale(TenantModel):
+class ArchivedSale(SplitPaymentMixin, TenantModel):
     # Same ID as the sale had in the main database; not auto-assigned.
     id               = models.BigIntegerField(primary_key=True)
     or_number        = models.PositiveIntegerField(null=True, blank=True)
@@ -40,6 +40,9 @@ class ArchivedSale(TenantModel):
     reference_number = models.CharField(max_length=100, blank=True, null=True)
     cash_tendered    = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     change_given     = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    split_method     = models.CharField(max_length=20, blank=True, db_default='', default='')   # see Sale
+    split_amount     = models.DecimalField(max_digits=10, decimal_places=2,
+                                           db_default=Decimal('0.00'), default=Decimal('0.00'))
     total            = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     created_at       = models.DateTimeField()
     refunded_at      = models.DateTimeField(null=True, blank=True)
@@ -63,6 +66,8 @@ class ArchivedSale(TenantModel):
 
     # ── Same shape as sales.Sale for templates ──
     is_archived = True      # sales.Sale rows don't have this, so templates read it as false
+
+    get_payment_method_display = SplitPaymentMixin.get_payment_method_display
 
     @property
     def or_display(self):
@@ -164,6 +169,8 @@ class ArchivedRefund(TenantModel):
     refunded_at      = models.DateTimeField(db_index=True)
     refunded_by_name = models.CharField(max_length=150, blank=True)
     total            = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    split_amount     = models.DecimalField(max_digits=10, decimal_places=2,   # see Refund
+                                           db_default=Decimal('0.00'), default=Decimal('0.00'))
 
     class Meta:
         ordering = ['refunded_at', 'pk']

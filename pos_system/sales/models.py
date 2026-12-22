@@ -34,7 +34,24 @@ class DiscountLabelMixin:
         return text
 
 
-class Sale(TenantModel):
+class SplitPaymentMixin:
+    """Shared by Sale and archive.ArchivedSale (needs payment_method, split_method)."""
+
+    @property
+    def is_split(self):
+        return bool(self.split_method)
+
+    # Django replaces an inherited get_<field>_display with its own, so each
+    # model also assigns this one in its class body.
+    def get_payment_method_display(self):
+        """'GCash', or 'Cash + GCash' for a split sale."""
+        labels = dict(Sale.PAYMENT_METHODS)
+        if self.is_split:
+            return f'{labels["cash"]} + {labels.get(self.split_method, self.split_method)}'
+        return labels.get(self.payment_method, self.payment_method)
+
+
+class Sale(SplitPaymentMixin, TenantModel):
     STATUS = [('pending','Pending'),('completed','Completed'),('refunded','Refunded')]
     PAYMENT_METHODS = [
         ('cash', 'Cash'),
@@ -52,6 +69,11 @@ class Sale(TenantModel):
     reference_number = models.CharField(max_length=100, blank=True, null=True)
     cash_tendered    = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     change_given     = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Split payment: payment_method is 'cash' and split_amount of the total was
+    # paid by split_method instead. cash_tendered/change_given cover the cash part.
+    split_method     = models.CharField(max_length=20, blank=True, db_default='', default='')
+    split_amount     = models.DecimalField(max_digits=10, decimal_places=2,
+                                           db_default=Decimal('0.00'), default=Decimal('0.00'))
     created_at       = models.DateTimeField(auto_now_add=True)
     refunded_by      = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
                                          related_name='refunds_processed')
@@ -71,6 +93,15 @@ class Sale(TenantModel):
         constraints = [
             models.UniqueConstraint(fields=['tenant_id', 'or_number'], name='unique_or_number_per_store'),
         ]
+
+    get_payment_method_display = SplitPaymentMixin.get_payment_method_display
+
+    @property
+    def cash_paid(self):
+        """The part of the total paid in cash."""
+        if self.payment_method != 'cash':
+            return Decimal('0.00')
+        return self.total - self.split_amount
 
     @property
     def or_display(self):
@@ -196,6 +227,9 @@ class Refund(TenantModel):
     refunded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name='refund_records')
     refunded_at = models.DateTimeField(db_index=True)
+    # The part handed back by the sale's split_method; the rest was cash.
+    split_amount = models.DecimalField(max_digits=10, decimal_places=2,
+                                       db_default=Decimal('0.00'), default=Decimal('0.00'))
 
     class Meta:
         ordering = ['refunded_at', 'pk']

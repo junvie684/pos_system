@@ -57,6 +57,8 @@ def _copy(sales):
             reference_number=sale.reference_number,
             cash_tendered=sale.cash_tendered,
             change_given=sale.change_given,
+            split_method=sale.split_method,
+            split_amount=sale.split_amount,
             total=sum((i.quantity * i.unit_price - i.discount for i in items), start=Decimal('0.00')),
             created_at=sale.created_at,
             refunded_at=sale.refunded_at,
@@ -123,6 +125,7 @@ def _copy_refunds(sales):
                 refunded_at=refund.refunded_at,
                 refunded_by_name=refund.refunded_by.get_username() if refund.refunded_by else '',
                 total=sum((i.quantity * i.unit_price - i.discount for i in items), start=Decimal('0.00')),
+                split_amount=refund.split_amount,
             ), items))
     return out
 
