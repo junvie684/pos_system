@@ -135,7 +135,30 @@
         {% for b in payment_buttons %}
         <button type="button" class="pm" role="radio" data-pm="{{ b.code }}" aria-checked="{% if b.code == 'cash' %}true{% else %}false{% endif %}">{{ b.label }}</button>
         {% endfor %}
+        {% if split_options %}<button type="button" class="pm" role="radio" data-pm="split" aria-checked="false">Split</button>{% endif %}
       </div>
+
+      {% if split_options %}
+      <!-- Split: part of the total by one e-payment, the rest in cash. -->
+      <div id="split-panel" hidden>
+        <div>
+          <label for="split-method" class="cart-label">Paid by</label>
+          <select id="split-method" class="cart-select">
+            {% for m in split_options %}
+            <option value="{{ m.code }}" data-label="{{ m.name }}">{{ m.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="split-amount" class="cart-label">Amount</label>
+          <input type="number" id="split-amount" class="cart-input fig" placeholder="0.00" min="0.01" step="0.01" inputmode="decimal" autocomplete="off">
+        </div>
+        <div class="split-due">
+          <span>Cash due</span>
+          <span id="split-cash-due" class="fig" aria-live="polite">—</span>
+        </div>
+      </div>
+      {% endif %}
 
       <div id="reference-number-group" hidden>
         <label for="reference-number-input" class="cart-label">Reference no.</label>
@@ -177,6 +200,8 @@
       <input type="hidden" name="change_given" id="form-change-given">
       <input type="hidden" name="payment_method" id="form-payment-method" value="cash">
       <input type="hidden" name="reference_number" id="form-reference-number">
+      <input type="hidden" name="split_method" id="form-split-method">
+      <input type="hidden" name="split_amount" id="form-split-amount">
       <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
       <input type="hidden" name="approver" id="form-approver">
       <input type="hidden" name="approver_pin" id="form-approver-pin">
@@ -401,6 +426,7 @@
   .cart-head h2 { font-size: 18px; }
   .cart-customer .cart-select { height: 36px; }
   .pm-grid { grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .pm-grid:has(> :nth-child(8)) { grid-template-columns: repeat(4, 1fr); }   /* Split makes eight: two rows */
   .pm { height: 38px; font-size: 12.5px; padding: 0; }
   #pm-label { display: none; }
   .quick-btn { height: 36px; }
@@ -420,6 +446,20 @@
 #change-due.short { color: var(--red); }
 .cart-warn { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--red-tint); color: #8E1C22; font-size: 13.5px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .cart-warn[hidden], #reference-number-group[hidden], #cash-tendered-card[hidden] { display: none; }
+#split-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+#split-panel[hidden] { display: none; }
+#split-panel .cart-label { margin-bottom: 6px; }
+#split-panel .cart-select, #split-panel .cart-input { width: 100%; height: 44px; }
+.split-due { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; min-width: 84px; height: 100%; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+#split-cash-due { font-size: 22px; font-weight: 700; color: var(--ink); line-height: 44px; }
+/* The split fields can outgrow a short screen: scroll the receipt and keep Hold / Complete in view. */
+@media (min-width: 801px) {
+  .reg-cart:has(#split-panel:not([hidden])) { overflow-y: auto; scroll-padding-bottom: 80px; }
+  .reg-cart:has(#split-panel:not([hidden])) .cart-actions { position: sticky; bottom: 0; background: var(--carbon); box-shadow: 0 20px 0 var(--carbon); }
+}
+@media (max-height: 820px) and (min-width: 801px) {
+  .reg-cart:has(#split-panel:not([hidden])) .sheet { min-height: 64px; }
+}
 .cash-needed { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--ink-3); }
 .cash-needed[hidden] { display: none; }
 
@@ -714,7 +754,7 @@ document.addEventListener('keydown', function(e) {
       e.preventDefault();
       if (burst.target && burst.before !== null) {
         burst.target.value = burst.before;
-        if (burst.target.id === 'cash-tendered') calcChange();
+        if (['cash-tendered', 'split-amount'].includes(burst.target.id)) calcChange();
       }
       handleBarcode(burst.keys);
       refocusScan();
@@ -858,7 +898,9 @@ function saveDraft() {
       customer: document.getElementById('customer-select').value,
       payment: document.getElementById('payment-method-select').value,
       reference: document.getElementById('reference-number-input').value,
-      tendered: document.getElementById('cash-tendered').value
+      tendered: document.getElementById('cash-tendered').value,
+      splitMethod: document.getElementById('split-method')?.value,
+      splitAmount: document.getElementById('split-amount')?.value
     }));
   } catch (e) {}
 }
@@ -1357,17 +1399,35 @@ document.getElementById('cart-items').addEventListener('scroll', updateSheetFade
 window.addEventListener('resize', updateSheetFade);
 
 // ── Cash received & change ──────────────────────────────────────────────────
+const isSplit = () => document.getElementById('payment-method-select').value === 'split';
+
+// The e-payment part of a split, rounded to centavos; 0 while it isn't below the total.
+function splitAmount() {
+  if (!isSplit()) return 0;
+  const cents = Math.round(parseFloat(document.getElementById('split-amount').value) * 100);
+  return cents > 0 && cents < Math.round(cartTotal * 100) ? cents / 100 : 0;
+}
+
+// The cash to collect: the total, less a split's e-payment.
+const cashDue = () => (Math.round(cartTotal * 100) - Math.round(splitAmount() * 100)) / 100;
+
 function calcChange() {
   const tendered = parseFloat(document.getElementById('cash-tendered').value) || 0;
-  const change = tendered - cartTotal;
+  const split    = isSplit();
+  const amountOk = !split || splitAmount() > 0;   // no cash due to compare with until it is
+  const change = tendered - cashDue();
   const changeEl = document.getElementById('change-due');
   const warning  = document.getElementById('insufficient-warning');
   const btn      = document.getElementById('complete-btn');
-  const isCash   = document.getElementById('payment-method-select').value === 'cash';
-  const paid     = isCash && tendered > 0;
+  const isCash   = split || document.getElementById('payment-method-select').value === 'cash';
+  const paid     = isCash && amountOk && tendered > 0;
   const short    = paid && change < 0;
   // A cash sale needs the amount received before it can be completed.
-  const needsCash = isCash && cartTotal > 0 && !paid;
+  // A bad split amount leaves the button on, so tapping it says what is wrong.
+  const needsCash = isCash && amountOk && cartTotal > 0 && !paid;
+
+  if (split) document.getElementById('split-cash-due').textContent = amountOk ? peso(cashDue()) : '—';
+  warning.lastChild.textContent = split ? ' Cash received is less than the cash due.' : ' Cash received is less than the total.';
 
   changeEl.textContent = short ? '−' + peso(Math.abs(change)) : peso(paid ? change : 0);
   changeEl.classList.toggle('short', short);
@@ -1390,7 +1450,7 @@ function setTendered(amount, btn) {
 }
 
 function setExact(btn) {
-  document.getElementById('cash-tendered').value = cartTotal.toFixed(2);
+  document.getElementById('cash-tendered').value = cashDue().toFixed(2);
   clearQuick();
   if (btn) btn.classList.add('active');
   calcChange();
@@ -1405,7 +1465,8 @@ pmButtons.forEach((b, i) => {
   b.addEventListener('click', () => {
     document.getElementById('payment-method-select').value = b.dataset.pm;
     onPaymentMethodChange();
-    if (EWALLET_METHODS.includes(b.dataset.pm)) document.getElementById('reference-number-input').focus();
+    if (b.dataset.pm === 'split') document.getElementById('split-amount').focus();
+    else if (EWALLET_METHODS.includes(b.dataset.pm)) document.getElementById('reference-number-input').focus();
     else refocusScan();
   });
   b.addEventListener('keydown', e => {
@@ -1424,7 +1485,11 @@ function onPaymentMethodChange() {
   if (!pmButtons.some(b => b.dataset.pm === select.value)) select.value = 'cash';
   const value = select.value;
   const referenceInput = document.getElementById('reference-number-input');
-  const needsReference = EWALLET_METHODS.includes(value);
+  const split = value === 'split';
+  // A split's reference is its e-payment's.
+  const needsReference = EWALLET_METHODS.includes(split ? document.getElementById('split-method').value : value);
+  const splitPanel = document.getElementById('split-panel');
+  if (splitPanel) splitPanel.hidden = !split;
   pmButtons.forEach(b => {
     const on = b.dataset.pm === value;
     b.setAttribute('aria-checked', String(on));
@@ -1433,12 +1498,28 @@ function onPaymentMethodChange() {
   document.getElementById('reference-number-group').hidden = !needsReference;
   referenceInput.required = needsReference;
   referenceInput.setAttribute('aria-required', String(needsReference));
-  document.getElementById('cash-tendered-card').hidden = value !== 'cash';
-  if (value !== 'cash') {
+  const takesCash = split || value === 'cash';
+  document.getElementById('cash-tendered-card').hidden = !takesCash;
+  if (!takesCash) {
     document.getElementById('cash-tendered').value = '';
     clearQuick();
   }
   calcChange();
+}
+
+// Put a split back (draft or refused checkout); a method no longer offered keeps the first.
+function restoreSplit(method, amount) {
+  const select = document.getElementById('split-method');
+  if (!select) return;   // no e-payments left: onPaymentMethodChange falls back to cash
+  if ([...select.options].some(o => o.value === method)) select.value = method;
+  document.getElementById('split-amount').value = amount || '';
+  document.getElementById('payment-method-select').value = 'split';
+  onPaymentMethodChange();
+}
+
+if (document.getElementById('split-panel')) {
+  document.getElementById('split-method').addEventListener('change', onPaymentMethodChange);
+  document.getElementById('split-amount').addEventListener('input', calcChange);
 }
 
 // ── Clear / complete ────────────────────────────────────────────────────────
@@ -1448,6 +1529,8 @@ function clearCart() {
   cartTotal = 0;
   saleDisc = null;
   document.getElementById('cash-tendered').value = '';
+  const splitInput = document.getElementById('split-amount');
+  if (splitInput) splitInput.value = '';
   clearQuick();
   renderCart();
   scanInput.focus();
@@ -1487,13 +1570,30 @@ function completeSale() {
   const tendered = parseFloat(document.getElementById('cash-tendered').value) || 0;
   const referenceNumber = document.getElementById('reference-number-input').value.trim();
 
-  if (paymentMethod === 'cash') {
+  if (paymentMethod === 'split') {
+    // Same order and wording as the server's checks.
+    const method = document.getElementById('split-method');
+    if (!splitAmount()) {
+      showToast('Enter the ' + method.selectedOptions[0].dataset.label + ' amount; it must be less than the total.', 'err');
+      document.getElementById('split-amount').focus();
+      return;
+    }
+    if (EWALLET_METHODS.includes(method.value) && !referenceNumber) {
+      showToast('Enter the reference number to continue.', 'err');
+      document.getElementById('reference-number-input').focus();
+      return;
+    }
+  }
+  if (paymentMethod === 'cash' || paymentMethod === 'split') {
     if (tendered <= 0 && cartTotal > 0) {
       showToast('Enter the cash received, or tap Exact.', 'err');
       document.getElementById('cash-tendered').focus();
       return;
     }
-    if (tendered < cartTotal) { showToast('Cash received is less than the total.', 'err'); return; }
+    if (tendered < cashDue()) {
+      showToast(paymentMethod === 'split' ? 'Cash received is less than the cash due.' : 'Cash received is less than the total.', 'err');
+      return;
+    }
   } else if (EWALLET_METHODS.includes(paymentMethod) && !referenceNumber) {
     showToast('Enter the reference number to continue.', 'err');
     document.getElementById('reference-number-input').focus();
@@ -1517,8 +1617,12 @@ function submitSale() {
   document.getElementById('form-customer').value = document.getElementById('customer-select').value;
   document.getElementById('form-status').value = 'completed';
   document.getElementById('form-cash-tendered').value = tendered.toFixed(2);
-  document.getElementById('form-change-given').value = tendered > 0 ? (tendered - cartTotal).toFixed(2) : '0.00';
-  document.getElementById('form-payment-method').value = paymentMethod;
+  document.getElementById('form-change-given').value = tendered > 0 ? (tendered - cashDue()).toFixed(2) : '0.00';
+  // A split posts as cash, with the e-payment part beside it.
+  const split = paymentMethod === 'split';
+  document.getElementById('form-payment-method').value = split ? 'cash' : paymentMethod;
+  document.getElementById('form-split-method').value = split ? document.getElementById('split-method').value : '';
+  document.getElementById('form-split-amount').value = split ? splitAmount().toFixed(2) : '';
   document.getElementById('form-reference-number').value = document.getElementById('reference-number-input').value.trim();
   buildItemFields(true);
 
@@ -1561,7 +1665,10 @@ function saveAsPending() {
   document.getElementById('form-status').value = 'pending';
   document.getElementById('form-cash-tendered').value = '';
   document.getElementById('form-change-given').value = '';
-  document.getElementById('form-payment-method').value = document.getElementById('payment-method-select').value;
+  // A held sale stores no payment, and the server checks any split it is sent.
+  document.getElementById('form-payment-method').value = isSplit() ? 'cash' : document.getElementById('payment-method-select').value;
+  document.getElementById('form-split-method').value = '';
+  document.getElementById('form-split-amount').value = '';
   document.getElementById('form-reference-number').value = document.getElementById('reference-number-input').value;
   buildItemFields(false);
   clearDraft();
@@ -1672,6 +1779,9 @@ function serverDiscount(raw) {
   document.getElementById('payment-method-select').value = "{{ preserved_payment_method|escapejs }}";
   onPaymentMethodChange();
   {% endif %}
+  {% if preserved_split_method %}
+  restoreSplit("{{ preserved_split_method|escapejs }}", "{{ preserved_split_amount|default_if_none:''|escapejs }}");
+  {% endif %}
   {% if preserved_cash_tendered %}
   document.getElementById('cash-tendered').value = "{{ preserved_cash_tendered|escapejs }}";
   {% endif %}
@@ -1732,7 +1842,8 @@ function serverDiscount(raw) {
   document.getElementById('payment-method-select').value = draft.payment || 'cash';
   document.getElementById('reference-number-input').value = draft.reference || '';
   onPaymentMethodChange();
-  if (document.getElementById('payment-method-select').value === 'cash') {
+  if (draft.payment === 'split') restoreSplit(draft.splitMethod, draft.splitAmount);
+  if (['cash', 'split'].includes(document.getElementById('payment-method-select').value)) {
     document.getElementById('cash-tendered').value = draft.tendered || '';
   }
   renderCart();

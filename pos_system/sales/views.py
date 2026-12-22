@@ -16,7 +16,7 @@ from products.units import UNAVAILABLE, UnitError, resolve_unit, unit_payloads
 from .discounts import DiscountError, _money, compute, needs_approval, parse_discount, refund_share
 from .models import REASONS, Sale, SaleDiscount, SaleItem
 from .money import line_net
-from .payments import METHOD_LABELS, till_buttons
+from .payments import METHOD_LABELS, split_options, till_buttons
 from .pins import ApprovalError, approvers, verify_approval
 from .tax import receipt_tax
 from .receipts import receipts_on
@@ -374,6 +374,7 @@ def _pos_screen_context(request):
         product.best_rank = rank
     top_ids = {p.pk for p in top}
     products = top + [p for p in products if p.pk not in top_ids]
+    tenant = Tenant.objects.get(pk=get_current_tenant_id())
     return {
         'products': products,
         'customers': Customer.objects.all(),
@@ -381,7 +382,8 @@ def _pos_screen_context(request):
         # Fresh per screen load; the page reloads after every finished sale.
         'idempotency_key': str(uuid.uuid4()),
         'product_api_url': reverse('sales:product_lookup'),
-        'payment_buttons': till_buttons(Tenant.objects.get(pk=get_current_tenant_id())),
+        'payment_buttons': till_buttons(tenant),
+        'split_options': split_options(tenant),
         'images_on': images_on(get_current_tenant_id()),
         **_discount_screen_context(request),
     }

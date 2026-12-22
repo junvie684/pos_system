@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -151,3 +152,62 @@ class SplitCheckoutTests(TestCase):
         self.post(status='pending')
         sale = Sale.all_objects.get()
         self.assertEqual((sale.status, sale.split_method, sale.split_amount), ('pending', '', Decimal('0')))
+
+
+class SplitTillTests(TestCase):
+    """The till page: the Split button, its panel and what comes back after a refusal."""
+
+    def setUp(self):
+        self.store = make_tenant('store-a')
+        self.cashier = make_user(self.store, 'till1')
+        self.product = make_product(self.store, price='1000.00', stock=10)
+        pos_login(self.client, self.cashier)
+
+    def options(self, html):
+        """The value and text of every #split-method option."""
+        select = re.search(r'<select id="split-method".*?</select>', html, re.S).group(0)
+        return re.findall(r'<option value="([^"]+)"[^>]*>([^<]+)</option>', select)
+
+    def test_split_button_when_ewallet_enabled(self):
+        resp = self.client.get('/new/')
+        self.assertContains(resp, 'data-pm="split"')
+        self.assertContains(resp, 'id="split-panel"')
+        options = self.options(resp.content.decode())
+        self.assertIn(('gcash', 'GCash'), options)
+        self.assertIn(('maya', 'Maya'), options)
+        self.assertNotIn('cash', [code for code, _ in options])
+        # Button text is short; the messages use the full method name, as the server does.
+        self.assertContains(resp, '<option value="bank_transfer" data-label="Bank Transfer">Bank</option>')
+
+    def test_split_lists_only_enabled_methods(self):
+        Tenant.objects.filter(pk=self.store.pk).update(
+            disabled_payment_methods=[c for c, _ in Sale.PAYMENT_METHODS if c not in ('cash', 'maya')])
+        self.assertEqual(self.options(self.client.get('/new/').content.decode()), [('maya', 'Maya')])
+
+    def test_no_split_button_cash_only(self):
+        Tenant.objects.filter(pk=self.store.pk).update(
+            disabled_payment_methods=[c for c, _ in Sale.PAYMENT_METHODS if c != 'cash'])
+        resp = self.client.get('/new/')
+        self.assertNotContains(resp, 'data-pm="split"')
+        self.assertNotContains(resp, 'id="split-panel"')
+
+    def test_preserved_split_restored(self):
+        data = sale_post([(self.product, 1, '1000.00')], reference_number='1234')
+        data.update({'split_method': 'gcash', 'split_amount': '1000'})
+        self.client.post('/new/', data)
+        resp = self.client.get('/new/')
+        self.assertEqual((resp.context['preserved_split_method'], resp.context['preserved_split_amount']),
+                         ('gcash', '1000'))
+        self.assertContains(resp, 'restoreSplit("gcash", "1000");')
+
+    def test_held_sale_from_the_till_carries_no_split(self):
+        resp = self.client.get('/new/')
+        for field in ('split_method', 'split_amount'):
+            self.assertContains(resp, f'<input type="hidden" name="{field}"')
+        # Hold empties both hidden fields and posts 'cash' for a split.
+        data = sale_post([(self.product, 1, '1000.00')], status='pending')
+        data.update({'split_method': '', 'split_amount': ''})
+        self.client.post('/new/', data)
+        sale = Sale.all_objects.get()
+        self.assertEqual((sale.status, sale.payment_method, sale.split_method, sale.split_amount),
+                         ('pending', 'cash', '', Decimal('0')))

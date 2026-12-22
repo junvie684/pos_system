@@ -18,6 +18,12 @@ def till_buttons(tenant):
     return [{'code': code, 'label': BUTTON_LABELS.get(code, label)} for code, label in enabled_methods(tenant)]
 
 
+def split_options(tenant):
+    """The e-payments a split can use with cash: button text, and the name messages use."""
+    return [{'code': code, 'label': BUTTON_LABELS.get(code, label), 'name': label}
+            for code, label in enabled_methods(tenant) if code != ALWAYS_ON]
+
+
 def disabled_from_ticked(ticked):
     """The disabled list to store, given the method codes the admin left ticked."""
     ticked = set(ticked)
