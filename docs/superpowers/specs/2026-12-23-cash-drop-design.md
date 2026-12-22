@@ -137,14 +137,21 @@ signature lines: "Cashier" and "Collected by". A voided drop's slip prints
 New app `cashdrops`, model `CashDrop(TenantModel)`:
 
 - `created_at` — DateTimeField, auto_now_add, indexed
-- `cashier` — FK User, PROTECT, related_name `cash_drops`
+- `cashier` — FK User, SET_NULL, null, related_name `cash_drops`
+- `cashier_name` — CharField(150), the cashier's username copied at save time
 - `counter_no` — PositiveSmallIntegerField (1–99 checked in the form and a DB check)
 - `amount` — DecimalField(12, 2), DB check `amount > 0`
-- `collected_by` — FK User, PROTECT, related_name `cash_drops_collected`
-- `recorded_by` — FK User, PROTECT, related_name `+`
+- `collected_by` — FK User, SET_NULL, null, related_name `cash_drops_collected`
+- `collected_by_name` — CharField(150), the collector's username copied at save time
+- `recorded_by` — FK User, SET_NULL, null, related_name `+`
 - `voided_at` — DateTimeField, null
-- `voided_by` — FK User, PROTECT, null, related_name `+`
+- `voided_by` — FK User, SET_NULL, null, related_name `+`
+- `voided_by_name` — CharField(150), blank
 - `void_reason` — CharField(200), blank
+
+User links are SET_NULL, like `Sale.cashier`, because the Users page deletes
+accounts; the copied names keep the list and the slip readable after a user is
+removed. Pages show the copied names.
 
 A small service module holds `record_drop(...)`, `void_drop(...)` and
 `drops_total(day, cashier=None)`; Cash Closing calls `drops_total` and a sibling
