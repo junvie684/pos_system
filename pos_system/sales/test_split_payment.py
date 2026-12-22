@@ -204,7 +204,14 @@ class SplitTillTests(TestCase):
         resp = self.client.get('/new/')
         for field in ('split_method', 'split_amount'):
             self.assertContains(resp, f'<input type="hidden" name="{field}"')
-        # Hold empties both hidden fields and posts 'cash' for a split.
+        # Hold empties both hidden fields and posts 'cash' for a split, before it submits.
+        # There is no JS test runner, so check the statements in the served source.
+        hold = re.search(r"function saveAsPending\(\).*?getElementById\('sale-form'\)\.submit\(\);",
+                         resp.content.decode(), re.S).group(0)
+        self.assertIn("getElementById('form-split-method').value = '';", hold)
+        self.assertIn("getElementById('form-split-amount').value = '';", hold)
+        self.assertIn("getElementById('form-payment-method').value = isSplit() ? 'cash' :", hold)
+        # What that Hold posts is stored without a split.
         data = sale_post([(self.product, 1, '1000.00')], status='pending')
         data.update({'split_method': '', 'split_amount': ''})
         self.client.post('/new/', data)

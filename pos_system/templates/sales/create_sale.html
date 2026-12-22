@@ -452,13 +452,15 @@
 #split-panel .cart-select, #split-panel .cart-input { width: 100%; height: 44px; }
 .split-due { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; min-width: 84px; height: 100%; font-size: 13px; font-weight: 700; color: var(--ink-2); }
 #split-cash-due { font-size: 22px; font-weight: 700; color: var(--ink); line-height: 44px; }
-/* The split fields can outgrow a short screen: scroll the receipt and keep Hold / Complete in view. */
+/* The payment area can outgrow a short screen in any mode (two rows of methods, the split
+   fields, warnings): the item list gives up height, then the receipt scrolls with
+   Hold / Complete pinned in view. */
 @media (min-width: 801px) {
-  .reg-cart:has(#split-panel:not([hidden])) { overflow-y: auto; scroll-padding-bottom: 80px; }
-  .reg-cart:has(#split-panel:not([hidden])) .cart-actions { position: sticky; bottom: 0; background: var(--carbon); box-shadow: 0 20px 0 var(--carbon); }
+  .reg-cart { overflow-y: auto; scroll-padding-bottom: 80px; }
+  .cart-actions { position: sticky; bottom: 0; background: var(--carbon); box-shadow: 0 20px 0 var(--carbon); }
 }
 @media (max-height: 820px) and (min-width: 801px) {
-  .reg-cart:has(#split-panel:not([hidden])) .sheet { min-height: 64px; }
+  .reg-cart .sheet { min-height: 64px; }
 }
 .cash-needed { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--ink-3); }
 .cash-needed[hidden] { display: none; }
@@ -1439,6 +1441,9 @@ function calcChange() {
   saveDraft();
 }
 
+// A tapped amount must not leave Change (or the short warning) under the pinned buttons.
+const showCash = () => document.getElementById('cash-tendered-card').scrollIntoView({ block: 'nearest' });
+
 function clearQuick() { document.querySelectorAll('.quick-btn').forEach(b => b.classList.remove('active')); }
 
 function setTendered(amount, btn) {
@@ -1446,6 +1451,7 @@ function setTendered(amount, btn) {
   clearQuick();
   if (btn) btn.classList.add('active');
   calcChange();
+  showCash();
   refocusScan();
 }
 
@@ -1454,6 +1460,7 @@ function setExact(btn) {
   clearQuick();
   if (btn) btn.classList.add('active');
   calcChange();
+  showCash();
   refocusScan();
 }
 
