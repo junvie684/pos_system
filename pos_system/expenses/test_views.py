@@ -4,9 +4,17 @@ from decimal import Decimal
 from django.test import TestCase
 from django.utils import timezone
 
-from expenses.models import Expense
+from expenses.models import DEFAULT_CATEGORIES, Expense, ExpenseCategory
 from tenants.middleware import tenant_context
 from tenants.test_utils import make_tenant, make_user, pos_login
+
+
+LABELS = dict(DEFAULT_CATEGORIES)
+
+
+def cat(store, code):
+    """The store's starting category for an old code ('rent' -> Rent)."""
+    return ExpenseCategory.all_objects.get(tenant_id=store.id, name=LABELS[code])
 
 
 class ExpenseViewTests(TestCase):
@@ -22,11 +30,11 @@ class ExpenseViewTests(TestCase):
 
     def add(self, store, when, category, name, amount, note=''):
         with tenant_context(store.id):
-            return Expense.objects.create(date=when, category=category, name=name,
+            return Expense.objects.create(date=when, category=cat(store, category), name=name,
                                           amount=Decimal(amount), note=note)
 
     def payload(self, **over):
-        return {'date': str(self.today), 'category': 'rent', 'name': 'Shop rent',
+        return {'date': str(self.today), 'category': cat(self.a, 'rent').pk, 'name': 'Shop rent',
                 'amount': '15000', 'note': '', **over}
 
     def test_cashier_is_refused(self):
@@ -95,7 +103,7 @@ class ExpenseViewTests(TestCase):
         self.assertEqual(resp.context['count'], 2)
         self.assertContains(resp, 'Bags =SUM(A1)')
 
-        resp = self.client.get('/expenses/?category=supplies')
+        resp = self.client.get(f'/expenses/?category={cat(self.a, "supplies").pk}')
         self.assertEqual(len(resp.context['expenses']), 1)
         resp = self.client.get('/expenses/?q=shop')
         self.assertEqual(len(resp.context['expenses']), 1)

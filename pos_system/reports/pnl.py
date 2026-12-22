@@ -21,7 +21,8 @@ from django.db import DatabaseError
 from django.db.models import Count, Max, Sum
 from django.db.models.functions import TruncMonth
 
-from expenses.models import CATEGORY_LABELS
+from django.utils.text import slugify
+
 from expenses.totals import totals_by_month
 from sales.models import RefundItem, Sale, SaleDiscount, SaleItem
 from sales.money import line_net
@@ -205,18 +206,17 @@ def build_pnl(today, months=DEFAULT_PERIOD):
         base = c['cogs'] + c['expenses']
         return net_profit(c) * 100 / base if base > 0 else None
 
-    # Expense categories with any amount in the period, biggest first. A code
-    # we no longer know counts as Other.
+    # The store's expense categories with any amount in the period, biggest first.
     by_cat = defaultdict(lambda: [ZERO] * len(starts))
     for i, m in enumerate(starts):
-        for code, amount in spent.get(m, {}).items():
-            by_cat[code if code in CATEGORY_LABELS else 'other'][i] += amount
+        for name, amount in spent.get(m, {}).items():
+            by_cat[name][i] += amount
     expense_rows = []
-    for code, values in sorted(by_cat.items(), key=lambda kv: -sum(kv[1], ZERO)):
+    for n, (name, values) in enumerate(sorted(by_cat.items(), key=lambda kv: (-sum(kv[1], ZERO), kv[0].lower()))):
         if not any(values):
             continue
         expense_rows.append({
-            'key': f'expenses-{code}', 'label': CATEGORY_LABELS[code], 'kind': 'money',
+            'key': f'expenses-{slugify(name) or n}', 'label': name, 'kind': 'money',
             'values': [-v for v in values], 'total': -sum(values, ZERO), 'children': [], 'strong': False,
             'missing': [False] * len(starts),
         })

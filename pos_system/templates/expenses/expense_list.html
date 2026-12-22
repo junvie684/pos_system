@@ -26,7 +26,7 @@
   <label class="sr-only" for="f-category">Category</label>
   <select id="f-category" name="category" class="form-control ex-select" onchange="this.form.submit()">
     <option value="">All categories</option>
-    {% for code, label in categories %}<option value="{{ code }}"{% if code == category %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    {% for c in categories %}<option value="{{ c.pk }}"{% if c.pk == category %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
   </select>
   <div class="rx-seg" aria-label="Quick periods">
     <a href="?start={{ this_month.0|date:'Y-m-d' }}&end={{ this_month.1|date:'Y-m-d' }}{% if category %}&category={{ category }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}"{% if start == this_month.0 and end == this_month.1 %} class="is-on"{% endif %}>This month</a>
@@ -51,9 +51,9 @@
       </thead>
       <tbody>
         {% for e in expenses %}
-        <tr id="expense-row-{{ e.pk }}" data-date="{{ e.date|date:'Y-m-d' }}" data-category="{{ e.category }}" data-name="{{ e.name }}" data-amount="{{ e.amount }}" data-note="{{ e.note }}">
+        <tr id="expense-row-{{ e.pk }}" data-date="{{ e.date|date:'Y-m-d' }}" data-category="{{ e.category_id }}" data-name="{{ e.name }}" data-amount="{{ e.amount }}" data-note="{{ e.note }}">
           <td class="fig rx-muted">{{ e.date|date:"M j, Y" }}</td>
-          <td>{{ e.get_category_display }}</td>
+          <td>{{ e.category.name }}</td>
           <td class="ex-name-cell">
             <span class="rx-name">{{ e.name }}</span>
             {% if e.note %}<span class="rx-sub">{{ e.note }}</span>{% endif %}
@@ -132,7 +132,7 @@
         <div class="form-group">
           <label class="form-label" for="x-category">Category</label>
           <select id="x-category" class="form-control">
-            {% for code, label in categories %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+            {% for c in categories %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
           </select>
           <div class="field-error" id="err-category"></div>
         </div>

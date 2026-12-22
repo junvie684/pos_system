@@ -13,7 +13,8 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
-from expenses.models import CATEGORY_LABELS
+from django.utils.text import slugify
+
 from expenses.totals import totals_by_month
 
 from .cogs import costs_by_month
@@ -95,9 +96,9 @@ def figures(first, last):
         out['cogs'] += c['cogs']
         out['missing_units'] += c['missing_units']
         out['missing_sales'] += c['missing_sales']
-    for by_code in spent.values():
-        for code, amount in by_code.items():
-            out['expenses'][code if code in CATEGORY_LABELS else 'other'] += amount
+    for by_name in spent.values():
+        for name, amount in by_name.items():
+            out['expenses'][name] += amount
     return out
 
 
@@ -138,14 +139,14 @@ def build_statement(cur, prev):
     add('gross_margin', 'Gross margin', 'pct', 'info', lambda f: _pct(gross(f), net(f)))
 
     add('h-expenses', 'Indirect expenses', None, 'head', lambda f: None)
-    codes = {c for f in (cur, prev) for c, v in f['expenses'].items() if v}
-    if not codes:
+    names = {c for f in (cur, prev) for c, v in f['expenses'].items() if v}
+    if not names:
         add('expenses-none', 'No expenses recorded', 'money', 'item', lambda f: ZERO)
-    # Biggest this period first, then last period's, then by name.
-    for code in sorted(codes, key=lambda c: (-cur['expenses'].get(c, ZERO), -prev['expenses'].get(c, ZERO),
-                                             CATEGORY_LABELS[c])):
-        add(f'expenses-{code}', CATEGORY_LABELS[code], 'money', 'item',
-            lambda f, code=code: -f['expenses'].get(code, ZERO))
+    # The store's own categories: biggest this period first, then last period's, then by name.
+    for n, name in enumerate(sorted(names, key=lambda c: (-cur['expenses'].get(c, ZERO),
+                                                          -prev['expenses'].get(c, ZERO), c.lower()))):
+        add(f'expenses-{slugify(name) or n}', name, 'money', 'item',
+            lambda f, name=name: -f['expenses'].get(name, ZERO))
     add('expenses', 'Total indirect expenses', 'money', 'sub', lambda f: -opex(f))
 
     add('net_profit', 'Net profit', 'money', 'grand', net_profit)

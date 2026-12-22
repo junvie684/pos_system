@@ -5,7 +5,7 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from expenses.models import Expense
+from expenses.models import DEFAULT_CATEGORIES, Expense, ExpenseCategory
 from sales.models import Sale, SaleItem
 from tenants.middleware import tenant_context
 from tenants.test_utils import make_product, make_refund, make_sale, make_tenant, make_user, pos_login
@@ -92,7 +92,8 @@ class StatementTests(TestCase):
         return sale
 
     def expense(self, when, category, amount):
-        Expense.all_objects.create(tenant_id=self.store.id, date=when, category=category, name='x',
+        Expense.all_objects.create(tenant_id=self.store.id, date=when, category=ExpenseCategory.all_objects.get(
+            tenant_id=self.store.id, name=dict(DEFAULT_CATEGORIES)[category]), name='x',
                                    amount=Decimal(amount))
 
     def statement(self, first, last, prev_first, prev_last):

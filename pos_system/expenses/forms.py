@@ -3,7 +3,7 @@ from decimal import Decimal
 from django import forms
 from django.utils import timezone
 
-from .models import Expense
+from .models import Expense, ExpenseCategory
 
 MAX_AMOUNT = Decimal('99999999.99')
 
@@ -12,6 +12,12 @@ class ExpenseForm(forms.ModelForm):
     class Meta:
         model = Expense
         fields = ['date', 'category', 'name', 'amount', 'note']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Built per form, so it is the current store's categories (not those at import time).
+        self.fields['category'].queryset = ExpenseCategory.objects.all()
+        self.fields['category'].error_messages['invalid_choice'] = 'Choose one of the categories.'
 
     def clean_amount(self):
         amount = self.cleaned_data['amount']

@@ -1,0 +1,259 @@
+{% extends 'base.html' %}
+{% block title %}Expense Categories — POS{% endblock %}
+{% block page_title %}Data Management{% endblock %}
+
+{% block topbar_actions %}
+  <button type="button" class="btn btn-primary" onclick="openAddModal()">
+    <i class="bi bi-plus-lg" aria-hidden="true"></i> <span class="btn-text">Add category</span>
+  </button>
+{% endblock %}
+
+{% block content %}
+<div class="card rx-box">
+{% include 'partials/records_tabs.html' %}
+
+<div class="rx-toolbar">
+  <div class="rx-search" role="search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label for="search-input" class="sr-only">Search categories</label>
+    <input type="text" id="search-input" class="form-control" placeholder="Search categories" oninput="filterTable()" autocomplete="off">
+  </div>
+  <span class="rx-count"><span class="fig" id="cat-count">{{ categories|length }}</span> categor<span id="cat-count-s">{{ categories|length|pluralize:"y,ies" }}</span></span>
+</div>
+
+<div class="table-card rx-card cat-card">
+  <div class="table-wrap">
+    <table class="rx-table cat-table">
+      <thead>
+        <tr>
+          <th scope="col">Category</th>
+          <th scope="col" class="num">Expenses</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="cat-tbody">
+        {% for cat in categories %}
+        <tr class="cat-row" id="row-{{ cat.pk }}" data-name="{{ cat.name }}">
+          <td><div class="rx-who"><span class="rx-avatar" aria-hidden="true"><i class="bi bi-receipt"></i></span><span class="rx-name" id="name-{{ cat.pk }}">{{ cat.name }}</span></div></td>
+          <td class="num"><span class="cat-count fig{% if not cat.expense_count %} is-zero{% endif %}" id="badge-{{ cat.pk }}">{{ cat.expense_count }}</span></td>
+          <td>
+            <div class="rx-actions">
+              <button type="button" class="rx-icon" onclick="openEditModal({{ cat.pk }})" aria-label="Edit {{ cat.name }}" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+              <button type="button" class="rx-icon is-danger" onclick="openDeleteModal({{ cat.pk }})" aria-label="Delete {{ cat.name }}" title="Delete"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr id="empty-row"><td colspan="3" class="rx-empty"><i class="bi bi-tags" aria-hidden="true"></i>No expense categories yet. Use Add category to create one.</td></tr>
+        {% endfor %}
+        <tr id="no-results" hidden><td colspan="3" class="rx-empty"><i class="bi bi-search" aria-hidden="true"></i>No categories match your search.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+</div>
+
+<style>
+.cat-table th:nth-child(2), .cat-table td:nth-child(2) { width: 120px; }
+.cat-table th:nth-child(3), .cat-table td:nth-child(3) { width: 90px; }
+.cat-count { display: inline-block; min-width: 32px; padding: 1px 8px; text-align: center; background: var(--green-tint); color: #1F6B3D; font-size: 12.5px; font-weight: 700; }
+.cat-count.is-zero { background: var(--paper-2); color: var(--ink-3); }
+</style>
+{% endblock content %}
+
+{% block modals %}
+<div class="modal-backdrop" id="cat-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal-box" style="max-width:420px;">
+    <div class="modal-header">
+      <span id="modal-title">Add category</span>
+      <button type="button" class="modal-close" onclick="closeModal()" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="modal-body">
+      <div id="modal-error" style="display:none;" class="alert alert-error"><i class="bi bi-x-circle" aria-hidden="true"></i> <span id="modal-error-text"></span></div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="modal-name">Category name <span class="req">required</span></label>
+        <input id="modal-name" class="form-control" type="text" placeholder="e.g. Security guard" maxlength="60" onkeydown="if (event.key === 'Enter') submitModal()">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button type="button" id="modal-save-btn" class="btn btn-primary" onclick="submitModal()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="delete-modal" role="dialog" aria-modal="true" aria-labelledby="del-heading">
+  <div class="modal-box" style="max-width:440px;">
+    <div class="modal-header">
+      <span id="del-heading">Delete category</span>
+      <button type="button" class="modal-close" onclick="closeModal()" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="modal-body">
+      <p class="del-q">Delete <b id="delete-name"></b>?</p>
+      <p class="del-note" id="delete-note">No expenses use it, so nothing else changes.</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button type="button" id="delete-confirm-btn" class="btn btn-danger" onclick="submitDelete()"><i class="bi bi-trash" aria-hidden="true"></i> Delete category</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const CSRF = '{{ csrf_token }}';
+let _editId = null, _deleteId = null, lastFocus = null;
+
+// ── Modals ────────────────────────────────────────────
+function showModal(id) {
+  lastFocus = document.activeElement;
+  document.getElementById(id).classList.add('open');
+}
+function closeModal() {
+  document.querySelectorAll('.modal-backdrop.open').forEach(el => el.classList.remove('open'));
+  if (lastFocus) lastFocus.focus();
+}
+document.querySelectorAll('.modal-backdrop').forEach(el => {
+  el.addEventListener('click', e => { if (e.target === el) closeModal(); });
+});
+document.addEventListener('keydown', e => {
+  const dlg = document.querySelector('.modal-backdrop.open');
+  if (!dlg) return;
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.key !== 'Tab') return;
+  const items = [...dlg.querySelectorAll('button, input')].filter(el => !el.disabled && el.offsetParent !== null);
+  const first = items[0], last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+function showModalError(msg) {
+  document.getElementById('modal-error-text').textContent = msg;
+  document.getElementById('modal-error').style.display = 'flex';
+}
+function hideModalError() { document.getElementById('modal-error').style.display = 'none'; }
+
+function openAddModal() {
+  _editId = null;
+  document.getElementById('modal-title').textContent = 'Add category';
+  document.getElementById('modal-name').value = '';
+  hideModalError();
+  showModal('cat-modal');
+  setTimeout(() => document.getElementById('modal-name').focus(), 30);
+}
+function openEditModal(id) {
+  const row = document.getElementById('row-' + id);
+  if (!row) return;
+  _editId = id;
+  document.getElementById('modal-title').textContent = 'Edit category';
+  document.getElementById('modal-name').value = row.dataset.name;
+  hideModalError();
+  showModal('cat-modal');
+  setTimeout(() => { const i = document.getElementById('modal-name'); i.focus(); i.select(); }, 30);
+}
+function openDeleteModal(id) {
+  const row = document.getElementById('row-' + id);
+  _deleteId = id;
+  document.getElementById('delete-name').textContent = row ? row.dataset.name : '';
+  // A category with expenses stays, so past statements don't change: rename it instead.
+  const used = row ? parseInt(document.getElementById('badge-' + id).textContent) || 0 : 0;
+  document.getElementById('delete-note').textContent = used
+    ? used + ' expense' + (used === 1 ? ' uses' : 's use') + " it, so it can't be deleted. Rename it, or move "
+      + (used === 1 ? 'that expense' : 'those expenses') + ' to another category first.'
+    : 'No expenses use it, so nothing else changes.';
+  document.getElementById('delete-confirm-btn').hidden = used > 0;
+  showModal('delete-modal');
+  setTimeout(() => document.querySelector('#delete-modal .btn-ghost').focus(), 30);
+}
+
+// ── List helpers ──────────────────────────────────────
+function updateCount() {
+  const n = document.querySelectorAll('#cat-tbody tr.cat-row').length;
+  document.getElementById('cat-count').textContent = n;
+  document.getElementById('cat-count-s').textContent = n === 1 ? 'y' : 'ies';
+}
+function filterTable() {
+  const q = document.getElementById('search-input').value.trim().toLowerCase();
+  let visible = 0;
+  document.querySelectorAll('.cat-row').forEach(row => {
+    const match = !q || row.dataset.name.toLowerCase().includes(q);
+    row.hidden = !match;
+    if (match) visible++;
+  });
+  document.getElementById('no-results').hidden = !(q && visible === 0);
+}
+function rowCells(id, name, count) {
+  return '<td><div class="rx-who"><span class="rx-avatar" aria-hidden="true"><i class="bi bi-receipt"></i></span><span class="rx-name" id="name-' + id + '">' + rxEsc(name) + '</span></div></td>'
+    + '<td class="num"><span class="cat-count fig' + (count ? '' : ' is-zero') + '" id="badge-' + id + '">' + count + '</span></td>'
+    + '<td><div class="rx-actions">'
+    +   '<button type="button" class="rx-icon" onclick="openEditModal(' + id + ')" aria-label="Edit ' + rxEsc(name) + '" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>'
+    +   '<button type="button" class="rx-icon is-danger" onclick="openDeleteModal(' + id + ')" aria-label="Delete ' + rxEsc(name) + '" title="Delete"><i class="bi bi-trash" aria-hidden="true"></i></button>'
+    + '</div></td>';
+}
+
+// ── Save (add or edit) ────────────────────────────────
+async function submitModal() {
+  const name = document.getElementById('modal-name').value.trim();
+  const btn = document.getElementById('modal-save-btn');
+  const isEdit = !!_editId;
+  hideModalError();
+  if (!name) { showModalError('Category name is required.'); return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  const body = new FormData();
+  body.append('name', name);
+  body.append('csrfmiddlewaretoken', CSRF);
+  try {
+    const res = await fetch(isEdit ? '{% url "expenses:category_list" %}' + _editId + '/edit/' : '{% url "expenses:add_category" %}', { method: 'POST', body, credentials: 'same-origin' });
+    const data = await res.json();
+    if (!data.ok) {
+      showModalError(data.error);
+    } else {
+      closeModal();
+      if (isEdit) {
+        const row = document.getElementById('row-' + data.id);
+        const count = parseInt(document.getElementById('badge-' + data.id).textContent) || 0;
+        row.dataset.name = data.name;
+        row.innerHTML = rowCells(data.id, data.name, count);
+        showToast('Saved ' + data.name, 'success');
+      } else {
+        document.getElementById('empty-row')?.remove();
+        const tr = document.createElement('tr');
+        tr.className = 'cat-row';
+        tr.id = 'row-' + data.id;
+        tr.dataset.name = data.name;
+        tr.innerHTML = rowCells(data.id, data.name, 0);
+        document.getElementById('cat-tbody').insertBefore(tr, document.getElementById('no-results'));
+        updateCount();
+        showToast('Added ' + data.name, 'success');
+      }
+      filterTable();
+    }
+  } catch (e) {
+    showModalError('Something went wrong. Please try again.');
+  }
+  btn.disabled = false; btn.textContent = 'Save';
+}
+
+// ── Delete ────────────────────────────────────────────
+async function submitDelete() {
+  const btn = document.getElementById('delete-confirm-btn');
+  const orig = btn.innerHTML;
+  btn.disabled = true; btn.textContent = 'Deleting…';
+  const body = new FormData();
+  body.append('csrfmiddlewaretoken', CSRF);
+  try {
+    const res = await fetch('{% url "expenses:category_list" %}' + _deleteId + '/delete/', { method: 'POST', body, credentials: 'same-origin' });
+    const data = await res.json();
+    if (data.ok) {
+      closeModal();
+      document.getElementById('row-' + _deleteId)?.remove();
+      updateCount();
+      showToast('Deleted ' + data.name, 'success');
+    } else {
+      showToast(data.error || 'Could not delete the category.', 'error');
+    }
+  } catch (e) {
+    showToast('Something went wrong. Please try again.', 'error');
+  }
+  btn.disabled = false; btn.innerHTML = orig;
+}
+</script>
+{% endblock modals %}

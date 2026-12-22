@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from expenses.models import Expense
+from expenses.models import DEFAULT_CATEGORIES, Expense, ExpenseCategory
 from products.models import Product
 from sales.models import Sale, SaleItem
 from tenants.middleware import tenant_context
@@ -48,7 +48,8 @@ class PnlProfitTests(TestCase):
         return sale
 
     def expense(self, when, category, amount, name='x'):
-        return Expense.all_objects.create(tenant_id=self.store.id, date=when, category=category,
+        return Expense.all_objects.create(tenant_id=self.store.id, date=when, category=ExpenseCategory.all_objects.get(
+            tenant_id=self.store.id, name=dict(DEFAULT_CATEGORIES)[category]),
                                           name=name, amount=Decimal(amount))
 
     def pnl(self, today=TODAY, months=3):
@@ -102,15 +103,21 @@ class PnlProfitTests(TestCase):
         self.assertEqual(fmt(Decimal('-1.5'), 'dec'), '−1.50')
         self.assertEqual(fmt(Decimal('12.5'), 'pct'), '12.50%')
 
-    def test_unknown_category_counts_as_other(self):
-        e = self.expense(date(2026, 11, 5), 'rent', '70')
-        Expense.all_objects.filter(pk=e.pk).update(category='old_code')
+    def test_rows_use_the_stores_own_category_names(self):
+        self.expense(date(2026, 11, 5), 'rent', '70')
         self.expense(date(2026, 11, 6), 'other', '30')
+        ExpenseCategory.all_objects.filter(tenant_id=self.store.id, name='Rent').update(name='Stall rent')
+        guard = ExpenseCategory.all_objects.create(tenant_id=self.store.id, name='Security guard')
+        Expense.all_objects.create(tenant_id=self.store.id, date=date(2026, 11, 7), category=guard,
+                                   name='Guard', amount=Decimal('50'))
         t = self.pnl()
         kids = row(t, 'expenses')['children']
-        self.assertTrue(all(c['label'] == 'Other' for c in kids))
-        self.assertEqual(sum(c['values'][0] for c in kids), row(t, 'expenses')['values'][0])
-        self.assertEqual(row(t, 'expenses')['values'][0], Decimal('-100'))
+        self.assertEqual([(c['key'], c['label'], c['values'][0]) for c in kids], [
+            ('expenses-stall-rent', 'Stall rent', Decimal('-70')),
+            ('expenses-security-guard', 'Security guard', Decimal('-50')),
+            ('expenses-other', 'Other', Decimal('-30')),
+        ])
+        self.assertEqual(row(t, 'expenses')['values'][0], Decimal('-150'))
 
     def test_missing_cost_note(self):
         free = make_product(self.store, name='Free', price='40.00', stock=100)

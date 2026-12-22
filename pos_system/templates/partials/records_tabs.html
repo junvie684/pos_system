@@ -1,4 +1,4 @@
-{# Shared tab bar + list styles for the Data Management module: Customers · Indirect Expenses · Financial Statement. #}
+{# Shared tab bar + list styles for the Data Management module: Customers · Indirect Expenses · Expense Categories · Financial Statement. #}
 {% with url_name=request.resolver_match.url_name %}
 <nav class="module-tabs" aria-label="Data Management">
   <a href="{% url 'customers:customer_list' %}" class="module-tab{% if url_name == 'customer_list' %} is-on{% endif %}"{% if url_name == 'customer_list' %} aria-current="page"{% endif %}>
@@ -7,6 +7,9 @@
   {% if user.is_staff or user.is_superuser %}
   <a href="{% url 'expenses:expense_list' %}" class="module-tab{% if url_name == 'expense_list' %} is-on{% endif %}"{% if url_name == 'expense_list' %} aria-current="page"{% endif %}>
     <i class="bi bi-receipt" aria-hidden="true"></i>Indirect Expenses
+  </a>
+  <a href="{% url 'expenses:category_list' %}" class="module-tab{% if url_name == 'category_list' and request.resolver_match.app_name == 'expenses' %} is-on{% endif %}"{% if url_name == 'category_list' and request.resolver_match.app_name == 'expenses' %} aria-current="page"{% endif %}>
+    <i class="bi bi-tags" aria-hidden="true"></i>Expense Categories
   </a>
   {% endif %}
   {% if user.profile.can_access_reports %}
