@@ -298,7 +298,7 @@ REFERENCE_REQUIRED_METHODS = {'gcash', 'maya', 'grabpay', 'bank_transfer'}
 MAX_AMOUNT = Decimal('99999999.99')  # DecimalField(max_digits=10, decimal_places=2)
 CENT = Decimal('0.01')
 PRESERVED_KEYS = ('cart', 'customer', 'cash_tendered', 'payment_method', 'reference_number',
-                  'sale_discount')
+                  'sale_discount', 'split_method', 'split_amount')
 
 
 def _good_stock_message(product, good, expired):
@@ -593,15 +593,35 @@ def _record_discounts(sale, items, line_inputs, sale_input, computed, given_by, 
         )
 
 
-def _settle_payment(sale, status, method, tendered_raw, reference, total):
-    """Set cash/change/reference from server-side numbers only."""
+def _settle_payment(sale, status, method, tendered_raw, reference, total,
+                    split_method='', split_raw=''):
+    """
+    Set the split, cash, change and reference from server-side numbers only.
+    Split sale: method is 'cash', split_amount of the total is paid by split_method,
+    cash/change cover the rest and the reference is the e-payment's.
+    """
+    sale.split_method, sale.split_amount = '', Decimal('0.00')
     if status != 'completed':
         sale.cash_tendered = sale.change_given = sale.reference_number = None
         return
 
     if method == 'cash':
+        cash_due = total
+        if split_method:
+            # Checked against the total after discounts, so some cash is always due.
+            try:
+                amount = Decimal(split_raw).quantize(CENT)
+            except InvalidOperation:
+                amount = None
+            if amount is None or not amount.is_finite() or not 0 < amount < total or amount > MAX_AMOUNT:
+                raise CheckoutError(f'Enter the {METHOD_LABELS[split_method]} amount; '
+                                    'it must be less than the total.')
+            if split_method in REFERENCE_REQUIRED_METHODS and not reference:
+                raise CheckoutError('Enter the reference number to continue.')
+            sale.split_method, sale.split_amount = split_method, amount
+            cash_due = total - amount
         if not tendered_raw:
-            tendered = total  # blank = customer paid the exact amount
+            tendered = cash_due  # blank = customer paid the exact amount
         else:
             try:
                 tendered = Decimal(tendered_raw).quantize(CENT)
@@ -609,10 +629,10 @@ def _settle_payment(sale, status, method, tendered_raw, reference, total):
                 raise CheckoutError('Enter a valid cash amount.')
             if not tendered.is_finite() or tendered > MAX_AMOUNT:   # "NaN" parses and quantizes
                 raise CheckoutError('Enter a valid cash amount.')
-        if tendered < total:
-            raise CheckoutError('Cash received is less than the total.')
+        if tendered < cash_due:
+            raise CheckoutError(f'Cash received is less than the {"cash due" if split_method else "total"}.')
         sale.cash_tendered = tendered
-        sale.change_given = tendered - total
+        sale.change_given = tendered - cash_due
         sale.reference_number = reference or None
     else:
         if method in REFERENCE_REQUIRED_METHODS and not reference:
@@ -682,6 +702,8 @@ def _checkout(request, pending_sale=None):
     payment_method = request.POST.get('payment_method', 'cash')
     tendered_raw = (request.POST.get('cash_tendered') or '').strip()
     reference = (request.POST.get('reference_number') or '').strip()[:100]
+    split_method = (request.POST.get('split_method') or '').strip()  # blank = not a split
+    split_raw = (request.POST.get('split_amount') or '').strip()
     customer_id = request.POST.get('customer') or None
     # Held sales keep no discounts: approval belongs to the moment of payment.
     discounting = status == 'completed'
@@ -694,6 +716,8 @@ def _checkout(request, pending_sale=None):
         'cash_tendered': tendered_raw or None,
         'payment_method': payment_method,
         'reference_number': reference or None,
+        'split_method': split_method or None,
+        'split_amount': split_raw or None,
         'sale_discount': _raw_discount(request.POST, 'sale_') if discounting else None,
     }
 
@@ -708,6 +732,10 @@ def _checkout(request, pending_sale=None):
         return redirect(retry_url)
 
     if status not in ALLOWED_SALE_STATUSES or payment_method not in PAYMENT_METHOD_CODES:
+        return fail('Invalid sale request. Please try again.')
+    # A split is cash plus one e-payment.
+    if split_method and (payment_method != 'cash' or split_method == 'cash'
+                         or split_method not in PAYMENT_METHOD_CODES):
         return fail('Invalid sale request. Please try again.')
 
     lines = _parse_lines(request.POST)
@@ -746,10 +774,12 @@ def _checkout(request, pending_sale=None):
     if bad_units:
         return fail(UNAVAILABLE, cart)
 
-    if payment_method in Tenant.objects.get(pk=get_current_tenant_id()).disabled_payment_methods:
+    off = Tenant.objects.get(pk=get_current_tenant_id()).disabled_payment_methods
+    refused = next((m for m in (payment_method, split_method) if m in off), None)
+    if refused:
         # The platform admin switched it off, perhaps after this till was opened.
-        form_state['payment_method'] = 'cash'
-        return fail(f"{METHOD_LABELS[payment_method]} isn't accepted at this store. "
+        form_state.update(payment_method='cash', split_method=None, split_amount=None)
+        return fail(f"{METHOD_LABELS[refused]} isn't accepted at this store. "
                     'Choose another payment method.', cart)
 
     if short:
@@ -853,7 +883,8 @@ def _checkout(request, pending_sale=None):
                               given_by=request.user, approved_by=approver)
             total = gross - computed.total
 
-            _settle_payment(sale, status, payment_method, tendered_raw, reference, total)
+            _settle_payment(sale, status, payment_method, tendered_raw, reference, total,
+                            split_method, split_raw)
             if status == 'completed':
                 sale.assign_or_number()
             sale.save()
