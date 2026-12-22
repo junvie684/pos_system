@@ -32,7 +32,7 @@ class ServerMessagesUseTheToastTests(TestCase):
         html = resp.content.decode()
         self.assertEqual(server_messages(html), [(
             'success',
-            f'Refunded ₱50.00 for 1 item on {sale} (all returned to stock). The sale is now fully refunded.',
+            f'Refunded ₱50.00 for 1 item on {sale} (all returned to stock). The sale is now fully refunded. Give back ₱50.00 cash.',
         )])
         self.assertNotIn('class="alert alert-success"', html)
         self.assertNotIn('messages-container', html)
