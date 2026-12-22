@@ -55,6 +55,7 @@
 
     <div class="total"><span>Refund total</span><span class="fig" id="rf-total" aria-live="polite">₱0.00</span></div>
     <p class="rf-left">₱{{ left_total|floatformat:"2g" }} of this sale can still be refunded. Untick <b>Restock</b> for damaged or opened items: the money is refunded but they don't go back into stock.</p>
+    {% if sale.is_split %}<p class="rf-left">Money goes back in cash first (₱{{ cash_left|floatformat:"2g" }} cash left on this sale), then by {{ sale.split_label }}.</p>{% endif %}
 
     <p class="danger-note" id="refund-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> The refund is recorded today and can't be undone. The sale becomes "Refunded" once every item is back.</p>
     <div class="confirm-actions">

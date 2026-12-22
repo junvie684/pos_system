@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from archive.models import ArchivedRefund, ArchivedSale
 from archive.services import archive_store
-from sales.models import Refund, Sale
+from sales.models import Refund, Sale, SaleItem
 from tenants.middleware import tenant_context
 from tenants.models import Tenant
 from tenants.test_utils import (make_product, make_refund, make_sale, make_tenant, make_user, pos_login,
@@ -218,3 +218,94 @@ class SplitTillTests(TestCase):
         sale = Sale.all_objects.get()
         self.assertEqual((sale.status, sale.payment_method, sale.split_method, sale.split_amount),
                          ('pending', 'cash', '', Decimal('0')))
+
+
+class SplitReceiptAndRefundTests(TestCase):
+    """The receipt shows both payments; refunds come out of the cash first."""
+    databases = {'default', 'archive'}
+
+    def setUp(self):
+        self.store = make_tenant('store-a')
+        self.manager = make_user(self.store, 'mgr', role='manager')
+        self.products = [make_product(self.store, name=n, price='500.00', stock=10)
+                         for n in ('Soap', 'Rice', 'Oil')]
+        pos_login(self.client, self.manager)
+
+    def sell(self, lines=2, split_amount='300', payment_method='cash', cash_tendered=''):
+        """A checkout of `lines` items at 500 each, split with GCash unless split_amount is ''."""
+        data = sale_post([(p, 1, '500.00') for p in self.products[:lines]], payment_method=payment_method,
+                         cash_tendered=cash_tendered,
+                         reference_number='' if payment_method == 'cash' and not split_amount else '1234')
+        data.update({'split_method': 'gcash' if split_amount else '', 'split_amount': split_amount})
+        self.client.post('/new/', data)
+        return Sale.all_objects.latest('pk')
+
+    def refund(self, sale, line):
+        """Refund the sale's nth line; returns (the Refund, the success message)."""
+        item = SaleItem.all_objects.filter(sale=sale).order_by('pk')[line]
+        self.client.cookies.pop('messages', None)
+        resp = self.client.post(f'/refund/{sale.pk}/', {f'qty_{item.pk}': '1'})
+        message = [str(m) for m in get_messages(resp.wsgi_request)][-1]
+        return Refund.all_objects.filter(sale=sale).latest('pk'), message
+
+    def assert_receipt_shows_split(self, html):
+        rows = re.findall(r'<div class="row[^"]*"><span>([^<]*)</span><span[^>]*>([^<]*)</span></div>',
+                          re.search(r'<div class="pay">.*?\n  </div>', html, re.S).group(0))
+        self.assertEqual(rows, [
+            ('Payment', 'Cash + GCash'), ('GCash', '₱300.00'), ('Ref #', '1234'),
+            ('Cash due', '₱700.00'), ('Cash', '₱1,000.00'), ('Change', '₱300.00'),
+        ])
+
+    def test_receipt_shows_split(self):
+        sale = self.sell(cash_tendered='1000')
+        self.assert_receipt_shows_split(self.client.get(f'/receipt/{sale.pk}/').content.decode())
+
+    def test_archived_receipt_shows_split(self):
+        sale = self.sell(cash_tendered='1000')
+        Tenant.objects.filter(pk=self.store.pk).update(retention_days=90)
+        self.store.refresh_from_db()
+        Sale.all_objects.filter(pk=sale.pk).update(created_at=timezone.now() - timedelta(days=120))
+        self.assertEqual(archive_store(self.store), 1)
+        resp = self.client.get(f'/archive/{sale.pk}/receipt/')
+        self.assert_receipt_shows_split(resp.content.decode())
+
+    def test_receipt_non_split_has_no_split_rows(self):
+        sale = self.sell(split_amount='', cash_tendered='1000')
+        resp = self.client.get(f'/receipt/{sale.pk}/')
+        self.assertNotContains(resp, 'Cash due')
+        self.assertNotContains(resp, '<span>GCash</span>')
+
+    def test_refund_cash_first_then_ewallet(self):
+        sale = self.sell()
+        first, message = self.refund(sale, 0)
+        self.assertEqual(first.split_amount, Decimal('0.00'))
+        self.assertTrue(message.endswith(' Give back ₱500.00 cash.'), message)
+        second, message = self.refund(sale, 1)
+        self.assertEqual(second.split_amount, Decimal('300.00'))
+        self.assertTrue(message.endswith(' Give back ₱200.00 cash and ₱300.00 by GCash.'), message)
+
+    def test_refund_after_cash_is_used_up(self):
+        sale = self.sell(lines=3, split_amount='1000')  # 500 cash, 1,000 GCash
+        self.refund(sale, 0)
+        second, message = self.refund(sale, 1)
+        self.assertEqual(second.split_amount, Decimal('500.00'))
+        self.assertTrue(message.endswith(' Give back ₱500.00 by GCash.'), message)
+
+    def test_refund_non_split_zero(self):
+        for method, words in (('cash', 'Give back ₱500.00 cash.'), ('gcash', 'Give back ₱500.00 by GCash.')):
+            with self.subTest(method=method):
+                sale = self.sell(lines=1, split_amount='', payment_method=method)
+                refund, message = self.refund(sale, 0)
+                self.assertEqual(refund.split_amount, Decimal('0.00'))
+                self.assertTrue(message.endswith(f' {words}'), message)
+
+    def test_refund_page_states_cash_left(self):
+        sale = self.sell()
+        rule = 'Money goes back in cash first (₱{} cash left on this sale), then by GCash.'
+        self.assertContains(self.client.get(f'/refund/{sale.pk}/'), rule.format('700.00'))
+        self.refund(sale, 0)
+        self.assertContains(self.client.get(f'/refund/{sale.pk}/'), rule.format('200.00'))
+
+    def test_refund_page_non_split_has_no_rule(self):
+        sale = self.sell(split_amount='')
+        self.assertNotContains(self.client.get(f'/refund/{sale.pk}/'), 'Money goes back in cash first')

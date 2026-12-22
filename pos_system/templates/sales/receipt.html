@@ -108,7 +108,9 @@
   <div class="rule"></div>
   <div class="pay">
     <div class="row"><span>Payment</span><span>{{ sale.get_payment_method_display }}</span></div>
+    {% if sale.is_split %}<div class="row"><span>{{ sale.split_label }}</span><span class="fig">₱{{ sale.split_amount|floatformat:"2g" }}</span></div>{% endif %}
     {% if sale.reference_number %}<div class="row"><span>Ref #</span><span class="fig">{{ sale.reference_number }}</span></div>{% endif %}
+    {% if sale.is_split %}<div class="row"><span>Cash due</span><span class="fig">₱{{ sale.cash_paid|floatformat:"2g" }}</span></div>{% endif %}
     {% if sale.cash_tendered %}
     <div class="row"><span>Cash</span><span class="fig">₱{{ sale.cash_tendered|floatformat:"2g" }}</span></div>
     <div class="row change"><span>Change</span><span class="fig">₱{{ sale.change_given|floatformat:"2g" }}</span></div>

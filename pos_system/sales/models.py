@@ -41,13 +41,25 @@ class SplitPaymentMixin:
     def is_split(self):
         return bool(self.split_method)
 
+    @property
+    def split_label(self):
+        """The e-payment half of a split sale, e.g. 'GCash'."""
+        return dict(Sale.PAYMENT_METHODS).get(self.split_method, self.split_method)
+
+    @property
+    def cash_paid(self):
+        """The part of the total paid in cash."""
+        if self.payment_method != 'cash':
+            return Decimal('0.00')
+        return self.total - self.split_amount
+
     # Django replaces an inherited get_<field>_display with its own, so each
     # model also assigns this one in its class body.
     def get_payment_method_display(self):
         """'GCash', or 'Cash + GCash' for a split sale."""
         labels = dict(Sale.PAYMENT_METHODS)
         if self.is_split:
-            return f'{labels["cash"]} + {labels.get(self.split_method, self.split_method)}'
+            return f'{labels["cash"]} + {self.split_label}'
         return labels.get(self.payment_method, self.payment_method)
 
 
@@ -95,13 +107,6 @@ class Sale(SplitPaymentMixin, TenantModel):
         ]
 
     get_payment_method_display = SplitPaymentMixin.get_payment_method_display
-
-    @property
-    def cash_paid(self):
-        """The part of the total paid in cash."""
-        if self.payment_method != 'cash':
-            return Decimal('0.00')
-        return self.total - self.split_amount
 
     @property
     def or_display(self):

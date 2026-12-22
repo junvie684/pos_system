@@ -1204,6 +1204,23 @@ def sale_history(request):
 
 # ─── Refund/Void ─────────────────────────────────────────────
 
+def _cash_left(sale, refunds):
+    """Cash of a split sale not yet handed back by these refunds of it."""
+    given = sum((r.total - r.split_amount for r in refunds), Decimal('0'))
+    return max(sale.cash_paid - given, Decimal('0'))
+
+
+def _give_back(sale, cash, e_amount):
+    """'Give back ₱200.00 cash and ₱300.00 by GCash', leaving out a zero part."""
+    parts = []
+    if cash or not e_amount:
+        parts.append(f'₱{cash:,.2f} cash')
+    if e_amount:
+        method = sale.split_method if sale.is_split else sale.payment_method
+        parts.append(f'₱{e_amount:,.2f} by {METHOD_LABELS.get(method, method)}')
+    return 'Give back ' + ' and '.join(parts)
+
+
 @manager_or_admin_required
 def refund_sale(request, pk):
     """Refund some or all of a sale's items. Each line says how many to return
@@ -1280,6 +1297,13 @@ def refund_sale(request, pk):
                     amount = sum((line['item'].unit_price * qty - refund_share(
                         line['item'].discount, line['item'].quantity, line['refunded'],
                         line['refunded_discount'], qty) for line, qty, _ in picked), Decimal('0'))
+                    # A split sale's money goes back in cash first.
+                    cash = amount if locked.payment_method == 'cash' else Decimal('0')
+                    if locked.is_split:
+                        earlier = locked.refunds.exclude(pk=refund.pk).prefetch_related('items')
+                        cash = min(amount, _cash_left(locked, earlier))
+                        refund.split_amount = amount - cash
+                        refund.save(update_fields=['split_amount'])
                     units = sum(qty for _, qty, _ in picked)
                     restocked = sum(qty for _, qty, r in picked if r)
 
@@ -1292,7 +1316,8 @@ def refund_sale(request, pk):
         messages.success(
             request,
             f'Refunded ₱{amount:,.2f} for {units} item{"s" if units != 1 else ""} '
-            f'on {sale} ({stock_note}).{" The sale is now fully refunded." if all_back else ""}',
+            f'on {sale} ({stock_note}).{" The sale is now fully refunded." if all_back else ""} '
+            f'{_give_back(locked, cash, amount - cash)}.',
         )
         return redirect('sales:sale_history')
 
@@ -1302,6 +1327,7 @@ def refund_sale(request, pk):
         'sale': sale,
         'lines': lines,
         'refunds': refunds,
+        'cash_left': _cash_left(sale, refunds) if sale.is_split else None,
         'left_total': sum((l['item'].unit_price * l['left'] - (l['item'].discount - l['refunded_discount'])
                           for l in lines), Decimal('0')),
     })
