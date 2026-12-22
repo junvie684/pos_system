@@ -11,6 +11,7 @@ from django.contrib.auth.models import User
 from django.shortcuts import render, redirect
 from django.utils import timezone
 from django.db import DatabaseError
+from django.db.models import Sum
 from django.http import HttpResponse
 from django.core.paginator import Paginator
 
@@ -558,8 +559,12 @@ def shift_report(request):
     for s in sales_qs.prefetch_related('items'):
         sale_total = s.total if isinstance(s.total, Decimal) else Decimal(str(s.total))
         total_sales += sale_total
-        by_method[s.payment_method] = by_method.get(s.payment_method, Decimal('0.00')) + sale_total
-        method_counts[s.payment_method] = method_counts.get(s.payment_method, 0) + 1
+        parts = [(s.payment_method, sale_total)]
+        if s.is_split:   # cash plus one e-payment: each part goes under its own method
+            parts = [(s.payment_method, sale_total - s.split_amount), (s.split_method, s.split_amount)]
+        for method, amount in parts:
+            by_method[method] = by_method.get(method, Decimal('0.00')) + amount
+            method_counts[method] = method_counts.get(method, 0) + 1
     method_labels = dict(Sale.PAYMENT_METHODS)
     method_rows = [
         {
@@ -581,7 +586,11 @@ def shift_report(request):
 
     # --- Refunds handed out this day ---
     total_refunds = refund_total_of(refunds_qs)
-    cash_refunds = refund_total_of(refunds_qs.filter(sale__payment_method='cash'))  # only these leave the drawer
+    # Only the cash handed back leaves the drawer: a split sale's refund may
+    # have gone partly by its e-payment (Refund.split_amount).
+    cash_method_refunds = refunds_qs.filter(sale__payment_method='cash')
+    cash_refunds = refund_total_of(cash_method_refunds) - (
+        cash_method_refunds.aggregate(t=Sum('split_amount'))['t'] or Decimal('0.00'))
     refund_count = refunds_qs.count()
 
     # --- Discounts given on this day's sales (already taken off the sales above) ---

@@ -69,6 +69,17 @@ def _day(value):
     return value.date() if isinstance(value, datetime) else value
 
 
+def _move_split_parts(data, sales, trunc, key):
+    """The line sums put a split sale wholly under cash (its payment_method);
+    move the e-payment part of each to that method. Works on live or archived sales."""
+    for row in (sales.exclude(split_method='').annotate(m=trunc('created_at'))
+                .values('m', 'split_method').order_by()
+                .annotate(amount=Sum('split_amount'))):
+        by_method = data[key(row['m'])]['by_method']
+        by_method['cash'] -= row['amount']
+        by_method[row['split_method']] += row['amount']
+
+
 def _collect(today, first, trunc=TruncMonth, key=_month):
     """Raw figures per bucket (per month by default; pass TruncDate/_day for
     per day): {bucket: {...}} plus whether the archive was missing."""
@@ -86,6 +97,7 @@ def _collect(today, first, trunc=TruncMonth, key=_month):
         d['sales'] += row['amount'] or ZERO
         d['units'] += row['units'] or 0
         d['by_method'][row['sale__payment_method']] += row['amount'] or ZERO
+    _move_split_parts(data, made, trunc, key)
     for row in made.annotate(m=trunc('created_at')).values('m').order_by().annotate(n=Count('pk')):
         data[key(row['m'])]['txns'] += row['n']
     # Discounts given on sales made in the bucket (for information: sales are
@@ -116,6 +128,7 @@ def _collect(today, first, trunc=TruncMonth, key=_month):
             d['sales'] += row['amount'] or ZERO
             d['units'] += row['units'] or 0
             d['by_method'][row['sale__payment_method']] += row['amount'] or ZERO
+        _move_split_parts(data, arch_made, trunc, key)
         for row in arch_made.annotate(m=trunc('created_at')).values('m').order_by().annotate(n=Count('pk')):
             data[key(row['m'])]['txns'] += row['n']
         for row in (ArchivedSaleDiscount.objects.filter(sale__in=arch_made.values('pk'))
