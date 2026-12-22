@@ -146,7 +146,7 @@
           <td class="fig">{{ b.received_on|date:"M d, Y" }}</td>
           <td class="fig" style="text-align:right;">{{ b.quantity_remaining }} / {{ b.quantity_received }}</td>
           <td>{{ b.get_source_display }}</td>
-          {% if can_edit_batches %}<td><button type="button" class="btn btn-ghost btn-sm" data-edit-batch="{{ b.pk }}" data-number="{{ b.batch_number }}" data-expiry="{{ b.expiry_date|date:'Y-m-d' }}" data-expired="{{ b.is_expired|yesno:'1,0' }}">Edit</button></td>{% endif %}
+          {% if can_edit_batches %}<td><button type="button" class="btn btn-ghost btn-sm" data-edit-batch="{{ b.pk }}" data-number="{{ b.batch_number }}" data-expiry="{{ b.expiry_date|date:'Y-m-d' }}" data-expired="{% if b.is_expired and not user.is_staff and not user.is_superuser %}1{% else %}0{% endif %}">Edit</button></td>{% endif %}
         </tr>
         {% empty %}
         <tr><td colspan="6" class="empty-cell">No batches yet. They appear when stock is received or counted.</td></tr>

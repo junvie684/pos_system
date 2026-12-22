@@ -147,17 +147,18 @@ def assert_in_sync(product):
         raise AssertionError(f'Batch total {total} != product stock {product.stock} for {product}')
 
 
-def edit_batch(batch, *, user, batch_number, expiry_date):
+def edit_batch(batch, *, user, batch_number, expiry_date, allow_expired_date=False):
     """Correct a batch's number and/or expiry date after the fact. A blank number leaves the
     current one. An expired batch's date can't change (an edit must not un-expire stock);
-    its number still can. Any other batch may be given any date, even one that expires it."""
+    its number still can. Any other batch may be given any date, even one that expires it.
+    allow_expired_date lifts the lock, for a manager correcting a date that was entered wrong."""
     from django.db import transaction
     number = (batch_number or '').strip()
     if len(number) > 60:
         raise BatchEditError('Keep the batch number under 60 characters.')
     with transaction.atomic():
         locked = Batch.all_objects.select_for_update().get(pk=batch.pk)
-        if locked.is_expired and expiry_date != locked.expiry_date:
+        if locked.is_expired and expiry_date != locked.expiry_date and not allow_expired_date:
             raise BatchEditError("This batch has expired; its date can't be changed.")
         if number:
             locked.batch_number = number

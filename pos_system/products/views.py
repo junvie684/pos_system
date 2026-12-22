@@ -309,7 +309,8 @@ def edit_batch(request, pk):
         return JsonResponse({'success': False, 'errors': {'expiry_date': ['Enter a valid date.']}})
     try:
         batch = batch_services.edit_batch(batch, user=request.user, batch_number=request.POST.get('batch_number', ''),
-                                          expiry_date=expiry)
+                                          expiry_date=expiry,
+                                          allow_expired_date=request.user.is_staff or request.user.is_superuser)
     except BatchEditError as exc:
         return JsonResponse({'success': False, 'errors': {'__all__': [str(exc)]}})
     return JsonResponse({'success': True, 'batch': {

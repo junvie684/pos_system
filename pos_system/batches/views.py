@@ -16,4 +16,5 @@ def expiring(request):
         (expired if batch.expiry_date <= today else soon).append(batch)
     return render(request, 'stock/expiring.html', {
         'expired': expired, 'soon': soon, 'store_days': store_expiring_days(get_current_tenant_id()),
+        'is_manager': request.user.is_staff or request.user.is_superuser,
     })

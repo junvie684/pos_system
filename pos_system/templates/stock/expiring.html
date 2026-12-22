@@ -8,6 +8,8 @@
   .exp-group { padding: 14px 20px 6px; font-weight: 700; display: flex; gap: 8px; align-items: baseline; }
   .exp-group .stk-muted { font-weight: 400; font-size: 13px; color: var(--ink-3); }
   .exp-late { color: var(--red-ink); font-weight: 600; }
+  .exp-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .exp-hint { font-size: 13px; color: var(--ink-3); margin-top: 6px; }
 </style>
 
 <div class="card table-card">
@@ -36,7 +38,7 @@
           <td class="fig">{{ b.expiry_date|date:"M d, Y" }}</td>
           <td class="fig" style="text-align:right;">{{ b.quantity_remaining }}</td>
           <td class="exp-late">{% if b.days_left == 0 %}today{% else %}{{ b.days_left|cut:"-" }} day{{ b.days_left|cut:"-"|pluralize }} ago{% endif %}</td>
-          <td><a class="btn btn-ghost btn-sm" href="{% url 'stock:log_loss' %}?product={{ b.product_id }}&amp;batch={{ b.pk }}&amp;reason=expired">Log as expired</a></td>
+          <td><div class="exp-actions"><button type="button" class="btn btn-ghost btn-sm" data-edit-batch="{{ b.pk }}" data-number="{{ b.batch_number }}" data-expiry="{{ b.expiry_date|date:'Y-m-d' }}" data-date-locked="{% if is_manager %}0{% else %}1{% endif %}" data-product="{{ b.product.name }}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</button><a class="btn btn-ghost btn-sm" href="{% url 'stock:log_loss' %}?product={{ b.product_id }}&amp;batch={{ b.pk }}&amp;reason=expired">Log as expired</a></div></td>
         </tr>
         {% empty %}
         <tr><td colspan="6" class="empty-cell"><i class="bi bi-check2-circle" aria-hidden="true"></i>Nothing has expired.</td></tr>
@@ -55,6 +57,7 @@
           <th scope="col">Expiry</th>
           <th scope="col" style="text-align:right;">Left</th>
           <th scope="col" style="text-align:right;">Days left</th>
+          <th scope="col"><span class="sr-only">Action</span></th>
         </tr>
       </thead>
       <tbody>
@@ -65,12 +68,102 @@
           <td class="fig">{{ b.expiry_date|date:"M d, Y" }}</td>
           <td class="fig" style="text-align:right;">{{ b.quantity_remaining }}</td>
           <td class="fig" style="text-align:right;">{{ b.days_left }}</td>
+          <td><div class="exp-actions"><button type="button" class="btn btn-ghost btn-sm" data-edit-batch="{{ b.pk }}" data-number="{{ b.batch_number }}" data-expiry="{{ b.expiry_date|date:'Y-m-d' }}" data-date-locked="0" data-product="{{ b.product.name }}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</button></div></td>
         </tr>
         {% empty %}
-        <tr><td colspan="5" class="empty-cell"><i class="bi bi-check2-circle" aria-hidden="true"></i>Nothing is about to expire.</td></tr>
+        <tr><td colspan="6" class="empty-cell"><i class="bi bi-check2-circle" aria-hidden="true"></i>Nothing is about to expire.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+{% endblock %}
+
+{% block modals %}
+<div class="modal-backdrop" id="exp-edit" role="dialog" aria-modal="true" aria-labelledby="exp-edit-title">
+  <div class="modal-box" style="max-width:420px;">
+    <div class="modal-header">
+      <span id="exp-edit-title" class="modal-title">Edit batch</span>
+      <button type="button" class="modal-close" data-close aria-label="Close"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form id="exp-edit-form" novalidate>
+      <div class="modal-body">
+        <p class="modal-text" id="exp-edit-product" style="margin-bottom:12px;"></p>
+        <div id="exp-edit-error" class="alert alert-error" style="display:none;" role="alert"><i class="bi bi-x-circle" aria-hidden="true"></i> <span></span></div>
+        <div class="form-group">
+          <label class="form-label" for="exp-edit-expiry">Expiry date <span class="req">optional</span></label>
+          <input type="date" id="exp-edit-expiry" class="form-control">
+          <p class="exp-hint" id="exp-edit-locked" hidden>This batch has expired, so only a manager can change its date.</p>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="exp-edit-number">Batch number</label>
+          <input type="text" id="exp-edit-number" class="form-control" maxlength="60" placeholder="Leave as is">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="exp-edit-save">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+(() => {
+  const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const modal = document.getElementById('exp-edit');
+  const form = document.getElementById('exp-edit-form');
+  const expiry = document.getElementById('exp-edit-expiry');
+  const number = document.getElementById('exp-edit-number');
+  const locked = document.getElementById('exp-edit-locked');
+  const err = document.getElementById('exp-edit-error');
+  const save = document.getElementById('exp-edit-save');
+  let batchId = null, lastFocus = null;
+
+  function close() { modal.classList.remove('open'); if (lastFocus) lastFocus.focus(); }
+  function showError(msg) { err.querySelector('span').textContent = msg; err.style.display = 'flex'; }
+
+  document.querySelectorAll('[data-edit-batch]').forEach(btn => btn.addEventListener('click', () => {
+    lastFocus = btn;
+    batchId = btn.dataset.editBatch;
+    document.getElementById('exp-edit-product').textContent = btn.dataset.product;
+    expiry.value = btn.dataset.expiry;
+    number.value = btn.dataset.number;
+    const isLocked = btn.dataset.dateLocked === '1';
+    expiry.disabled = isLocked;
+    locked.hidden = !isLocked;
+    err.style.display = 'none';
+    save.disabled = false;
+    modal.classList.add('open');
+    setTimeout(() => (isLocked ? number : expiry).focus(), 30);
+  }));
+  modal.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  document.addEventListener('keydown', e => {
+    if (!modal.classList.contains('open')) return;
+    if (e.key === 'Escape') { close(); return; }
+    if (e.key !== 'Tab') return;
+    const items = [...modal.querySelectorAll('button, input')].filter(el => !el.disabled && el.offsetParent !== null);
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    err.style.display = 'none';
+    save.disabled = true;
+    const fd = new FormData();
+    fd.append('batch_number', number.value);
+    fd.append('expiry_date', expiry.value);
+    try {
+      const res = await fetch('/products/batches/' + batchId + '/edit/', { method: 'POST', body: fd,
+        credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': CSRF } });
+      const data = await res.json();
+      if (data.success) { window.location.reload(); return; }
+      showError(Object.values(data.errors).flat().join(' '));
+    } catch (_) { showError('Not saved. Please try again.'); }
+    save.disabled = false;
+  });
+})();
+</script>
 {% endblock %}
