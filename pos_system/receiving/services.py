@@ -5,6 +5,11 @@ locked, so a sale at the same moment can't lose an update.
 
 Cost rule: a product's cost is the unit cost of its latest non-voided delivery
 line, "latest" meaning the latest delivery date, then the latest recorded.
+
+Delivery and SupplierReturn rows are locked with select_for_update(no_key=True)
+(FOR NO KEY UPDATE): an FK check from a PurchaseEvent insert takes FOR KEY SHARE
+on the Delivery, which plain FOR UPDATE would block (deadlock risk against the
+return paths). See returns.py for the lock order.
 """
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -129,7 +134,7 @@ def _snapshot(supplier_id, notes, lines):
 def edit_order(order, *, supplier, lines, notes, user):
     """Change an ordered purchase order's supplier, notes and lines."""
     with transaction.atomic():
-        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        order = Delivery.all_objects.select_for_update(no_key=True).get(pk=order.pk)
         if order.status != Delivery.ORDERED:
             raise ReceivingError({'__all__': ['Only an ordered purchase order can be edited.']})
         old = list(DeliveryLine.all_objects.filter(delivery=order).select_related('product', 'unit')
@@ -209,7 +214,7 @@ def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
     batch_details = batch_details or {}
     replacements = replacements or {}
     with transaction.atomic():
-        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        order = Delivery.all_objects.select_for_update(no_key=True).get(pk=order.pk)
         if order.status != Delivery.ORDERED:
             raise ReceivingError({'__all__': ['This purchase order was already received or cancelled.']})
         lines = list(DeliveryLine.all_objects.filter(delivery=order).order_by('pk'))
@@ -217,7 +222,7 @@ def receive_order(order, *, received, delivered_on, receipt_number, notes, user,
         if replacements:
             return_ids = sorted(set(ReturnLine.all_objects.filter(pk__in=list(replacements))
                                     .values_list('supplier_return_id', flat=True)))
-            list(SupplierReturn.all_objects.select_for_update().filter(pk__in=return_ids).order_by('pk'))
+            list(SupplierReturn.all_objects.select_for_update(no_key=True).filter(pk__in=return_ids).order_by('pk'))
             owed = {rl.pk: rl for rl in open_replacement_lines(order.supplier).filter(pk__in=list(replacements))}
             if set(replacements) - set(owed):
                 raise ReceivingError({'__all__': [OWED_GONE]})
@@ -271,7 +276,7 @@ def cancel_order(order, *, reason, user):
     if not reason:
         raise ReceivingError({'reason': ['Give a reason.']})
     with transaction.atomic():
-        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        order = Delivery.all_objects.select_for_update(no_key=True).get(pk=order.pk)
         if order.status != Delivery.ORDERED:
             raise ReceivingError({'__all__': ['Only an ordered purchase order can be cancelled.']})
         order.status = Delivery.CANCELLED
@@ -304,10 +309,10 @@ def correct_order(order, *, prices, discounts, reason, user, seen_event=None):
         raise ReceivingError({'reason': ['Give a reason.']})
     with transaction.atomic():
         # Lock order: order, its open returns, products, batches (as the return paths do).
-        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        order = Delivery.all_objects.select_for_update(no_key=True).get(pk=order.pk)
         if order.status != Delivery.RECEIVED:
             raise ReceivingError({'__all__': ['Only a received purchase order can be corrected.']})
-        list(SupplierReturn.all_objects.select_for_update()
+        list(SupplierReturn.all_objects.select_for_update(no_key=True)
              .filter(order=order, status__in=SupplierReturn.OPEN).order_by('pk'))
         lines = list(DeliveryLine.all_objects.filter(delivery=order, quantity__gt=0).order_by('pk'))
         products = _locked_products(order.tenant_id, [l.product_id for l in lines])
@@ -386,7 +391,7 @@ def void_delivery(delivery, *, user, reason):
 
     with transaction.atomic():
         # Re-read under lock: another tab may have voided it a moment ago.
-        delivery = Delivery.all_objects.select_for_update().get(pk=delivery.pk)
+        delivery = Delivery.all_objects.select_for_update(no_key=True).get(pk=delivery.pk)
         if delivery.voided_at is not None:
             raise ReceivingError({'__all__': ['This purchase order is already voided.']})
         if delivery.status != Delivery.RECEIVED:

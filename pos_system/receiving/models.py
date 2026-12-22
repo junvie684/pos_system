@@ -49,7 +49,7 @@ class Supplier(TenantModel):
 
 def next_po_number(tenant_id):
     """Next PO number for a store. Locks the store row; call inside a transaction."""
-    list(Tenant.objects.select_for_update().filter(pk=tenant_id))
+    list(Tenant.objects.select_for_update(no_key=True).filter(pk=tenant_id))
     highest = Delivery.all_objects.filter(tenant_id=tenant_id).aggregate(m=models.Max('po_number'))['m']
     return (highest or 0) + 1
 
@@ -209,7 +209,7 @@ class InvoiceDiscount(TenantModel):
 
 def next_return_number(tenant_id):
     """Next return number for a store. Locks the store row; call inside a transaction."""
-    list(Tenant.objects.select_for_update().filter(pk=tenant_id))
+    list(Tenant.objects.select_for_update(no_key=True).filter(pk=tenant_id))
     highest = SupplierReturn.all_objects.filter(tenant_id=tenant_id).aggregate(m=models.Max('number'))['m']
     return (highest or 0) + 1
 

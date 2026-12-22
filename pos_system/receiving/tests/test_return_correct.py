@@ -9,7 +9,7 @@ from receiving.discounts import PERCENT, DiscountStep
 from receiving.forms import BatchDetails
 from receiving.models import (DeliveryLine, PurchaseEvent, Replacement, ReturnLine, amount_to_pay,
                               returnable)
-from receiving.returns import mark_deducted, record_replacement
+from receiving.returns import mark_deducted, open_replacement_lines, record_replacement
 from receiving.services import ReceivingError, correct_order
 from receiving.tests.test_returns import ReturnSetup
 
@@ -76,3 +76,7 @@ class SplitReturnTests(ReturnSetup, TestCase):
         self.assertEqual((rl.unit_cost, rl.value), (D('6.2500'), D('75.00')))
         self.assertEqual(returnable(DeliveryLine.all_objects.get(pk=self.soap_line.pk)), 28)
         self.assertEqual(Replacement.all_objects.get(return_line=rl).quantity, 4)
+        self.assertEqual(rl.remaining, 8)
+        owed = list(open_replacement_lines(self.supplier))
+        self.assertEqual([l.pk for l in owed], [rl.pk])
+        self.assertEqual(owed[0].remaining, 8)

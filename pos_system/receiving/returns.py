@@ -1,6 +1,10 @@
 """Returns to supplier: create, mark deducted, cancel.
 
 Lock order: Delivery -> SupplierReturn -> Product -> Batch.
+Delivery and SupplierReturn rows are locked FOR NO KEY UPDATE (no_key=True):
+inserting a PurchaseEvent takes FOR KEY SHARE on its Delivery through the FK
+check, which a plain FOR UPDATE would block, inverting the lock order on
+PostgreSQL. SQLite ignores the option.
 """
 from decimal import ROUND_HALF_UP
 
@@ -31,7 +35,7 @@ def _line_data(return_lines):
 def create_return(order, *, method, reason, note, quantities, user):
     note = (note or '').strip()
     with transaction.atomic():
-        order = Delivery.all_objects.select_for_update().get(pk=order.pk)
+        order = Delivery.all_objects.select_for_update(no_key=True).get(pk=order.pk)
         if order.status != Delivery.RECEIVED or order.voided_at is not None:
             raise ReceivingError({'__all__': ['Only a received purchase order can have returns.']})
 
@@ -69,8 +73,8 @@ def create_return(order, *, method, reason, note, quantities, user):
                 errors[key] = [f"{product.name}: only {batch.quantity_remaining} left in this "
                                f"purchase order's batch."]
             elif batch is None and product.track_batches:
-                errors[key] = [f"{product.name}: this purchase order's batch is gone, "
-                               f"so it can't be returned from here."]
+                errors[key] = [f"{product.name}: this purchase order's items aren't in a batch, "
+                               f"so they can't be returned from here."]
             elif qty > product.stock:
                 errors[key] = [f'{product.name}: only {product.stock} in stock.']
         if errors:
@@ -100,7 +104,7 @@ def create_return(order, *, method, reason, note, quantities, user):
 def mark_deducted(ret, *, deducted_on, reference, user):
     reference = (reference or '').strip()
     with transaction.atomic():
-        ret = SupplierReturn.all_objects.select_for_update().get(pk=ret.pk)
+        ret = SupplierReturn.all_objects.select_for_update(no_key=True).get(pk=ret.pk)
         if ret.status != SupplierReturn.DEDUCTING:
             raise ReceivingError({'__all__': ['Only a return that is still Deducting can be marked deducted.']})
         if deducted_on > timezone.localdate():
@@ -127,7 +131,7 @@ def cancel_return(ret, *, reason, user):
     if len(reason) > 200:
         raise ReceivingError({'reason': ['Use 200 characters or fewer.']})
     with transaction.atomic():
-        ret = SupplierReturn.all_objects.select_for_update().get(pk=ret.pk)
+        ret = SupplierReturn.all_objects.select_for_update(no_key=True).get(pk=ret.pk)
         if ret.status not in SupplierReturn.OPEN:
             raise ReceivingError({'__all__': ['Only a return still Deducting or For replacement can be cancelled.']})
         return_lines = list(ReturnLine.all_objects.filter(supplier_return=ret).order_by('pk'))
@@ -209,7 +213,7 @@ def _apply_replacements(lines_by_pk, entries, *, received_on, user, came_with):
 def record_replacement(ret, *, entries, received_on, user):
     """A replacement that came on its own. entries: {return line pk: (quantity, BatchDetails | None)}."""
     with transaction.atomic():
-        ret = SupplierReturn.all_objects.select_for_update().get(pk=ret.pk)
+        ret = SupplierReturn.all_objects.select_for_update(no_key=True).get(pk=ret.pk)
         if ret.status != SupplierReturn.FOR_REPLACEMENT:
             raise ReceivingError({'__all__': ['This return is not waiting for a replacement.']})
         if not any(qty and qty > 0 for qty, _ in entries.values()):

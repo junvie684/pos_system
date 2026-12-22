@@ -9,7 +9,7 @@ from products.models import Product
 from receiving.forms import BatchDetails
 from receiving.models import Delivery, DeliveryLine, PurchaseEvent, Replacement, ReturnLine, SupplierReturn
 from receiving.restock import restock_groups
-from receiving.returns import open_replacement_lines, record_replacement
+from receiving.returns import cancel_return, open_replacement_lines, record_replacement
 from receiving.services import ReceivingError, create_order, receive_order, void_delivery
 from receiving.tests.helpers import make_supplier
 from receiving.tests.test_returns import ReturnSetup
@@ -110,6 +110,33 @@ class ReplacementTests(ReturnSetup, TestCase):
         self.assertEqual(ev.data['replacements'], [[rl.pk, 12]])
         self.assertEqual(DeliveryLine.all_objects.get(delivery=po2).quantity, 4)
         self.assertEqual(po2.discount_total, D('0.00'))
+
+    def test_next_po_has_the_owed_product_too(self):
+        ret = self.ret(5, method='replacement', order=self.soap_po, line=self.soap_line)
+        rl = ReturnLine.all_objects.get(supplier_return=ret)
+        stock = self.soap_now().stock
+        self.next_po(replacements={rl.pk: (5, None)})
+        self.assertEqual(self.soap_now().stock, stock + 9)
+        self.assertEqual(self.soap_now().cost, D('10.00'))
+        ret.refresh_from_db()
+        self.assertEqual(ret.status, 'replaced')
+
+    def test_cancel_after_partial_replacement_keeps_replacement_batch(self):
+        original = self.cola_now().stock
+        ret, rl = self.owed(12)
+        record_replacement(ret, entries={rl.pk: (5, BatchDetails(date(2027, 6, 30), 'R1'))},
+                           received_on=timezone.localdate(), user=self.user)
+        rep_batch = Replacement.all_objects.get(return_line=rl).batch
+        cancel_return(ret, reason='Supplier refused', user=self.user)
+        rep_batch = Batch.all_objects.get(pk=rep_batch.pk)
+        self.assertEqual(rep_batch.quantity_remaining, 5)
+        self.assertEqual(self.cola_now().stock, original - 12 + 5 + 7)
+        # The PO's batch (240) gave 12 and got the 7 never replaced back; the 5 replaced stay
+        # in their own batch, so the two together hold the original 240.
+        self.assertEqual(self.batch().quantity_remaining, 240 - 12 + 7)
+        self.assertEqual(self.batch().quantity_remaining + rep_batch.quantity_remaining, 240)
+        rl.refresh_from_db()
+        self.assertEqual(rl.replaced_quantity, 5)
 
     def test_with_next_po_other_supplier_rejected(self):
         ret, rl = self.owed()

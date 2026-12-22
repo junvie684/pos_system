@@ -32,7 +32,7 @@ from sales.models import Sale
 from expenses.models import Expense
 from sales.payments import SWITCHABLE, disabled_from_ticked
 from products.models import Product
-from receiving.models import Delivery, Supplier
+from receiving.models import Delivery, Supplier, SupplierReturn
 from stock.models import StockAdjustment, StockCount
 
 
@@ -491,6 +491,7 @@ def delete_store(request, tenant_id):
             User.objects.filter(pk__in=user_pks).delete()
             Sale.all_objects.filter(tenant_id=tenant.id).delete()
             # Deliveries protect their products and suppliers, so they go first.
+            SupplierReturn.all_objects.filter(tenant_id=tenant.id).delete()
             Delivery.all_objects.filter(tenant_id=tenant.id).delete()
             StockAdjustment.all_objects.filter(tenant_id=tenant.id).delete()
             StockCount.all_objects.filter(tenant_id=tenant.id).delete()

@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from batches.models import Batch
 from products.models import Product
@@ -101,7 +102,8 @@ class CreateReturnTests(ReturnSetup, TestCase):
         Batch.all_objects.filter(delivery_line=self.line).delete()
         with self.assertRaises(ReceivingError) as cm:
             self.ret(5)
-        self.assertIn("batch is gone", cm.exception.errors[f'line-{self.line.pk}-quantity'][0])
+        self.assertEqual(cm.exception.errors[f'line-{self.line.pk}-quantity'][0],
+                         "Cola: this purchase order's items aren't in a batch, so they can't be returned from here.")
 
     def test_stock_short_blocked(self):
         Product.all_objects.filter(pk=self.soap.pk).update(stock=3)
@@ -131,24 +133,24 @@ class CreateReturnTests(ReturnSetup, TestCase):
 class MarkAndCancelTests(ReturnSetup, TestCase):
     def test_mark_deducted(self):
         ret = self.ret()
-        ret = mark_deducted(ret, deducted_on=date.today(), reference='CM-881', user=self.user)
+        ret = mark_deducted(ret, deducted_on=timezone.localdate(), reference='CM-881', user=self.user)
         self.assertEqual(ret.status, 'deducted')
         ret = SupplierReturn.all_objects.get(pk=ret.pk)
-        self.assertEqual(ret.deducted_on, date.today())
+        self.assertEqual(ret.deducted_on, timezone.localdate())
         self.assertEqual(ret.deduct_reference, 'CM-881')
         self.assertEqual(ret.deducted_by, self.user)
         ev = PurchaseEvent.all_objects.get(kind='return_deducted')
         self.assertEqual(ev.data['reference'], 'CM-881')
         with self.assertRaises(ReceivingError):
-            mark_deducted(ret, deducted_on=date.today(), reference='', user=self.user)
+            mark_deducted(ret, deducted_on=timezone.localdate(), reference='', user=self.user)
 
     def test_mark_deducted_validation(self):
         ret = self.ret()
         with self.assertRaises(ReceivingError) as cm:
-            mark_deducted(ret, deducted_on=date.today() + timedelta(days=1), reference='', user=self.user)
+            mark_deducted(ret, deducted_on=timezone.localdate() + timedelta(days=1), reference='', user=self.user)
         self.assertIn('deducted_on', cm.exception.errors)
         with self.assertRaises(ReceivingError) as cm:
-            mark_deducted(ret, deducted_on=date.today(), reference='x' * 61, user=self.user)
+            mark_deducted(ret, deducted_on=timezone.localdate(), reference='x' * 61, user=self.user)
         self.assertIn('reference', cm.exception.errors)
 
     def test_cancel_puts_units_back(self):
@@ -173,7 +175,7 @@ class MarkAndCancelTests(ReturnSetup, TestCase):
         with self.assertRaises(ReceivingError) as cm:
             cancel_return(ret, reason='', user=self.user)
         self.assertIn('reason', cm.exception.errors)
-        mark_deducted(ret, deducted_on=date.today(), reference='', user=self.user)
+        mark_deducted(ret, deducted_on=timezone.localdate(), reference='', user=self.user)
         with self.assertRaises(ReceivingError):
             cancel_return(ret, reason='oops', user=self.user)
 
@@ -186,3 +188,37 @@ class MarkAndCancelTests(ReturnSetup, TestCase):
         cancel_return(ret, reason='undo', user=self.user)
         void_delivery(self.po, user=self.user, reason='typo')
         self.assertIsNotNone(Delivery.all_objects.get(pk=self.po.pk).voided_at)
+
+
+class DeleteStoreWithReturnsTests(TestCase):
+    databases = {'default', 'archive'}
+
+    def test_delete_store_removes_returns(self):
+        from receiving.models import Replacement
+        from receiving.returns import record_replacement
+        from tenants.models import Tenant
+        from tenants.test_utils import PASSWORD, make_platform_admin, make_tenant
+        tenant = make_tenant('store-a')
+        user = make_user(tenant, 'boss', can_access_receiving=True, role='manager')
+        supplier = make_supplier(tenant)
+        soap = Product.all_objects.get(pk=make_product(tenant, 'Soap', stock=0).pk)
+        self.assertFalse(soap.track_batches)
+        with tenant_context(tenant.id):
+            order = create_order(supplier=supplier, lines=[(soap, None, 20, D('12.50'))], notes='', user=user)
+            line = order.lines.get()
+            receive_order(order, received={line.pk: (20, D('12.50'))}, delivered_on=date(2026, 12, 2),
+                          receipt_number='INV-2', notes='', user=user, batch_details={}, discounts=[])
+            create_return(order, method='deduct', reason='damaged', note='', quantities={line.pk: 3}, user=user)
+            ret = create_return(order, method='replacement', reason='damaged', note='',
+                                quantities={line.pk: 4}, user=user)
+            rl = ReturnLine.all_objects.get(supplier_return=ret)
+            record_replacement(ret, entries={rl.pk: (2, None)}, received_on=timezone.localdate(), user=user)
+        self.assertEqual(Replacement.all_objects.count(), 1)
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.client.post(f'/platform/store/{tenant.id}/delete/')
+        self.assertFalse(Tenant.objects.filter(pk=tenant.pk).exists())
+        self.assertFalse(SupplierReturn.all_objects.exists())
+        self.assertFalse(ReturnLine.all_objects.exists())
+        self.assertFalse(Replacement.all_objects.exists())
+        self.assertFalse(Delivery.all_objects.exists())
