@@ -151,7 +151,7 @@ class ReceivingUnitTests(TestCase):
         d = self.receive(3, '540.00')
         resp = self.client.get(f'/receiving/{d.pk}/')
         self.assertContains(resp, '3 Case')
-        self.assertContains(resp, '= 72 bottles')
+        self.assertContains(resp, '72 bottles')
         self.assertContains(resp, 'per Case')
         self.assertContains(resp, '₱540.00')
 

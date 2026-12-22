@@ -164,7 +164,7 @@ class POViewTests(TestCase):
         self.assertEqual(Product.all_objects.get(pk=self.soap.pk).stock, 30)
         detail = self.client.get(f'/receiving/{order.pk}/')
         self.assertContains(detail, 'Ordered')
-        self.assertContains(detail, '>24<')
+        self.assertContains(detail, 'of 24 ordered')
         self.assertContains(detail, '>20<')
         self.assertContains(detail, '₱12.00')
         self.assertContains(detail, '₱12.50')

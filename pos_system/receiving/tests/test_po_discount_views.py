@@ -210,8 +210,8 @@ class DisplayTests(TestCase):
         self.assertEqual(Delivery.all_objects.get(pk=order.pk).discount_total, 0)
         resp = self.client.get(f'/receiving/{order.pk}/')
         self.assertNotContains(resp, 'After discount')
-        self.assertNotContains(resp, 'colspan="7"')
-        self.assertContains(resp, 'colspan="6"')
+        self.assertNotContains(resp, 'Subtotal')
+        self.assertContains(resp, '<span>Total</span>')
 
 
 class ListPriceTests(TestCase):

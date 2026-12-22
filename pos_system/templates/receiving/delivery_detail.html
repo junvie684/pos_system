@@ -4,221 +4,275 @@
 
 {% block content %}
 <style>
-  .rcv-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 20px; padding: 16px 20px; }
-  .rcv-head dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
-  .rcv-head dd { margin: 2px 0 0; font-weight: 600; }
-  .rcv-box { margin: 0 20px 16px; padding: 12px 16px; border: 1px solid var(--rule-strong); }
-  .rcv-box.is-voided { border-color: var(--red); background: var(--red-tint); color: var(--red-ink); }
-  .rcv-box h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
-  .rcv-box ul { margin: 0; padding-left: 18px; }
-  .rcv-void { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-  .rcv-void .form-group { margin: 0; flex: 1 1 260px; }
-  .rcv-muted { color: var(--ink-3); }
-  .rcv-box.is-cancelled { background: var(--paper-2); }
-  .rcv-po-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 16px; }
-  .rcv-diff { color: var(--amber-ink, var(--red-ink)); font-weight: 600; }
-  .rcv-history { padding: 0 20px 16px; }
-  .rcv-history h2 { font-size: 15px; font-weight: 700; margin: 8px 0; }
+  .po { padding: 14px 20px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .po > *, .po-bottom > * { min-width: 0; }
+  .po-muted { color: var(--ink-3); }
+  .po-back { font-size: 13px; color: var(--ink-3); text-decoration: none; display: inline-flex; gap: 4px; align-items: center; }
+  .po-back:hover { color: var(--ink); }
+
+  /* Header: number, status, supplier on the left; actions on the right. */
+  .po-top { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; justify-content: space-between; }
+  .po-title { display: flex; align-items: center; gap: 10px; margin: 2px 0 0; font-size: 22px; font-weight: 700; color: var(--ink); letter-spacing: -.3px; }
+  .po-sub { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
+  .po-sub strong { color: var(--ink); font-weight: 600; }
+  .po-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* One slim strip of facts. */
+  .po-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border: 1px solid var(--rule); border-radius: var(--radius, 6px); background: var(--paper); }
+  .po-meta > div { padding: 7px 12px; border-left: 1px solid var(--rule); min-width: 0; }
+  .po-meta > div:first-child { border-left: none; }
+  .po-meta dt { font-size: 12px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .po-meta dd { margin: 1px 0 0; font-size: 13.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+  .po-meta dd .po-muted { display: block; font-weight: 400; font-size: 12px; }
+
+  /* Slim callouts. */
+  .po-notes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .po-note { flex: 1 1 300px; padding: 7px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); font-size: 13px; color: var(--ink-2); }
+  .po-note b { color: var(--ink); margin-right: 4px; }
+  .po-note ul { margin: 2px 0 0; padding-left: 16px; }
+  .po-note.is-warn { border-color: var(--amber-tint); background: var(--amber-tint); }
+  .po-note.is-bad { border-color: var(--red-tint); background: var(--red-tint); color: var(--red-ink); }
+  .po-note.is-bad b { color: var(--red-ink); }
+
+  /* Compact lines table. */
+  .po-table { border: 1px solid var(--rule); border-radius: var(--radius, 6px); overflow-x: auto; }
+  .po-table table { font-size: 13.5px; }
+  .po-table thead th { padding: 7px 10px; font-size: 12px; letter-spacing: .04em; }
+  .po-table tbody td { padding: 6px 10px; vertical-align: top; }
+  .po-table .n { text-align: right; white-space: nowrap; }
+  .po-table .idx { width: 28px; color: var(--ink-3); }
+  .po-table small { display: block; font-size: 12px; color: var(--ink-3); line-height: 1.3; }
+  .po-diff { color: var(--amber-ink); font-weight: 700; }
+  .po-was { text-decoration: line-through; color: var(--ink-3); font-size: 12px; margin-right: 4px; }
+
+  /* Returns on the left, totals on the right. */
+  .po-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 12px; align-items: start; }
+  @media (max-width: 760px) { .po-bottom { grid-template-columns: 1fr; } }
+  .po-panel { border: 1px solid var(--rule); border-radius: var(--radius, 6px); }
+  .po-panel h2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); padding: 7px 12px; margin: 0; border-bottom: 1px solid var(--rule); background: var(--paper); }
+  .po-panel table { font-size: 13px; }
+  .po-panel tbody td { padding: 5px 12px; }
+  .po-sum { font-size: 13.5px; }
+  .po-sum > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px; }
+  .po-sum > div:first-of-type { padding-top: 8px; }
+  .po-sum > div:last-child { padding-bottom: 8px; }
+  .po-sum .is-total { border-top: 1px solid var(--rule-strong); margin-top: 4px; padding-top: 7px; font-weight: 700; color: var(--ink); }
+  .po-sum .is-pay { background: var(--paper-2); font-weight: 700; color: var(--ink); font-size: 15px; padding: 8px 12px; margin-top: 4px; }
+  .po-sum .fig { white-space: nowrap; }
+
+  /* History and the void / cancel forms fold away. */
+  .po-fold { border: 1px solid var(--rule); border-radius: var(--radius, 6px); }
+  .po-fold > summary { cursor: pointer; list-style: none; padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+  .po-fold > summary::-webkit-details-marker { display: none; }
+  .po-fold > summary::before { content: '\25B8'; color: var(--ink-3); transition: transform .15s; }
+  .po-fold[open] > summary::before { transform: rotate(90deg); }
+  .po-fold[open] > summary { border-bottom: 1px solid var(--rule); }
+  .po-fold table { font-size: 13px; }
+  .po-fold thead th { padding: 6px 12px; font-size: 12px; }
+  .po-fold tbody td { padding: 5px 12px; }
+  .po-fold.is-danger > summary { color: var(--red-ink); }
+  .po-danger-body { padding: 10px 12px; }
+  .po-danger-body p { font-size: 13px; color: var(--ink-3); margin: 0 0 8px; }
+  .po-danger-body form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  .po-danger-body .form-group { margin: 0; flex: 1 1 260px; }
+  .po-folds { display: grid; gap: 8px; }
 </style>
 
 <div class="card table-card">
   {% include 'partials/inventory_tabs.html' %}
 
-  {% with user_ordered=delivery.ordered_by user_received=delivery.received_by|default:delivery.recorded_by %}
-  <dl class="rcv-head">
-    <div><dt>PO #</dt><dd class="fig">{{ delivery.po_label|default:"—" }}
-      {% if delivery.status == 'ordered' %}<span class="badge badge-amber">Ordered</span>{% elif delivery.status == 'received' %}<span class="badge badge-green">Received</span>{% elif delivery.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>{% else %}<span class="badge badge-red">Voided</span>{% endif %}</dd></div>
-    <div><dt>Supplier</dt><dd>{{ delivery.supplier.name }}</dd></div>
-    <div><dt>Payment term</dt><dd>{{ delivery.supplier.payment_term|default:"Not set" }}</dd></div>
-    <div><dt>Ordered</dt><dd>{% if user_ordered %}{{ user_ordered.get_full_name|default:user_ordered.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ delivery.ordered_at|date:"M d, Y · g:i A" }}</span></dd></div>
-    {% if received %}
-    <div><dt>Received on</dt><dd class="fig">{{ delivery.delivered_on|date:"M d, Y"|default:"—" }}</dd></div>
-    <div><dt>Invoice / DR #</dt><dd class="fig">{{ delivery.receipt_number|default:"—" }}</dd></div>
-    <div><dt>Received by</dt><dd>{% if user_received %}{{ user_received.get_full_name|default:user_received.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ delivery.received_at|default:delivery.recorded_at|date:"M d, Y g:i A" }}</span></dd></div>
+  <div class="po">
+    {% with user_ordered=delivery.ordered_by user_received=delivery.received_by|default:delivery.recorded_by %}
+    <div class="po-top">
+      <div>
+        <a href="{% url 'receiving:delivery_list' %}" class="po-back"><i class="bi bi-arrow-left" aria-hidden="true"></i> All purchase orders</a>
+        <h1 class="po-title"><span class="fig">{{ delivery.po_label|default:"—" }}</span>
+          {% if delivery.status == 'ordered' %}<span class="badge badge-amber">Ordered</span>{% elif delivery.status == 'received' %}<span class="badge badge-green">Received</span>{% elif delivery.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>{% else %}<span class="badge badge-red">Voided</span>{% endif %}</h1>
+        <div class="po-sub"><strong>{{ delivery.supplier.name }}</strong> · Payment term: {{ delivery.supplier.payment_term|default:"Not set" }}</div>
+      </div>
+      <div class="po-actions">
+        {% if is_ordered %}
+        <a href="{% url 'receiving:receive_order' delivery.pk %}" class="btn btn-primary btn-sm"><i class="bi bi-box-seam" aria-hidden="true"></i> Receive</a>
+        <a href="{% url 'receiving:edit_order' delivery.pk %}" class="btn btn-ghost btn-sm"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+        {% endif %}
+        {% if can_return %}<a href="{% url 'receiving:new_return' delivery.pk %}" class="btn btn-ghost btn-sm"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Return to supplier</a>{% endif %}
+        {% if can_correct %}<a href="{% url 'receiving:correct_order' delivery.pk %}" class="btn btn-ghost btn-sm"><i class="bi bi-pencil-square" aria-hidden="true"></i> Correct prices / discount</a>{% endif %}
+      </div>
+    </div>
+
+    <dl class="po-meta">
+      <div><dt>Ordered</dt><dd title="{{ delivery.ordered_at|date:'M d, Y · g:i A' }}">{% if user_ordered %}{{ user_ordered.get_full_name|default:user_ordered.username }}{% else %}—{% endif %} <span class="po-muted fig">{{ delivery.ordered_at|date:"M d, Y · g:i A" }}</span></dd></div>
+      {% if received %}
+      <div><dt>Received on</dt><dd class="fig">{{ delivery.delivered_on|date:"M d, Y"|default:"—" }}</dd></div>
+      <div><dt>Received by</dt><dd title="{{ delivery.received_at|default:delivery.recorded_at|date:'M d, Y g:i A' }}">{% if user_received %}{{ user_received.get_full_name|default:user_received.username }}{% else %}—{% endif %} <span class="po-muted fig">{{ delivery.received_at|default:delivery.recorded_at|date:"M d, Y g:i A" }}</span></dd></div>
+      <div><dt>Invoice / DR #</dt><dd class="fig">{{ delivery.receipt_number|default:"—" }}</dd></div>
+      {% endif %}
+      <div><dt>Lines</dt><dd class="fig">{{ lines|length }}</dd></div>
+    </dl>
+    {% endwith %}
+
+    {% if delivery.status == 'cancelled' or delivery.is_voided or delivery.notes or cost_increases and not delivery.is_voided %}
+    <div class="po-notes">
+      {% if delivery.status == 'cancelled' %}
+      <div class="po-note" role="status"><b>Cancelled</b> by {% if delivery.cancelled_by %}{{ delivery.cancelled_by.get_full_name|default:delivery.cancelled_by.username }}{% else %}—{% endif %} on {{ delivery.cancelled_at|date:"M d, Y g:i A" }}. Reason: {{ delivery.cancel_reason }}</div>
+      {% endif %}
+      {% if delivery.is_voided %}
+      <div class="po-note is-bad" role="status"><b>Voided</b> by {% if delivery.voided_by %}{{ delivery.voided_by.get_full_name|default:delivery.voided_by.username }}{% else %}—{% endif %} on {{ delivery.voided_at|date:"M d, Y g:i A" }}. Reason: {{ delivery.void_reason }}. Its items were taken back off stock.</div>
+      {% endif %}
+      {% if delivery.notes %}
+      <div class="po-note"><b>Notes</b><span style="white-space:pre-line;">{{ delivery.notes }}</span></div>
+      {% endif %}
+      {% if cost_increases and not delivery.is_voided %}
+      <div class="po-note is-warn">
+        <b><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> Cost went up</b> Check whether these selling prices need to change.
+        <ul>
+          {% for line in cost_increases %}
+          <li>
+            {% if can_edit_products %}<a href="{% url 'products:product_list' %}?q={{ line.product.name|urlencode }}">{{ line.product.name }}</a>{% else %}{{ line.product.name }}{% endif %}:
+            <span class="fig">₱{{ line.previous_cost|floatformat:"2g" }} → ₱{{ line.cost_per_base|floatformat:"2g" }}</span>{% if line.unit_factor != 1 %} per {{ line.product.base_unit }}{% endif %},
+            sells for <span class="fig">₱{{ line.product.price|floatformat:"2g" }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
     {% endif %}
-  </dl>
-  {% endwith %}
 
-  {% if is_ordered %}
-  <div class="rcv-po-actions">
-    <a href="{% url 'receiving:receive_order' delivery.pk %}" class="btn btn-primary"><i class="bi bi-box-seam" aria-hidden="true"></i> Receive</a>
-    <a href="{% url 'receiving:edit_order' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
-  </div>
-  {% endif %}
+    <div class="po-table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" class="idx">#</th>
+            <th scope="col">Product</th>
+            <th scope="col" class="n">{% if received %}Qty received{% else %}Qty ordered{% endif %}</th>
+            <th scope="col" class="n">{% if received %}Actual price{% else %}Ordered price{% endif %}</th>
+            {% if has_discount %}<th scope="col" class="n">After discount</th>{% endif %}
+            {% if received %}<th scope="col" class="n">Previous cost</th>{% endif %}
+            <th scope="col" class="n">Line total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for line in lines %}
+          <tr>
+            <td class="idx fig">{{ forloop.counter }}</td>
+            <td><a href="{% url 'receiving:delivery_list' %}?product={{ line.product_id }}" title="All purchase orders of {{ line.product.name }}">{{ line.product.name }}</a>{% if line.batch %}<small>Batch {{ line.batch.batch_number }}{% if line.batch.expiry_date %} · expires {{ line.batch.expiry_date|date:"M j, Y" }}{% endif %}</small>{% endif %}</td>
+            {% if received %}
+            <td class="n fig"><span{% if line.quantity != line.ordered_quantity %} class="po-diff"{% endif %}>{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</span>
+              {% if line.quantity != line.ordered_quantity %}<small>of {{ line.ordered_quantity }} ordered</small>{% elif line.unit_factor != 1 %}<small>{{ line.base_quantity }} {{ line.product.base_unit }}s</small>{% endif %}</td>
+            <td class="n fig">{% if line.unit_cost != line.ordered_unit_cost and line.ordered_unit_cost is not None %}<span class="po-was" title="Ordered price">₱{{ line.ordered_unit_cost|floatformat:"2g" }}</span><span class="po-diff">₱{{ line.unit_cost|floatformat:"2g" }}</span>{% else %}₱{{ line.unit_cost|floatformat:"2g" }}{% endif %}{% if line.unit_factor != 1 %}<small>per {{ line.unit_name }}</small>{% endif %}</td>
+            {% if has_discount %}<td class="n fig">₱{{ line.net_unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<small>per {{ line.unit_name }}</small>{% endif %}</td>{% endif %}
+            <td class="n fig po-muted">{% if line.previous_cost is None %}—{% else %}₱{{ line.previous_cost|floatformat:"2g" }}{% endif %}</td>
+            <td class="n fig">₱{{ line.line_total|floatformat:"2g" }}</td>
+            {% else %}
+            <td class="n fig">{{ line.ordered_quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</td>
+            <td class="n fig">{% if line.ordered_unit_cost is None %}—{% else %}₱{{ line.ordered_unit_cost|floatformat:"2g" }}{% endif %}{% if line.unit_factor != 1 %}<small>per {{ line.unit_name }}</small>{% endif %}</td>
+            <td class="n fig">{% if line.ordered_total is None %}—{% else %}₱{{ line.ordered_total|floatformat:"2g" }}{% endif %}</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
 
-  {% if delivery.status == 'cancelled' %}
-  <div class="rcv-box is-cancelled" role="status">
-    <h2><span class="badge badge-gray">Cancelled</span> by {% if delivery.cancelled_by %}{{ delivery.cancelled_by.get_full_name|default:delivery.cancelled_by.username }}{% else %}—{% endif %} on {{ delivery.cancelled_at|date:"M d, Y g:i A" }}</h2>
-    <p>Reason: {{ delivery.cancel_reason }}</p>
-  </div>
-  {% endif %}
+    <div class="po-bottom">
+      <div>
+        {% if returns %}
+        <section class="po-panel" aria-labelledby="po-returns-h">
+          <h2 id="po-returns-h">Returns</h2>
+          <div class="table-wrap">
+            <table>
+              <tbody>
+                {% for r in returns %}
+                <tr>
+                  <td><a href="{% url 'receiving:return_detail' r.pk %}" class="fig">{{ r.label }}</a></td>
+                  <td>{{ r.get_method_display }}</td>
+                  <td>{% if r.status == 'deducted' or r.status == 'replaced' %}<span class="badge badge-green">{{ r.get_status_display }}</span>{% elif r.status == 'cancelled' %}<span class="badge badge-gray">{{ r.get_status_display }}</span>{% else %}<span class="badge badge-amber">{{ r.get_status_display }}</span>{% endif %}</td>
+                  <td class="fig" style="text-align:right;">₱{{ r.value_total|floatformat:"2g" }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        {% endif %}
+      </div>
 
-  {% if delivery.is_voided %}
-  <div class="rcv-box is-voided" role="status">
-    <h2><span class="badge badge-red">Voided</span> by {% if delivery.voided_by %}{{ delivery.voided_by.get_full_name|default:delivery.voided_by.username }}{% else %}—{% endif %} on {{ delivery.voided_at|date:"M d, Y g:i A" }}</h2>
-    <p>Reason: {{ delivery.void_reason }}</p>
-    <p class="rcv-muted">Its items were taken back off stock.</p>
-  </div>
-  {% endif %}
-
-  {% if delivery.notes %}
-  <div class="rcv-box"><h2>Notes</h2><p style="white-space:pre-line;">{{ delivery.notes }}</p></div>
-  {% endif %}
-
-  {% if cost_increases and not delivery.is_voided %}
-  <div class="rcv-box">
-    <h2><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> Cost went up</h2>
-    <p class="rcv-muted" style="margin-bottom:6px;">Check whether these selling prices need to change.</p>
-    <ul>
-      {% for line in cost_increases %}
-      <li>
-        {% if can_edit_products %}<a href="{% url 'products:product_list' %}?q={{ line.product.name|urlencode }}">{{ line.product.name }}</a>{% else %}{{ line.product.name }}{% endif %}:
-        <span class="fig">₱{{ line.previous_cost|floatformat:"2g" }} → ₱{{ line.cost_per_base|floatformat:"2g" }}</span>{% if line.unit_factor != 1 %} per {{ line.product.base_unit }}{% endif %},
-        sells for <span class="fig">₱{{ line.product.price|floatformat:"2g" }}</span>
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">Product</th>
-          <th scope="col" style="text-align:right;">Ordered</th>
-          {% if received %}<th scope="col" style="text-align:right;">Received</th>{% endif %}
-          <th scope="col" style="text-align:right;">Ordered price</th>
-          {% if received %}
-          <th scope="col" style="text-align:right;">Actual price</th>
-          {% if has_discount %}<th scope="col" style="text-align:right;">After discount</th>{% endif %}
-          <th scope="col" style="text-align:right;">Previous cost</th>
-          {% endif %}
-          <th scope="col" style="text-align:right;">Line total</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for line in lines %}
-        <tr>
-          <td><a href="{% url 'receiving:delivery_list' %}?product={{ line.product_id }}" title="All purchase orders of {{ line.product.name }}">{{ line.product.name }}</a>{% if line.batch %}<div class="rcv-muted">Batch {{ line.batch.batch_number }}{% if line.batch.expiry_date %} · expires {{ line.batch.expiry_date|date:"M j, Y" }}{% endif %}</div>{% endif %}</td>
-          <td class="fig" style="text-align:right;">{{ line.ordered_quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}{% endif %}</td>
-          {% if received %}
-          <td class="fig{% if line.quantity != line.ordered_quantity %} rcv-diff{% endif %}" style="text-align:right;">{{ line.quantity }}{% if line.unit_factor != 1 %} {{ line.unit_name }}<div class="rcv-muted">= {{ line.base_quantity }} {{ line.product.base_unit }}s</div>{% endif %}</td>
-          {% endif %}
-          <td class="fig" style="text-align:right;">{% if line.ordered_unit_cost is None %}—{% else %}₱{{ line.ordered_unit_cost|floatformat:"2g" }}{% endif %}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
-          {% if received %}
-          <td class="fig{% if line.unit_cost != line.ordered_unit_cost %} rcv-diff{% endif %}" style="text-align:right;">₱{{ line.unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>
-          {% if has_discount %}<td class="fig" style="text-align:right;">₱{{ line.net_unit_cost|floatformat:"2g" }}{% if line.unit_factor != 1 %}<div class="rcv-muted">per {{ line.unit_name }}</div>{% endif %}</td>{% endif %}
-          <td class="fig" style="text-align:right;">{% if line.previous_cost is None %}—{% else %}₱{{ line.previous_cost|floatformat:"2g" }}{% endif %}</td>
-          <td class="fig" style="text-align:right;">₱{{ line.line_total|floatformat:"2g" }}</td>
-          {% else %}
-          <td class="fig" style="text-align:right;">{% if line.ordered_total is None %}—{% else %}₱{{ line.ordered_total|floatformat:"2g" }}{% endif %}</td>
-          {% endif %}
-        </tr>
-        {% endfor %}
-      </tbody>
-      <tfoot>
+      <section class="po-panel po-sum" aria-label="Totals">
         {% if has_discount %}
-        {% with span=7 %}
-        <tr><td colspan="{{ span }}">Subtotal</td><td class="fig" style="text-align:right;">₱{{ subtotal|floatformat:"2g" }}</td></tr>
+        <div><span>Subtotal</span><span class="fig">₱{{ subtotal|floatformat:"2g" }}</span></div>
         {% for d in discounts %}
-        <tr><td colspan="{{ span }}">{{ d.label }}</td><td class="fig" style="text-align:right;">−₱{{ d.amount|floatformat:"2g" }}</td></tr>
+        <div class="po-muted"><span>{{ d.label }}</span><span class="fig">−₱{{ d.amount|floatformat:"2g" }}</span></div>
         {% endfor %}
-        <tr><td colspan="{{ span }}"><strong>Total</strong></td><td class="fig" style="text-align:right;"><strong>₱{{ total|floatformat:"2g" }}</strong></td></tr>
-        {% endwith %}
+        <div class="is-total"><span>Total</span><span class="fig">₱{{ total|floatformat:"2g" }}</span></div>
         {% else %}
-        <tr><td colspan="{% if received %}6{% else %}3{% endif %}"><strong>Total{% if not received %} (expected){% endif %}</strong></td><td class="fig" style="text-align:right;"><strong>₱{% if received %}{{ total|floatformat:"2g" }}{% else %}{{ ordered_total|floatformat:"2g" }}{% endif %}</strong></td></tr>
+        <div class="is-total" style="border-top:none;margin-top:0;"><span>Total{% if not received %} (expected){% endif %}</span><span class="fig">₱{% if received %}{{ total|floatformat:"2g" }}{% else %}{{ ordered_total|floatformat:"2g" }}{% endif %}</span></div>
         {% endif %}
         {% if amount_to_pay is not None %}
         {% for r in counted_returns %}
-        <tr><td colspan="{% if has_discount %}7{% else %}6{% endif %}">Less <a href="{% url 'receiving:return_detail' r.pk %}">{{ r.label }}</a> ({{ r.get_status_display }})</td><td class="fig" style="text-align:right;">−₱{{ r.value_total|floatformat:"2g" }}</td></tr>
+        <div class="po-muted"><span>Less <a href="{% url 'receiving:return_detail' r.pk %}">{{ r.label }}</a> ({{ r.get_status_display }})</span><span class="fig">−₱{{ r.value_total|floatformat:"2g" }}</span></div>
         {% endfor %}
-        <tr><td colspan="{% if has_discount %}7{% else %}6{% endif %}"><strong>Amount to pay</strong></td><td class="fig" style="text-align:right;"><strong>{% if amount_to_pay < 0 %}−{% endif %}₱{{ amount_to_pay|floatformat:"2g"|cut:"-" }}</strong></td></tr>
+        <div class="is-pay"><span>Amount to pay</span><span class="fig">{% if amount_to_pay < 0 %}−{% endif %}₱{{ amount_to_pay|floatformat:"2g"|cut:"-" }}</span></div>
         {% endif %}
-      </tfoot>
-    </table>
-  </div>
-
-  {% if can_return or can_correct %}
-  <div class="rcv-po-actions" style="margin-top:16px;">
-    {% if can_return %}<a href="{% url 'receiving:new_return' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Return to supplier</a>{% endif %}
-    {% if can_correct %}
-    <a href="{% url 'receiving:correct_order' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-pencil-square" aria-hidden="true"></i> Correct prices / discount</a>{% endif %}
-  </div>
-  {% endif %}
-
-  {% if returns %}
-  <section class="rcv-history" aria-labelledby="rcv-returns-h">
-    <h2 id="rcv-returns-h">Returns</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">Return</th><th scope="col">Method</th><th scope="col">Status</th><th scope="col" style="text-align:right;">Value</th></tr></thead>
-        <tbody>
-          {% for r in returns %}
-          <tr>
-            <td><a href="{% url 'receiving:return_detail' r.pk %}">{{ r.label }}</a></td>
-            <td>{{ r.get_method_display }}</td>
-            <td>{{ r.get_status_display }}</td>
-            <td class="fig" style="text-align:right;">₱{{ r.value_total|floatformat:"2g" }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      </section>
     </div>
-  </section>
-  {% endif %}
 
-  {% if can_void %}
-  <div class="rcv-box" style="margin-top:16px;">
-    <h2>Void this purchase order</h2>
-    <p class="rcv-muted" style="margin-bottom:8px;">Takes its items back off stock and keeps the record, marked voided. Re-enter the purchase order afterwards if it was a typo.</p>
-    <form method="post" action="{% url 'receiving:void_delivery' delivery.pk %}" class="rcv-void" onsubmit="return confirm('Void this purchase order and take its items back off stock?');">
-      {% csrf_token %}
-      <div class="form-group">
-        <label class="form-label" for="void-reason">Reason <span class="req">required</span></label>
-        <input type="text" id="void-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Entered twice, wrong quantity">
-      </div>
-      <button type="submit" class="btn btn-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> Void purchase order</button>
-    </form>
-  </div>
-  {% endif %}
+    <div class="po-folds">
+      <details class="po-fold">
+        <summary>History <span class="po-muted fig">({{ events|length }})</span></summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Note</th></tr></thead>
+            <tbody>
+              {% for event in events %}
+              <tr>
+                <td class="fig" style="white-space:nowrap;">{{ event.at|date:"M d, Y · g:i A" }}</td>
+                <td>{% if event.user %}{{ event.user.get_full_name|default:event.user.username }}{% else %}—{% endif %}</td>
+                <td>{{ event.get_kind_display }}</td>
+                <td>{% if event.supplier_return %}<a href="{% url 'receiving:return_detail' event.supplier_return_id %}">{{ event.note|default:event.supplier_return.label }}</a>{% else %}{{ event.note|default:"" }}{% endif %}</td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="4" class="po-muted">Nothing recorded.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
 
-  {% if can_cancel %}
-  <div class="rcv-box" style="margin-top:16px;">
-    <h2>Cancel this purchase order</h2>
-    <p class="rcv-muted" style="margin-bottom:8px;">For goods that won't come. Nothing was added to stock, so nothing changes there; the order is kept, marked cancelled.</p>
-    <form method="post" action="{% url 'receiving:cancel_order' delivery.pk %}" class="rcv-void" onsubmit="return confirm('Cancel {{ delivery.po_label }}?');">
-      {% csrf_token %}
-      <div class="form-group">
-        <label class="form-label" for="cancel-reason">Reason <span class="req">required</span></label>
-        <input type="text" id="cancel-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Supplier out of stock">
-      </div>
-      <button type="submit" class="btn btn-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> Cancel order</button>
-    </form>
-  </div>
-  {% endif %}
+      {% if can_void %}
+      <details class="po-fold is-danger">
+        <summary>Void this purchase order</summary>
+        <div class="po-danger-body">
+          <p>Takes its items back off stock and keeps the record, marked voided. Re-enter the purchase order afterwards if it was a typo.</p>
+          <form method="post" action="{% url 'receiving:void_delivery' delivery.pk %}" onsubmit="return confirm('Void this purchase order and take its items back off stock?');">
+            {% csrf_token %}
+            <div class="form-group">
+              <label class="form-label" for="void-reason">Reason <span class="req">required</span></label>
+              <input type="text" id="void-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Entered twice, wrong quantity">
+            </div>
+            <button type="submit" class="btn btn-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> Void purchase order</button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
 
-  <section class="rcv-history" aria-labelledby="rcv-history-h">
-    <h2 id="rcv-history-h">History</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Note</th></tr></thead>
-        <tbody>
-          {% for event in events %}
-          <tr>
-            <td class="fig">{{ event.at|date:"M d, Y · g:i A" }}</td>
-            <td>{% if event.user %}{{ event.user.get_full_name|default:event.user.username }}{% else %}—{% endif %}</td>
-            <td>{{ event.get_kind_display }}</td>
-            <td>{% if event.supplier_return %}<a href="{% url 'receiving:return_detail' event.supplier_return_id %}">{{ event.note|default:event.supplier_return.label }}</a>{% else %}{{ event.note|default:"" }}{% endif %}</td>
-          </tr>
-          {% empty %}
-          <tr><td colspan="4" class="rcv-muted">Nothing recorded.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      {% if can_cancel %}
+      <details class="po-fold is-danger">
+        <summary>Cancel this purchase order</summary>
+        <div class="po-danger-body">
+          <p>For goods that won't come. Nothing was added to stock, so nothing changes there; the order is kept, marked cancelled.</p>
+          <form method="post" action="{% url 'receiving:cancel_order' delivery.pk %}" onsubmit="return confirm('Cancel {{ delivery.po_label }}?');">
+            {% csrf_token %}
+            <div class="form-group">
+              <label class="form-label" for="cancel-reason">Reason <span class="req">required</span></label>
+              <input type="text" id="cancel-reason" name="reason" class="form-control" maxlength="200" required placeholder="e.g. Supplier out of stock">
+            </div>
+            <button type="submit" class="btn btn-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> Cancel order</button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
     </div>
-  </section>
-
-  <div style="padding: 0 20px 16px;"><a href="{% url 'receiving:delivery_list' %}" class="btn btn-ghost"><i class="bi bi-arrow-left" aria-hidden="true"></i> All purchase orders</a></div>
+  </div>
 </div>
 {% endblock %}
