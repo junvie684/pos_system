@@ -76,17 +76,18 @@
 <h2 style="font-size:1rem;margin:24px 0 8px">Failed approval attempts</h2>
 <div class="card" style="overflow-x:auto">
   <table class="table">
-    <thead><tr><th>Time</th><th>Cashier</th><th>Manager picked</th><th></th></tr></thead>
+    <thead><tr><th>Time</th><th>Cashier</th><th>Manager picked</th><th>For</th><th></th></tr></thead>
     <tbody>
     {% for a in attempts %}
       <tr>
         <td>{{ a.created_at|date:"M d, Y h:i A" }}</td>
         <td>{{ a.cashier.username|default:"—" }}</td>
         <td>{{ a.manager.username|default:"—" }}</td>
+        <td>{{ a.get_purpose_display }}</td>
         <td>{% if a.pin_cleared %}<span class="badge">PIN cleared</span>{% endif %}</td>
       </tr>
     {% empty %}
-      <tr><td colspan="4" class="text-muted">No failed attempts in this period.</td></tr>
+      <tr><td colspan="5" class="text-muted">No failed attempts in this period.</td></tr>
     {% endfor %}
     </tbody>
   </table>

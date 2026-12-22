@@ -72,6 +72,17 @@ class PinTests(TestCase):
         self.assertFalse(row.succeeded)
         self.assertFalse(row.pin_cleared)
 
+    def test_purpose_is_stored(self):
+        with self.assertRaisesMessage(ApprovalError, 'Wrong PIN.'):
+            verify_approval(cashier=self.cashier, manager_id=self.manager.pk, pin='0000',
+                            tenant_id=self.tenant.id, purpose='cash_drop')
+        self.assertEqual(self.attempts().order_by('pk').last().purpose, 'cash_drop')
+        verify_approval(cashier=self.cashier, manager_id=self.manager.pk, pin='1234',
+                        tenant_id=self.tenant.id, purpose='cash_drop')
+        self.assertEqual(self.attempts().order_by('pk').last().purpose, 'cash_drop')
+        self.verify('1234')
+        self.assertEqual(self.attempts().order_by('pk').last().purpose, 'discount')
+
     def test_non_approver_is_refused(self):
         with self.assertRaisesMessage(ApprovalError, 'Pick a manager.'):
             verify_approval(cashier=self.cashier, manager_id=self.cashier2.pk, pin='1234',

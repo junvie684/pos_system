@@ -62,7 +62,7 @@ def _locked_minutes(cashier, tenant_id, now):
     return max(1, math.ceil(seconds / 60))
 
 
-def verify_approval(*, cashier, manager_id, pin, tenant_id):
+def verify_approval(*, cashier, manager_id, pin, tenant_id, purpose='discount'):
     now = timezone.now()
     minutes = _locked_minutes(cashier, tenant_id, now)
     if minutes:
@@ -76,12 +76,14 @@ def verify_approval(*, cashier, manager_id, pin, tenant_id):
     if check_password(pin or '', profile.discount_pin):
         with transaction.atomic():
             DiscountPinAttempt.all_objects.create(
-                tenant_id=tenant_id, cashier=cashier, manager=manager, succeeded=True)
+                tenant_id=tenant_id, cashier=cashier, manager=manager, succeeded=True,
+                purpose=purpose)
         return manager
 
     with transaction.atomic():
         row = DiscountPinAttempt.all_objects.create(
-            tenant_id=tenant_id, cashier=cashier, manager=manager, succeeded=False)
+            tenant_id=tenant_id, cashier=cashier, manager=manager, succeeded=False,
+            purpose=purpose)
         # Only tries against the current PIN count: start after the last clear.
         last_clear = (DiscountPinAttempt.all_objects
                       .filter(tenant_id=tenant_id, manager=manager, pin_cleared=True)

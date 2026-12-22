@@ -215,12 +215,14 @@ class SaleDiscount(DiscountLabelMixin, TenantModel):
 
 class DiscountPinAttempt(TenantModel):
     """A manager-PIN try at the till, kept for the Discounts report and the lockout."""
+    PURPOSES = [('discount', 'Discount'), ('cash_drop', 'Cash drop')]
     cashier     = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name='discount_pin_attempts')
     manager     = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name='discount_pin_tries_on')
     succeeded   = models.BooleanField(default=False)
     pin_cleared = models.BooleanField(default=False)
+    purpose     = models.CharField(max_length=20, choices=PURPOSES, default='discount')
     created_at  = models.DateTimeField(auto_now_add=True, db_index=True)
 
 
