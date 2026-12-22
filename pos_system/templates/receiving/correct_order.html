@@ -32,6 +32,7 @@
 
   <form method="post" novalidate id="rcv-correct">
     {% csrf_token %}
+    <input type="hidden" name="seen_event" value="{{ seen_event }}">
     <div class="table-wrap">
       <table class="rcv-lines">
         <thead>

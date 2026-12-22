@@ -17,9 +17,10 @@ from products.models import Category, Product, ProductUnit
 from products.units import unit_payloads
 from products.views import _cost_text, _save_product
 from .forms import (DeliveryForm, OrderForm, ReceiveForm, parse_batch_details, parse_lines, parse_pk,
-                    parse_discounts, parse_prices, parse_received_lines, _unit_cost)
+                    parse_discounts, parse_prices, parse_received_lines, parse_replacements, _unit_cost)
 from .discounts import MAX_DISCOUNT_LINES
-from .models import Delivery, DeliveryLine, Supplier
+from .models import Delivery, DeliveryLine, ReturnLine, Supplier, SupplierReturn, amount_to_pay
+from .returns import open_replacement_lines
 from .services import (ReceivingError, VoidBlocked, cancel_order, correct_order, create_order,
                        edit_order, list_costs, receive_delivery, receive_order, void_delivery)
 
@@ -295,6 +296,7 @@ def receive_po(request, pk):
                                'only an ordered purchase order can be received.')
         return redirect('receiving:delivery_detail', pk=order.pk)
     lines = list(order.lines.select_related('product').order_by('pk'))
+    owed_lines = list(open_replacement_lines(order.supplier))
     errors = {}
     if request.method == 'POST':
         form = ReceiveForm(request.POST)
@@ -305,14 +307,19 @@ def receive_po(request, pk):
         errors.update(batch_errors)
         discounts, discount_errors = parse_discounts(request.POST)
         errors.update(discount_errors)
+        owed_entries, owed_errors = parse_replacements(request.POST, owed_lines, 'owed')
+        errors.update(owed_errors)
         if not form.is_valid():
             errors.update({field: list(msgs) for field, msgs in form.errors.items()})
         if not errors:
             data = form.cleaned_data
+            # A zero entry for a line someone else just closed would trip the service's check.
+            replacements = {pk: entry for pk, entry in owed_entries.items() if entry[0] > 0}
             try:
                 receive_order(order, received=received, delivered_on=data['delivered_on'],
                               receipt_number=data['receipt_number'].strip(), notes=data['notes'].strip(),
-                              user=request.user, batch_details=batch_details, discounts=discounts)
+                              user=request.user, batch_details=batch_details, discounts=discounts,
+                              replacements=replacements)
             except ReceivingError as exc:
                 errors = exc.errors
             else:
@@ -324,7 +331,17 @@ def receive_po(request, pk):
     known = {f'line-{line.pk}-{f}' for line in lines for f in ('quantity', 'unit_cost')}
     known |= {f'lines-{i}-{f}' for i in range(len(lines)) for f in ('expiry', 'batch_number')}
     known |= {f'discount-{i}-value' for i in range(MAX_DISCOUNT_LINES)} | {'discounts'}
+    posted = request.POST if request.method == 'POST' else {}
+    for line in owed_lines:
+        base = f'owed-{line.pk}'
+        known |= {f'{base}-{f}' for f in ('quantity', 'expiry', 'batch_number')}
+        line.posted_quantity = posted.get(f'{base}-quantity', '0')
+        line.posted_expiry = posted.get(f'{base}-expiry', '')
+        line.posted_batch_number = posted.get(f'{base}-batch_number', '')
+        line.error = ' '.join(errors.get(f'{base}-quantity', []) + errors.get(f'{base}-expiry', [])
+                              + errors.get(f'{base}-batch_number', []))
     return render(request, 'receiving/receive_order.html', {
+        'owed_lines': owed_lines,
         'discount_rows': _posted_discount_rows(request.POST, errors) if request.method == 'POST' else [],
         'max_discount_lines': MAX_DISCOUNT_LINES,
         'discount_error': ' '.join(errors.get('discounts', [])),
@@ -370,7 +387,8 @@ def correct_po(request, pk):
         if not errors:
             try:
                 correct_order(order, prices=prices, discounts=discounts,
-                              reason=posted.get('reason', ''), user=request.user)
+                              reason=posted.get('reason', ''), user=request.user,
+                              seen_event=parse_pk(posted.get('seen_event', '')))
             except ReceivingError as exc:
                 errors = exc.errors
             else:
@@ -385,8 +403,11 @@ def correct_po(request, pk):
                      'total': None if value is None else line.quantity * value})
     known = {f'line-{line.pk}-unit_cost' for line in lines} | {'reason', 'discounts'}
     known |= {f'discount-{i}-value' for i in range(MAX_DISCOUNT_LINES)}
+    latest = order.events.order_by('-pk').values_list('pk', flat=True).first()
     return render(request, 'receiving/correct_order.html', {
         'order': order,
+        # The newest event when the page was opened; kept across a failed post so a retry still checks it.
+        'seen_event': (posted.get('seen_event', '') if posted is not None else latest) or '',
         'rows': rows,
         'discount_rows': (_posted_discount_rows(posted, errors) if posted is not None else
                           [{'kind': d.kind, 'value': f'{d.value:.2f}', 'error': ''} for d in order.discounts.all()]),
@@ -497,7 +518,23 @@ def delivery_detail(request, pk):
     is_manager = request.user.is_staff or request.user.is_superuser
     received = delivery.status in (Delivery.RECEIVED, Delivery.VOIDED)
     subtotal = sum((line.line_total for line in lines), Decimal('0.00'))
+    returns = list(delivery.returns.prefetch_related('lines'))
+    for ret in returns:
+        ret.value_total = sum((l.value for l in ret.lines.all()), Decimal('0.00'))
+    counted = [r for r in returns if r.status in (SupplierReturn.DEDUCTING, SupplierReturn.DEDUCTED)]
+    show_pay = received and delivery.status == Delivery.RECEIVED and any(
+        r.method == SupplierReturn.DEDUCT and r.status != SupplierReturn.CANCELLED for r in returns)
+    can_return = False
+    if delivery.status == Delivery.RECEIVED:
+        sent_back = dict(ReturnLine.objects.filter(delivery_line__delivery=delivery)
+                         .exclude(supplier_return__status=SupplierReturn.CANCELLED).order_by()
+                         .values_list('delivery_line').annotate(t=Sum('quantity')))
+        can_return = any(line.quantity * line.unit_factor - sent_back.get(line.pk, 0) > 0 for line in lines)
     return render(request, 'receiving/delivery_detail.html', {
+        'returns': returns,
+        'counted_returns': counted,
+        'amount_to_pay': amount_to_pay(delivery) if show_pay else None,
+        'can_return': can_return,
         'delivery': delivery,
         'lines': lines,
         'received': received,
@@ -517,7 +554,7 @@ def delivery_detail(request, pk):
         'can_void': is_manager and delivery.status == Delivery.RECEIVED,
         'can_correct': is_manager and delivery.status == Delivery.RECEIVED,
         'can_edit_products': getattr(getattr(request.user, 'profile', None), 'can_access_products', False),
-        'events': list(delivery.events.select_related('user')),
+        'events': list(delivery.events.select_related('user', 'supplier_return')),
     })
 
 

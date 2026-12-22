@@ -129,14 +129,43 @@
         {% else %}
         <tr><td colspan="{% if received %}6{% else %}3{% endif %}"><strong>Total{% if not received %} (expected){% endif %}</strong></td><td class="fig" style="text-align:right;"><strong>₱{% if received %}{{ total|floatformat:"2g" }}{% else %}{{ ordered_total|floatformat:"2g" }}{% endif %}</strong></td></tr>
         {% endif %}
+        {% if amount_to_pay is not None %}
+        {% for r in counted_returns %}
+        <tr><td colspan="{% if has_discount %}7{% else %}6{% endif %}">Less <a href="{% url 'receiving:return_detail' r.pk %}">{{ r.label }}</a> ({{ r.get_status_display }})</td><td class="fig" style="text-align:right;">−₱{{ r.value_total|floatformat:"2g" }}</td></tr>
+        {% endfor %}
+        <tr><td colspan="{% if has_discount %}7{% else %}6{% endif %}"><strong>Amount to pay</strong></td><td class="fig" style="text-align:right;"><strong>₱{{ amount_to_pay|floatformat:"2g" }}</strong></td></tr>
+        {% endif %}
       </tfoot>
     </table>
   </div>
 
-  {% if can_correct %}
+  {% if can_return or can_correct %}
   <div class="rcv-po-actions" style="margin-top:16px;">
-    <a href="{% url 'receiving:correct_order' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-pencil-square" aria-hidden="true"></i> Correct prices / discount</a>
+    {% if can_return %}<a href="{% url 'receiving:new_return' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Return to supplier</a>{% endif %}
+    {% if can_correct %}
+    <a href="{% url 'receiving:correct_order' delivery.pk %}" class="btn btn-ghost"><i class="bi bi-pencil-square" aria-hidden="true"></i> Correct prices / discount</a>{% endif %}
   </div>
+  {% endif %}
+
+  {% if returns %}
+  <section class="rcv-history" aria-labelledby="rcv-returns-h">
+    <h2 id="rcv-returns-h">Returns</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Return</th><th scope="col">Method</th><th scope="col">Status</th><th scope="col" style="text-align:right;">Value</th></tr></thead>
+        <tbody>
+          {% for r in returns %}
+          <tr>
+            <td><a href="{% url 'receiving:return_detail' r.pk %}">{{ r.label }}</a></td>
+            <td>{{ r.get_method_display }}</td>
+            <td>{{ r.get_status_display }}</td>
+            <td class="fig" style="text-align:right;">₱{{ r.value_total|floatformat:"2g" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
   {% endif %}
 
   {% if can_void %}
@@ -180,7 +209,7 @@
             <td class="fig">{{ event.at|date:"M d, Y · g:i A" }}</td>
             <td>{% if event.user %}{{ event.user.get_full_name|default:event.user.username }}{% else %}—{% endif %}</td>
             <td>{{ event.get_kind_display }}</td>
-            <td>{{ event.note|default:"" }}</td>
+            <td>{% if event.supplier_return %}<a href="{% url 'receiving:return_detail' event.supplier_return_id %}">{{ event.note|default:event.supplier_return.label }}</a>{% else %}{{ event.note|default:"" }}{% endif %}</td>
           </tr>
           {% empty %}
           <tr><td colspan="4" class="rcv-muted">Nothing recorded.</td></tr>

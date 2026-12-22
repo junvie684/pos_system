@@ -106,6 +106,14 @@
 
     {% include 'receiving/_discount_lines.html' %}
 
+    {% if owed_lines %}
+    <section class="rcv-owed" aria-labelledby="rcv-owed-h" style="padding: 0 20px 16px;">
+      <h2 id="rcv-owed-h" style="font-size:15px; font-weight:700; margin:8px 0;">Replacements owed by {{ order.supplier.name }}</h2>
+      <p class="rcv-muted" style="margin-bottom:8px;">Enter what came with this delivery, in base units. Leave the rest at 0.</p>
+      {% include 'receiving/_replacement_rows.html' with lines=owed_lines prefix='owed' show_return=True %}
+    </section>
+    {% endif %}
+
     <div class="rcv-actions">
       <a href="{% url 'receiving:delivery_detail' order.pk %}" class="btn btn-ghost">Back</a>
       <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Confirm received</button>
