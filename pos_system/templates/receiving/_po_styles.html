@@ -1,0 +1,75 @@
+{# Compact document layout shared by the purchase order and return pages (po- classes). #}
+<style>
+  .po { padding: 14px 20px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .po > *, .po-bottom > * { min-width: 0; }
+  .po-muted { color: var(--ink-3); }
+  .po-back { font-size: 13px; color: var(--ink-3); text-decoration: none; display: inline-flex; gap: 4px; align-items: center; }
+  .po-back:hover { color: var(--ink); }
+
+  /* Header: number, status, supplier on the left; actions on the right. */
+  .po-top { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; justify-content: space-between; }
+  .po-title { display: flex; align-items: center; gap: 10px; margin: 2px 0 0; font-size: 22px; font-weight: 700; color: var(--ink); letter-spacing: -.3px; }
+  .po-sub { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
+  .po-sub strong { color: var(--ink); font-weight: 600; }
+  .po-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* One slim strip of facts. */
+  .po-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border: 1px solid var(--rule); border-radius: var(--radius, 6px); background: var(--paper); }
+  .po-meta > div { padding: 7px 12px; border-left: 1px solid var(--rule); min-width: 0; }
+  .po-meta > div:first-child { border-left: none; }
+  .po-meta dt { font-size: 12px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .po-meta dd { margin: 1px 0 0; font-size: 13.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+  .po-meta dd .po-muted { display: block; font-weight: 400; font-size: 12px; }
+
+  /* Slim callouts. */
+  .po-notes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .po-note { flex: 1 1 300px; padding: 7px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); font-size: 13px; color: var(--ink-2); }
+  .po-note b { color: var(--ink); margin-right: 4px; }
+  .po-note ul { margin: 2px 0 0; padding-left: 16px; }
+  .po-note.is-warn { border-color: var(--amber-tint); background: var(--amber-tint); }
+  .po-note.is-bad { border-color: var(--red-tint); background: var(--red-tint); color: var(--red-ink); }
+  .po-note.is-bad b { color: var(--red-ink); }
+
+  /* Compact lines table. */
+  .po-table { border: 1px solid var(--rule); border-radius: var(--radius, 6px); overflow-x: auto; }
+  .po-table table { font-size: 13.5px; }
+  .po-table thead th { padding: 7px 10px; font-size: 12px; letter-spacing: .04em; }
+  .po-table tbody td { padding: 6px 10px; vertical-align: top; }
+  .po-table .n { text-align: right; white-space: nowrap; }
+  .po-table .idx { width: 28px; color: var(--ink-3); }
+  .po-table small { display: block; font-size: 12px; color: var(--ink-3); line-height: 1.3; }
+  .po-diff { color: var(--amber-ink); font-weight: 700; }
+  .po-was { text-decoration: line-through; color: var(--ink-3); font-size: 12px; margin-right: 4px; }
+
+  /* Returns on the left, totals on the right. */
+  .po-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 12px; align-items: start; }
+  @media (max-width: 760px) { .po-bottom { grid-template-columns: 1fr; } }
+  .po-panel { border: 1px solid var(--rule); border-radius: var(--radius, 6px); }
+  .po-panel h2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); padding: 7px 12px; margin: 0; border-bottom: 1px solid var(--rule); background: var(--paper); }
+  .po-panel table { font-size: 13px; }
+  .po-panel tbody td { padding: 5px 12px; }
+  .po-sum { font-size: 13.5px; }
+  .po-sum > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px; }
+  .po-sum > div:first-of-type { padding-top: 8px; }
+  .po-sum > div:last-child { padding-bottom: 8px; }
+  .po-sum .is-total { border-top: 1px solid var(--rule-strong); margin-top: 4px; padding-top: 7px; font-weight: 700; color: var(--ink); }
+  .po-sum .is-pay { background: var(--paper-2); font-weight: 700; color: var(--ink); font-size: 15px; padding: 8px 12px; margin-top: 4px; }
+  .po-sum .fig { white-space: nowrap; }
+
+  /* History and the void / cancel forms fold away. */
+  .po-fold { border: 1px solid var(--rule); border-radius: var(--radius, 6px); }
+  .po-fold > summary { cursor: pointer; list-style: none; padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+  .po-fold > summary::-webkit-details-marker { display: none; }
+  .po-fold > summary::before { content: '\25B8'; color: var(--ink-3); transition: transform .15s; }
+  .po-fold[open] > summary::before { transform: rotate(90deg); }
+  .po-fold[open] > summary { border-bottom: 1px solid var(--rule); }
+  .po-fold table { font-size: 13px; }
+  .po-fold thead th { padding: 6px 12px; font-size: 12px; }
+  .po-fold tbody td { padding: 5px 12px; }
+  .po-fold.is-danger > summary { color: var(--red-ink); }
+  .po-danger-body { padding: 10px 12px; }
+  .po-danger-body p { font-size: 13px; color: var(--ink-3); margin: 0 0 8px; }
+  .po-danger-body form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  .po-danger-body .form-group { margin: 0; flex: 1 1 260px; }
+  .po-folds { display: grid; gap: 8px; }
+</style>
