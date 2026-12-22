@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="{{ csrf_token }}">
-  <title>{% block title %}SafePOS{% endblock %}</title>
+  <title>{% block title %}SafePOS+{% endblock %}</title>
   {% load static %}
   <link rel="icon" type="image/png" sizes="32x32" href="{% static 'brand/favicon-32.png' %}">
   <link rel="apple-touch-icon" href="{% static 'brand/safetech-mark-180.png' %}">
@@ -707,7 +707,7 @@
 <aside class="sidebar" id="appSidebar" aria-label="Primary navigation">
   <div class="sidebar-brand">
     <div class="sidebar-brand-text">
-      <div class="sidebar-wordmark"><span class="wm-safe">Safe</span>POS</div>
+      <div class="sidebar-wordmark"><span class="wm-safe">Safe</span>POS+</div>
       {% with store_name=current_tenant.name|default:'Point of Sale' %}
       <div class="store-name{% if store_name|length > 32 %} is-longer{% elif store_name|length > 18 %} is-long{% endif %}" title="{{ store_name }}">{{ store_name }}</div>
       {% endwith %}
