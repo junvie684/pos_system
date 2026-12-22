@@ -62,9 +62,27 @@
     </div>
 
     <div class="cc-count">
-      <label for="cc-counted" class="cc-label">Cash counted</label>
+      <span class="cc-label">Cash count</span>
+      <div class="cc-bills" role="group" aria-label="Bills">
+        {% for b in bills %}
+        <div class="cc-bill">
+          <label class="cc-den fig" for="cc-bill-{{ b }}">₱{{ b|floatformat:"0g" }}</label>
+          <span class="cc-x" aria-hidden="true">×</span>
+          <input type="number" id="cc-bill-{{ b }}" class="form-control fig" data-bill="{{ b }}" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="Number of ₱{{ b }} bills" oninput="updateCount()">
+          <span class="cc-amt fig" data-bill-amt="{{ b }}">—</span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="cc-subline"><span>Bills total</span><span class="fig" id="cc-bills-total">₱0.00</span></div>
+      <div class="cc-subline is-coins">
+        <label for="cc-coins">Coins total</label>
+        <span class="cc-money"><span aria-hidden="true">₱</span><input type="number" id="cc-coins" class="form-control fig" placeholder="0.00" step="0.01" min="0" inputmode="decimal" oninput="updateCount()"></span>
+      </div>
       <div class="cc-count-row">
-        <span class="cc-money is-big"><span aria-hidden="true">₱</span><input type="number" id="cc-counted" class="form-control fig" placeholder="0.00" step="0.01" min="0" inputmode="decimal" oninput="updateVariance()"></span>
+        <div class="cc-counted-box">
+          <span class="cc-var-label">Cash counted</span>
+          <span class="cc-var-val fig" id="cc-counted">—</span>
+        </div>
         <div class="cc-variance" id="cc-variance" role="status" aria-live="polite">
           <span class="cc-var-label" id="cc-var-label">Count the drawer</span>
           <span class="cc-var-val fig" id="cc-var-val">—</span>
@@ -155,9 +173,18 @@
 .cc-count { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--carbon-rule); }
 .cc-count .cc-label { display: block; margin-bottom: 6px; color: var(--carbon-ink); }
 .cc-count-row { display: flex; gap: 10px; align-items: stretch; }
-.cc-money.is-big { flex: 1; }
-.cc-money.is-big .form-control { width: 100%; height: 48px; font-size: 20px; font-weight: 700; }
-.cc-money.is-big > span { font-size: 16px; }
+.cc-bills { display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--carbon-rule); padding: 10px 12px; }
+.cc-bill { display: grid; grid-template-columns: 64px 14px 96px 1fr; align-items: center; gap: 8px; }
+.cc-den { font-size: 14px; font-weight: 700; color: var(--ink); text-align: right; }
+.cc-x { color: var(--ink-3); text-align: center; }
+.cc-bill .form-control { height: 34px; min-height: 34px; padding: 0 8px; font-size: 14px; text-align: right; }
+.cc-amt { font-size: 14px; font-weight: 600; color: var(--ink); text-align: right; white-space: nowrap; }
+.cc-subline { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 2px 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.cc-subline .fig { font-weight: 700; color: var(--ink); }
+.cc-subline.is-coins .form-control { width: 160px; height: 36px; min-height: 36px; text-align: right; }
+.cc-count-row { margin-top: 10px; }
+.cc-counted-box { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 4px 12px; background: var(--panel); border: 1px solid var(--carbon-rule); }
+.cc-counted-box .cc-var-val { color: var(--ink); }
 .cc-variance { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 4px 12px; background: var(--panel); border: 1px solid var(--carbon-rule); }
 .cc-var-label { font-size: 11.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--ink-3); }
 .cc-var-val { font-size: 20px; font-weight: 700; color: var(--ink-3); line-height: 1.2; }
@@ -232,6 +259,12 @@
     <div class="pos-line"><span>Less: cash refunds</span><span>₱{{ cash_refunds|floatformat:"2g" }}</span></div>
     <div class="pos-line"><span>Less: collection</span><span>₱{{ less_collection|floatformat:"2g" }}</span></div>
     <div class="pos-line pos-total"><span>EXPECTED CASH</span><span>₱{{ net_amount|floatformat:"2g" }}</span></div>
+    <p class="pos-title">CASH COUNT</p>
+    {% for b in bills %}
+    <div class="pos-line pos-bill" data-bill="{{ b }}"><span>₱{{ b|floatformat:"0g" }} × <span class="pos-bill-count pos-blank-s"></span></span><span class="pos-bill-amt pos-blank"></span></div>
+    {% endfor %}
+    <div class="pos-line pos-sub"><span>Bills total</span><span class="pos-bills-total pos-blank"></span></div>
+    <div class="pos-line pos-write"><span>Coins total</span><span class="pos-coins pos-blank"></span></div>
     <div class="pos-line pos-write"><span>Cash counted</span><span class="pos-counted pos-blank"></span></div>
     <div class="pos-line pos-write pos-var-row"><span class="pos-var-label">Over / short</span><span class="pos-var pos-blank"></span></div>
 
@@ -258,15 +291,36 @@
 const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const EXPECTED = parseFloat(document.getElementById('cc-expected').dataset.value) || 0;
 
-// Over / short as the cashier types the counted amount
-function updateVariance() {
-  const raw = document.getElementById('cc-counted').value;
+// Cash count: bills one by one, coins as one amount. Worked in centavos so totals don't drift.
+const cents = v => Math.round((parseFloat(v) || 0) * 100);
+function readCount() {
+  const bills = [...document.querySelectorAll('[data-bill]')].filter(i => i.tagName === 'INPUT').map(i => ({
+    bill: Number(i.dataset.bill), count: Math.max(0, Math.floor(Number(i.value) || 0)), typed: i.value !== '' }));
+  const coinsRaw = document.getElementById('cc-coins').value;
+  const billsCents = bills.reduce((t, b) => t + b.bill * b.count * 100, 0);
+  const coinsCents = Math.max(0, cents(coinsRaw));
+  const touched = coinsRaw !== '' || bills.some(b => b.typed);
+  return { bills, billsCents, coinsCents, touched, countedCents: billsCents + coinsCents };
+}
+
+function updateCount() {
+  const c = readCount();
+  c.bills.forEach(b => {
+    document.querySelector(`[data-bill-amt="${b.bill}"]`).textContent = b.typed ? peso(b.bill * b.count) : '—';
+  });
+  document.getElementById('cc-bills-total').textContent = peso(c.billsCents / 100);
+  document.getElementById('cc-counted').textContent = c.touched ? peso(c.countedCents / 100) : '—';
+  updateVariance(c);
+}
+
+// Over / short against what should be in the drawer
+function updateVariance(c) {
   const box = document.getElementById('cc-variance');
   const label = document.getElementById('cc-var-label');
   const val = document.getElementById('cc-var-val');
   box.classList.remove('is-ok', 'is-over', 'is-short');
-  if (raw === '') { label.textContent = 'Count the drawer'; val.textContent = '—'; return; }
-  const diff = Math.round((parseFloat(raw) - EXPECTED) * 100) / 100;
+  if (!c.touched) { label.textContent = 'Count the drawer'; val.textContent = '—'; return; }
+  const diff = (c.countedCents - Math.round(EXPECTED * 100)) / 100;
   if (diff === 0) { box.classList.add('is-ok'); label.textContent = 'Balanced'; val.textContent = peso(0); }
   else if (diff > 0) { box.classList.add('is-over'); label.textContent = 'Over'; val.textContent = '+ ' + peso(diff); }
   else { box.classList.add('is-short'); label.textContent = 'Short'; val.textContent = '− ' + peso(-diff); }
@@ -274,15 +328,23 @@ function updateVariance() {
 
 function printShiftReport() {
   const receipt = document.querySelector('.pos-receipt').cloneNode(true);
-  const raw = document.getElementById('cc-counted').value;
-  if (raw !== '') {
-    // Counted on screen: print it. Otherwise the two lines stay blank to write in.
-    const diff = Math.round((parseFloat(raw) - EXPECTED) * 100) / 100;
-    const counted = receipt.querySelector('.pos-counted');
+  const c = readCount();
+  if (c.touched) {
+    // Counted on screen: print it. Otherwise the lines stay blank to write in.
+    const diff = (c.countedCents - Math.round(EXPECTED * 100)) / 100;
+    const fill = (sel, text) => { const el = receipt.querySelector(sel); el.classList.remove('pos-blank', 'pos-blank-s'); el.textContent = text; };
+    c.bills.forEach(b => {
+      const row = receipt.querySelector(`.pos-bill[data-bill="${b.bill}"]`);
+      if (!b.count) { row.remove(); return; }
+      const n = row.querySelector('.pos-bill-count'), amt = row.querySelector('.pos-bill-amt');
+      n.classList.remove('pos-blank-s'); amt.classList.remove('pos-blank');
+      n.textContent = b.count; amt.textContent = peso(b.bill * b.count);
+    });
+    fill('.pos-bills-total', peso(c.billsCents / 100));
+    fill('.pos-coins', peso(c.coinsCents / 100));
+    fill('.pos-counted', peso(c.countedCents / 100));
     const v = receipt.querySelector('.pos-var');
-    counted.classList.remove('pos-blank');
     v.classList.remove('pos-blank');
-    counted.textContent = peso(raw);
     receipt.querySelector('.pos-var-label').textContent = diff === 0 ? 'BALANCED' : (diff > 0 ? 'OVER' : 'SHORT');
     v.textContent = (diff > 0 ? '+' : diff < 0 ? '−' : '') + peso(Math.abs(diff));
     receipt.querySelector('.pos-var-row').classList.add('pos-strong');
@@ -304,6 +366,7 @@ function printShiftReport() {
     .pos-sub { margin-top: 5px; padding-top: 4px; border-top: 1px dashed #000; font-weight: 800; }
     .pos-write { margin-top: 10px; }
     .pos-blank { flex: 0 0 34mm; border-bottom: 1px solid #000; height: 1.2em; }
+    .pos-blank-s { display: inline-block; width: 12mm; border-bottom: 1px solid #000; height: 1em; vertical-align: bottom; }
     .pos-strong { font-size: 15px; font-weight: 800; }
     .pos-sign { margin-top: 24px; padding-top: 2px; border-top: 1px solid #000; font-size: 12px; }
     .pos-end { margin-top: 14px; text-align: center; font-size: 12px; }

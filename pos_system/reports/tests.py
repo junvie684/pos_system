@@ -172,6 +172,26 @@ class CashClosingPageTests(TestCase):
         self.assertIn('Over / short', slip)
         self.assertNotIn('═', slip)                                 # no box-drawing rules
 
+    def test_count_by_bill_and_coins_total(self):
+        resp = self.client.get('/reports/shift_report/', {'cashier': self.cashier.pk})
+        self.assertEqual(resp.context['bills'], [1000, 500, 200, 100, 50, 20])
+        page = resp.content.decode().split('<!-- ── Printed slip')[0]
+        for bill in (1000, 500, 200, 100, 50, 20):
+            self.assertIn(f'data-bill="{bill}"', page)               # a count box per bill
+        self.assertIn('id="cc-coins"', page)                        # one amount for all coins
+        self.assertIn('id="cc-bills-total"', page)
+        self.assertIn('id="cc-counted"', page)                      # cash counted = bills + coins
+        self.assertNotContains(resp, '<table')
+
+    def test_printed_slip_has_the_cash_count(self):
+        resp = self.client.get('/reports/shift_report/', {'cashier': self.cashier.pk})
+        slip = resp.content.decode().split('<!-- ── Printed slip')[1].split('<script>')[0]
+        self.assertIn('CASH COUNT', slip)
+        self.assertIn('₱1,000 ×', slip)                             # write-in line per bill
+        self.assertIn('₱20 ×', slip)
+        self.assertIn('Bills total', slip)
+        self.assertIn('Coins total', slip)
+
 
 # ─── Analytics › Performance tab ────────────────────────────────
 class PerformanceTests(TestCase):

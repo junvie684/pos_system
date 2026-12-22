@@ -485,6 +485,10 @@ def analytics(request):
 
 
 # ─── Cash Closing Report (Shift Report) ──────────────────────────
+# Peso bills counted one by one at closing; coins are tallied as one amount.
+BILLS = [1000, 500, 200, 100, 50, 20]
+
+
 @feature_required('can_access_shift_report')
 def shift_report(request):
     now = timezone.localtime()
@@ -626,6 +630,7 @@ def shift_report(request):
         'total_gross': float(total_gross),
         'less_collection': float(less_collection),
         'net_amount': float(net_amount),
+        'bills': BILLS,
 
         'transaction_count': transaction_count,
         'avg_transaction': float(avg_transaction),
