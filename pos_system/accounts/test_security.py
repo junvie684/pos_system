@@ -78,7 +78,7 @@ class AccessSwitchTests(TestCase):
         'can_access_products':     ['/products/'],
         'can_access_categories':   ['/products/categories/'],
         'can_access_reports':      ['/reports/', '/reports/monthly/', '/reports/analytics/'],
-        'can_access_shift_report': ['/reports/shift_report/'],
+        'can_access_shift_report': ['/reports/shift_report/', '/cash-drops/'],
     }
 
     def setUp(self):

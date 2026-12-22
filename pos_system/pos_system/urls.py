@@ -14,6 +14,7 @@ urlpatterns = [
     path('customers/', include('customers.urls')),
     path('expenses/', include('expenses.urls')),
     path('reports/', include('reports.urls')),
+    path('cash-drops/', include('cashdrops.urls')),
     path('price-check/', include('price_checker.urls')),
     path('archive/',        include('archive.urls')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

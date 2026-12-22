@@ -1,0 +1,135 @@
+{% extends 'base.html' %}
+{% block title %}Cash Drop — POS{% endblock %}
+{% block page_title %}Cash Drop{% endblock %}
+{% block content %}
+
+<form method="get" action="{% url 'cashdrops:list' %}" class="cd-toolbar" aria-label="Drops to show">
+  <div class="cd-field">
+    <span class="cd-label">Day</span>
+    <div class="cd-step">
+      <a href="?{{ prev_day_query }}" class="cd-arrow" aria-label="Previous day" title="Previous day"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+      <label class="sr-only" for="cd-day">Day</label>
+      <input type="date" id="cd-day" name="day" class="form-control fig" value="{{ selected_date }}" onchange="this.form.submit()">
+      {% if is_today %}<span class="cd-arrow is-off" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>
+      {% else %}<a href="?{{ next_day_query }}" class="cd-arrow" aria-label="Next day" title="Next day"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+    </div>
+  </div>
+  {% if is_manager %}
+  <label class="cd-field">
+    <span class="cd-label">Cashier</span>
+    <select name="cashier" class="form-control" onchange="this.form.submit()">
+      <option value="">All cashiers</option>
+      {% for c in cashiers %}
+      <option value="{{ c.pk }}" {% if selected_cashier == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.username }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+</form>
+
+{% if new_drop_id %}
+<p class="cd-saved"><span>Drop saved.</span> <a href="#" class="btn btn-ghost btn-sm"><i class="bi bi-printer" aria-hidden="true"></i> Print slip</a></p>
+{% endif %}
+
+<div class="cd-grid{% if not is_today %} is-past{% endif %}">
+  {% if is_today %}
+  <section class="card cd-card" aria-labelledby="cd-add-h">
+    <h2 id="cd-add-h">Record a drop</h2>
+    {% if no_approvers %}<div class="alert alert-warning">No manager has a PIN yet. A manager sets one under My discount PIN in their account menu.</div>{% endif %}
+    {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    <form method="post" action="{% url 'cashdrops:add' %}" id="cd-add">
+      {% csrf_token %}
+      {% if not is_manager %}
+      <div class="cd-field"><span class="cd-label">Cashier</span><span class="cd-fixed">{{ request.user.username }}</span></div>
+      {% endif %}
+      {% for field in form %}
+      <div class="cd-field">
+        <label class="cd-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.errors %}<span class="cd-error">{{ field.errors|join:" " }}</span>{% endif %}
+      </div>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary cd-save"{% if no_approvers %} disabled{% endif %}><i class="bi bi-cash-stack" aria-hidden="true"></i> Save drop</button>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="card cd-card" aria-labelledby="cd-list-h">
+    <h2 id="cd-list-h">Drops · {{ date_label }}</h2>
+    {% if drops %}
+    <ul class="cd-list">
+      {% for d in drops %}
+      <li{% if d.is_voided %} class="is-voided"{% endif %}>
+        <span class="cd-row">
+          <span class="cd-who"><span class="fig">{{ d.created_at|time:"g:i A" }}</span> · {{ d.cashier_name }} · Counter {{ d.counter_no }}</span>
+          <span class="cd-amt fig">₱{{ d.amount|floatformat:"2g" }}</span>
+        </span>
+        <span class="cd-meta">Collected by {{ d.collected_by_name }}</span>
+        {% if d.is_voided %}<span class="cd-void">Voided by {{ d.voided_by_name }} — {{ d.void_reason }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="cd-empty">No cash drops on this day.</p>
+    {% endif %}
+    <div class="cd-total"><span>Day total</span><span class="fig">₱{{ day_total|floatformat:"2g" }}</span></div>
+  </section>
+</div>
+
+<style>
+.cd-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--rule); }
+.cd-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cd-label { font-size: 11.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--ink-3); }
+.cd-toolbar .form-control { min-height: 36px; height: 36px; padding: 0 10px; font-size: 14px; width: 170px; }
+.cd-step { display: inline-flex; gap: 4px; }
+.cd-arrow { width: 36px; height: 36px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--rule-strong); background: var(--panel); color: var(--ink); text-decoration: none; }
+.cd-arrow:hover { background: var(--paper-2); }
+.cd-arrow.is-off { color: var(--rule-strong); background: transparent; }
+.cd-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+.cd-grid { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.cd-grid.is-past { grid-template-columns: minmax(0, 1fr); }
+.cd-card { padding: 14px 16px; min-width: 0; }
+.cd-card h2 { font-size: 14px; font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+.cd-card form .cd-field { margin-bottom: 10px; }
+.cd-card .form-control { width: 100%; }
+.cd-fixed { font-size: 14px; font-weight: 700; color: var(--ink); }
+.cd-error { font-size: 12.5px; color: var(--red-ink); }
+.cd-save { width: 100%; justify-content: center; min-height: 44px; }
+.cd-list { list-style: none; }
+.cd-list li { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; border-bottom: 1px dashed var(--rule-strong); overflow-wrap: anywhere; }
+.cd-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.cd-who { min-width: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.cd-amt { font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.cd-meta { font-size: 12.5px; color: var(--ink-3); }
+.cd-list li.is-voided .cd-row, .cd-list li.is-voided .cd-meta { text-decoration: line-through; color: var(--ink-3); }
+.cd-void { font-size: 12.5px; color: var(--red-ink); }
+.cd-empty { padding: 24px 0; text-align: center; font-size: 13.5px; color: var(--ink-3); }
+.cd-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--ink); font-size: 15px; font-weight: 700; }
+.cd-total .fig { font-size: 24px; }
+@media (max-width: 900px) {
+  .cd-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .cd-toolbar { padding: 10px; }
+  .cd-toolbar .cd-field { flex: 1 1 100%; }
+  .cd-toolbar .form-control { width: 100%; }
+  .cd-step { width: 100%; }
+  .cd-step .form-control { flex: 1; min-width: 0; }
+}
+</style>
+
+<script>
+(function () {
+  const form = document.getElementById('cd-add');
+  if (!form) return;
+  const KEY = 'safepos-counter-no';
+  const counter = document.getElementById('id_counter_no');
+  // The counter rarely changes on one device, so remember it.
+  try { if (!counter.value) counter.value = localStorage.getItem(KEY) || ''; } catch (e) {}
+  form.addEventListener('submit', () => {
+    try { localStorage.setItem(KEY, counter.value); } catch (e) {}
+    form.querySelector('.cd-save').disabled = true;   // no double drops from a double tap
+  });
+})();
+</script>
+{% endblock %}
