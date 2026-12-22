@@ -29,7 +29,7 @@ from archive.services import archive_store, purge_archive, retention_status
 logger = logging.getLogger(__name__)
 from accounts.models import UserProfile
 from sales.models import Sale
-from expenses.models import Expense
+from expenses.models import Expense, ExpenseCategory
 from sales.payments import SWITCHABLE, disabled_from_ticked
 from products.models import Product
 from receiving.models import Delivery, Supplier, SupplierReturn
@@ -498,6 +498,7 @@ def delete_store(request, tenant_id):
             Supplier.all_objects.filter(tenant_id=tenant.id).delete()
             Product.all_objects.filter(tenant_id=tenant.id).delete()
             Expense.all_objects.filter(tenant_id=tenant.id).delete()
+            ExpenseCategory.all_objects.filter(tenant_id=tenant.id).delete()   # after their expenses (PROTECT)
             tenant.delete()
         messages.success(request, f'Store "{name}" and all its data deleted.')
         return redirect('platform_admin:dashboard')
