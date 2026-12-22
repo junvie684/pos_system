@@ -306,6 +306,17 @@ def returnable(line):
     return line.quantity * line.unit_factor - returned
 
 
+def shows_amount_to_pay(order, returns=None):
+    """Amount to pay is shown (PO page and its return pages) only for a received PO with a
+    deduct return that isn't cancelled. returns: the PO's returns if already loaded."""
+    if order.status != Delivery.RECEIVED:
+        return False
+    if returns is None:
+        return (SupplierReturn.all_objects.filter(order=order, method=SupplierReturn.DEDUCT)
+                .exclude(status=SupplierReturn.CANCELLED).exists())
+    return any(r.method == SupplierReturn.DEDUCT and r.status != SupplierReturn.CANCELLED for r in returns)
+
+
 def amount_to_pay(order):
     """What is owed on a PO: lines less invoice discounts less returns taken off the bill."""
     gross = sum((line.line_total for line in DeliveryLine.all_objects.filter(delivery=order)), Decimal('0.00'))

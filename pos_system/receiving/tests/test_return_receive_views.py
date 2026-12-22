@@ -38,6 +38,15 @@ class PoPageReturnTests(ReturnViewSetup, TestCase):
         cancel_return(ret, reason='x', user=self.user)
         self.assertNotContains(self.client.get(f'/receiving/{self.po.pk}/'), 'Amount to pay')
 
+    def test_negative_amount_to_pay_sign_before_peso(self):
+        ret = self.ret()
+        # Force the deducted value past the PO total (11,542.50 left to pay) by a centavo.
+        ReturnLine.all_objects.filter(supplier_return=ret).update(value=D('607.50') + D('11542.51'))
+        for url in (f'/receiving/{self.po.pk}/', f'/receiving/returns/{ret.pk}/'):
+            resp = self.client.get(url)
+            self.assertContains(resp, '−₱0.01')
+            self.assertNotContains(resp, '₱-0.01')
+
     def test_return_button_hidden_when_nothing_returnable(self):
         self.ret(qty=240)
         resp = self.client.get(f'/receiving/{self.po.pk}/')

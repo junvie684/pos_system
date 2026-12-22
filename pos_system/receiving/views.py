@@ -19,7 +19,7 @@ from products.views import _cost_text, _save_product
 from .forms import (DeliveryForm, OrderForm, ReceiveForm, parse_batch_details, parse_lines, parse_pk,
                     parse_discounts, parse_prices, parse_received_lines, parse_replacements, _unit_cost)
 from .discounts import MAX_DISCOUNT_LINES
-from .models import Delivery, DeliveryLine, ReturnLine, Supplier, SupplierReturn, amount_to_pay
+from .models import Delivery, DeliveryLine, ReturnLine, Supplier, SupplierReturn, amount_to_pay, shows_amount_to_pay
 from .returns import open_replacement_lines
 from .services import (ReceivingError, VoidBlocked, cancel_order, correct_order, create_order,
                        edit_order, list_costs, receive_delivery, receive_order, void_delivery)
@@ -522,8 +522,7 @@ def delivery_detail(request, pk):
     for ret in returns:
         ret.value_total = sum((l.value for l in ret.lines.all()), Decimal('0.00'))
     counted = [r for r in returns if r.status in (SupplierReturn.DEDUCTING, SupplierReturn.DEDUCTED)]
-    show_pay = received and delivery.status == Delivery.RECEIVED and any(
-        r.method == SupplierReturn.DEDUCT and r.status != SupplierReturn.CANCELLED for r in returns)
+    show_pay = shows_amount_to_pay(delivery, returns)
     can_return = False
     if delivery.status == Delivery.RECEIVED:
         sent_back = dict(ReturnLine.objects.filter(delivery_line__delivery=delivery)

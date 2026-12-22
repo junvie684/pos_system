@@ -133,7 +133,7 @@
         {% for r in counted_returns %}
         <tr><td colspan="{% if has_discount %}7{% else %}6{% endif %}">Less <a href="{% url 'receiving:return_detail' r.pk %}">{{ r.label }}</a> ({{ r.get_status_display }})</td><td class="fig" style="text-align:right;">−₱{{ r.value_total|floatformat:"2g" }}</td></tr>
         {% endfor %}
-        <tr><td colspan="{% if has_discount %}7{% else %}6{% endif %}"><strong>Amount to pay</strong></td><td class="fig" style="text-align:right;"><strong>₱{{ amount_to_pay|floatformat:"2g" }}</strong></td></tr>
+        <tr><td colspan="{% if has_discount %}7{% else %}6{% endif %}"><strong>Amount to pay</strong></td><td class="fig" style="text-align:right;"><strong>{% if amount_to_pay < 0 %}−{% endif %}₱{{ amount_to_pay|floatformat:"2g"|cut:"-" }}</strong></td></tr>
         {% endif %}
       </tfoot>
     </table>

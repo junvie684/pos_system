@@ -31,7 +31,7 @@
     <div><dt>Reason</dt><dd>{{ ret.get_reason_display }}</dd></div>
     {% if ret.note %}<div><dt>Note</dt><dd>{{ ret.note }}</dd></div>{% endif %}
     <div><dt>Recorded</dt><dd>{% if ret.created_by %}{{ ret.created_by.get_full_name|default:ret.created_by.username }}{% else %}—{% endif %} <span class="rcv-muted fig">{{ ret.created_at|date:"M d, Y · g:i A" }}</span></dd></div>
-    <div><dt>Amount to pay on {{ order.po_label }}</dt><dd class="fig">₱{{ amount_to_pay|floatformat:"2g" }}</dd></div>
+    {% if amount_to_pay is not None %}<div><dt>Amount to pay on {{ order.po_label }}</dt><dd class="fig">{% if amount_to_pay < 0 %}−{% endif %}₱{{ amount_to_pay|floatformat:"2g"|cut:"-" }}</dd></div>{% endif %}
   </dl>
 
   {% if ret.status == 'deducted' %}

@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST
 
 from accounts.decorators import feature_required, manager_or_admin_required
 from .forms import parse_date, parse_replacements, parse_return_lines
-from .models import Delivery, Replacement, SupplierReturn, amount_to_pay, returnable
+from .models import Delivery, Replacement, SupplierReturn, amount_to_pay, returnable, shows_amount_to_pay
 from .returns import cancel_return, create_return, mark_deducted, record_replacement
 from .services import ReceivingError
 
@@ -32,7 +32,8 @@ def new_return(request, pk):
         return redirect('receiving:delivery_detail', pk=order.pk)
 
     rows = []
-    for line in order.lines.filter(quantity__gt=0).select_related('product').order_by('pk'):
+    po_lines = list(order.lines.filter(quantity__gt=0).select_related('product').order_by('pk'))
+    for line in po_lines:
         can = returnable(line)
         if can > 0:
             rows.append({'line': line, 'can': can, 'returned': line.base_quantity - can,
@@ -40,7 +41,9 @@ def new_return(request, pk):
     posted = request.POST if request.method == 'POST' else None
     errors = {}
     if posted is not None:
-        quantities, errors = parse_return_lines(posted, [r['line'] for r in rows])
+        # Every PO line, not only those still returnable: a line returned in full since the
+        # form opened gets create_return's "Only 0 ..." error instead of being dropped.
+        quantities, errors = parse_return_lines(posted, po_lines)
         if not errors:
             try:
                 ret = create_return(order, method=posted.get('method', ''), reason=posted.get('reason', ''),
@@ -89,7 +92,7 @@ def return_detail(request, pk):
         'owed_lines': [l for l in lines if l.remaining > 0],
         'can_deduct': is_manager and ret.status == SupplierReturn.DEDUCTING,
         'can_cancel': is_manager and ret.status in SupplierReturn.OPEN,
-        'amount_to_pay': amount_to_pay(ret.order),
+        'amount_to_pay': amount_to_pay(ret.order) if shows_amount_to_pay(ret.order) else None,
         'today': timezone.localdate(),
     })
 

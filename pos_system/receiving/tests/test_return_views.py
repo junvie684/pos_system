@@ -106,6 +106,16 @@ class NewReturnTests(ReturnViewSetup, TestCase):
         self.assertEqual(self.client.post(f'/receiving/returns/{ret.pk}/cancel/', {'reason': 'x'}).status_code, 404)
         self.assertEqual(self.client.post(f'/receiving/returns/{ret.pk}/deducted/', {}).status_code, 404)
 
+    def test_post_for_line_returned_since_the_form_opened(self):
+        self.client.get(f'/receiving/{self.po.pk}/return/')
+        self.ret(qty=240)    # someone else returned the whole line meanwhile
+        resp = self.client.post(f'/receiving/{self.po.pk}/return/', {
+            'method': 'deduct', 'reason': 'damaged', f'line-{self.line.pk}-quantity': '5'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Only 0 bottle of this line can still be returned.')
+        self.assertNotContains(resp, 'Enter a quantity to return.')
+        self.assertEqual(SupplierReturn.all_objects.count(), 1)
+
     def test_cashier_without_receiving_refused(self):
         self.login(self.cashier)
         for url in (f'/receiving/{self.po.pk}/return/', '/receiving/returns/'):
@@ -126,6 +136,15 @@ class ReturnPageTests(ReturnViewSetup, TestCase):
         self.assertContains(resp, '607.50')
         self.assertContains(resp, 'Returned to supplier')
         self.assertNotContains(resp, 'Mark deducted')   # receiving user is not a manager
+
+    def test_amount_to_pay_only_on_deducting_return(self):
+        ret = self.ret(method='replacement')
+        self.assertNotContains(self.client.get(f'/receiving/returns/{ret.pk}/'), 'Amount to pay')
+        ret = self.ret(qty=3)
+        resp = self.client.get(f'/receiving/returns/{ret.pk}/')
+        self.assertContains(resp, 'Amount to pay')
+        # The PO now has a deduct return, so the replacement return's page shows it too.
+        self.assertContains(self.client.get(f'/receiving/returns/{ret.pk - 1}/'), 'Amount to pay')
 
     def test_mark_deducted_manager_only(self):
         ret = self.ret()
