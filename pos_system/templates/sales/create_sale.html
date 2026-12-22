@@ -460,7 +460,9 @@
   .cart-actions { position: sticky; bottom: 0; background: var(--carbon); box-shadow: 0 20px 0 var(--carbon); }
 }
 @media (max-height: 820px) and (min-width: 801px) {
-  .reg-cart .sheet { min-height: 64px; }
+  /* Room for one whole line; snapping keeps a shrinking list from stopping between two. */
+  .reg-cart .sheet { min-height: 88px; scroll-snap-type: y mandatory; }
+  .reg-cart .line { scroll-snap-align: end; }
 }
 .cash-needed { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--ink-3); }
 .cash-needed[hidden] { display: none; }
@@ -636,6 +638,7 @@
 {% if preserved_sale_discount %}{{ preserved_sale_discount|json_script:"preserved-sale-discount" }}{% endif %}
 {% if pending_sale %}{{ pending_cart|json_script:"pending-cart" }}{{ pending_removed|json_script:"pending-removed" }}{% endif %}
 {{ product_api_url|json_script:"product-api-url" }}
+{{ method_labels|json_script:"method-labels" }}
 <script>
 // ── Helpers ─────────────────────────────────────────────────────────────────
 const peso = n => '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1466,6 +1469,7 @@ function setExact(btn) {
 
 // ── Payment method ──────────────────────────────────────────────────────────
 const EWALLET_METHODS = ['gcash', 'maya', 'grabpay', 'shopeepay', 'bank_transfer'];
+const METHOD_LABELS = JSON.parse(document.getElementById('method-labels').textContent);
 
 const pmButtons = [...document.querySelectorAll('.pm')];
 pmButtons.forEach((b, i) => {
@@ -1514,14 +1518,18 @@ function onPaymentMethodChange() {
   calcChange();
 }
 
-// Put a split back (draft or refused checkout); a method no longer offered keeps the first.
+// Put a split back (draft or refused checkout). If its method is no longer accepted, never
+// swap in another: the till stays on Cash and the message to show is returned.
 function restoreSplit(method, amount) {
   const select = document.getElementById('split-method');
-  if (!select) return;   // no e-payments left: onPaymentMethodChange falls back to cash
-  if ([...select.options].some(o => o.value === method)) select.value = method;
-  document.getElementById('split-amount').value = amount || '';
-  document.getElementById('payment-method-select').value = 'split';
+  const offered = !!select && [...select.options].some(o => o.value === method);
+  if (offered) select.value = method;
+  else document.getElementById('reference-number-input').value = '';
+  const amountInput = document.getElementById('split-amount');
+  if (amountInput) amountInput.value = offered ? amount || '' : '';
+  document.getElementById('payment-method-select').value = offered ? 'split' : 'cash';
   onPaymentMethodChange();
+  return offered ? '' : (METHOD_LABELS[method] || method) + " isn't accepted any more; choose another payment.";
 }
 
 if (document.getElementById('split-panel')) {
@@ -1786,14 +1794,16 @@ function serverDiscount(raw) {
   document.getElementById('payment-method-select').value = "{{ preserved_payment_method|escapejs }}";
   onPaymentMethodChange();
   {% endif %}
-  {% if preserved_split_method %}
-  restoreSplit("{{ preserved_split_method|escapejs }}", "{{ preserved_split_amount|default_if_none:''|escapejs }}");
-  {% endif %}
   {% if preserved_cash_tendered %}
   document.getElementById('cash-tendered').value = "{{ preserved_cash_tendered|escapejs }}";
   {% endif %}
   {% if preserved_reference_number %}
   document.getElementById('reference-number-input').value = "{{ preserved_reference_number|escapejs }}";
+  {% endif %}
+  let splitRefused = '';
+  {% if preserved_split_method %}
+  // After the reference, which a method no longer accepted must not keep.
+  splitRefused = restoreSplit("{{ preserved_split_method|escapejs }}", "{{ preserved_split_amount|default_if_none:''|escapejs }}");
   {% endif %}
 
   cart = {};
@@ -1814,6 +1824,7 @@ function serverDiscount(raw) {
   if (errorCount > 0) {
     showToast(errorCount + ' item(s) exceed stock. Adjust quantities to continue.', 'warn');
   }
+  if (splitRefused) showToast(splitRefused, 'warn');
   scanInput.focus();
 })();
 {% endif %}
@@ -1849,14 +1860,16 @@ function serverDiscount(raw) {
   document.getElementById('payment-method-select').value = draft.payment || 'cash';
   document.getElementById('reference-number-input').value = draft.reference || '';
   onPaymentMethodChange();
-  if (draft.payment === 'split') restoreSplit(draft.splitMethod, draft.splitAmount);
+  const splitRefused = draft.payment === 'split' ? restoreSplit(draft.splitMethod, draft.splitAmount) : '';
   if (['cash', 'split'].includes(document.getElementById('payment-method-select').value)) {
     document.getElementById('cash-tendered').value = draft.tendered || '';
   }
   renderCart();
   calcChange();
-  showToast(dropped.length ? 'Sale restored. Removed (no longer sold): ' + dropped.join(', ')
-                           : 'Sale restored after refresh', dropped.length ? 'warn' : 'info');
+  // There is one toast, so a refused split takes the place of "restored".
+  const removedNote = dropped.length ? 'Removed (no longer sold): ' + dropped.join(', ') : '';
+  if (splitRefused) showToast([splitRefused, removedNote].filter(Boolean).join(' '), 'warn');
+  else showToast(removedNote ? 'Sale restored. ' + removedNote : 'Sale restored after refresh', removedNote ? 'warn' : 'info');
 })();
 {% endif %}
 draftReady = true;

@@ -384,6 +384,7 @@ def _pos_screen_context(request):
         'product_api_url': reverse('sales:product_lookup'),
         'payment_buttons': till_buttons(tenant),
         'split_options': split_options(tenant),
+        'method_labels': METHOD_LABELS,
         'images_on': images_on(get_current_tenant_id()),
         **_discount_screen_context(request),
     }
