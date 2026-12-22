@@ -8,7 +8,8 @@ from django.utils import timezone
 from cashdrops.models import CashDrop
 from cashdrops.services import drops_on, drops_total, live_drops, record_drop, void_drop
 from tenants.middleware import tenant_context
-from tenants.test_utils import make_tenant, make_user
+from tenants.models import Tenant
+from tenants.test_utils import PASSWORD, make_platform_admin, make_tenant, make_user
 
 
 class ServiceTests(TestCase):
@@ -100,3 +101,22 @@ class ServiceTests(TestCase):
             today = timezone.localdate()
             self.assertNotIn(theirs, drops_on(today))
             self.assertEqual(drops_total(today), Decimal('0.00'))
+
+
+class DeleteStoreTests(TestCase):
+    databases = {'default', 'archive'}
+
+    def test_delete_store_removes_its_cash_drops_only(self):
+        drops = {}
+        for slug in ('store-a', 'store-b'):
+            tenant = make_tenant(slug)
+            cashier = make_user(tenant, f'cashier-{slug}')
+            manager = make_user(tenant, f'manager-{slug}', 'manager')
+            drops[slug] = record_drop(tenant_id=tenant.id, cashier=cashier, counter_no=1,
+                                      amount=Decimal('100'), collected_by=manager, recorded_by=cashier)
+        doomed = drops['store-a'].tenant_id
+        make_platform_admin()
+        self.client.post('/platform/login/', {'username': 'platform', 'password': PASSWORD})
+        self.client.post(f'/platform/store/{doomed}/delete/')
+        self.assertFalse(Tenant.objects.filter(pk=doomed).exists())
+        self.assertEqual(list(CashDrop.all_objects.all()), [drops['store-b']])
