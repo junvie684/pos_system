@@ -2,14 +2,15 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import feature_required
-from cashdrops.forms import DropForm
-from cashdrops.services import drops_on, drops_total, record_drop
+from cashdrops.forms import DropForm, VoidForm
+from cashdrops.models import CashDrop
+from cashdrops.services import drops_on, drops_total, record_drop, void_drop
 from sales.pins import ApprovalError, verify_approval
 from tenants.middleware import get_current_tenant_id
 from tenants.models import Tenant
@@ -97,3 +98,35 @@ def cash_drop_add(request):
             messages.success(request, f'Cash drop of ₱{drop.amount:,.2f} saved')
             return redirect(f"{reverse('cashdrops:list')}?saved={drop.pk}")
     return _render_page(request, tenant, form)
+
+
+@feature_required('can_access_shift_report')
+@require_POST
+def cash_drop_void(request, pk):
+    # The store-scoped manager makes another store's drop a 404; void_drop does not check.
+    drop = get_object_or_404(CashDrop.objects, pk=pk)
+    form = VoidForm(request.POST)
+    if not _is_manager(request.user):
+        messages.error(request, 'Only a manager can void a drop.')
+    elif not form.is_valid():
+        messages.error(request, form.errors['reason'][0])
+    else:
+        try:
+            void_drop(drop, by=request.user, reason=form.cleaned_data['reason'])
+        except ValueError as e:
+            messages.error(request, str(e))
+        else:
+            messages.success(request, f'Cash drop of ₱{drop.amount:,.2f} voided')
+    day = timezone.localtime(drop.created_at).date()
+    return redirect(f"{reverse('cashdrops:list')}?day={day.isoformat()}")
+
+
+@feature_required('can_access_shift_report')
+def cash_drop_slip(request, pk):
+    drops = CashDrop.objects.all()
+    if not _is_manager(request.user):
+        drops = drops.filter(cashier=request.user)
+    return render(request, 'cashdrops/slip.html', {
+        'drop': get_object_or_404(drops, pk=pk),
+        'store_name': _store().name,
+    })

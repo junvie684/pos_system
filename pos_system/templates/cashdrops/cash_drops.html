@@ -28,7 +28,7 @@
 </form>
 
 {% if new_drop_id %}
-<p class="cd-saved"><span>Drop saved.</span> <a href="#" class="btn btn-ghost btn-sm"><i class="bi bi-printer" aria-hidden="true"></i> Print slip</a></p>
+<p class="cd-saved"><span>Drop saved.</span> <a href="{% url 'cashdrops:slip' new_drop_id %}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm"><i class="bi bi-printer" aria-hidden="true"></i> Print slip</a></p>
 {% endif %}
 
 <div class="cd-grid{% if not is_today %} is-past{% endif %}">
@@ -66,6 +66,20 @@
         </span>
         <span class="cd-meta">Collected by {{ d.collected_by_name }}</span>
         {% if d.is_voided %}<span class="cd-void">Voided by {{ d.voided_by_name }} — {{ d.void_reason }}</span>{% endif %}
+        <div class="cd-actions">
+          <a href="{% url 'cashdrops:slip' d.pk %}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm"><i class="bi bi-printer" aria-hidden="true"></i> Print</a>
+          {% if is_manager and not d.is_voided %}
+          <details class="cd-voider">
+            <summary class="btn btn-ghost btn-sm">Void</summary>
+            <form method="post" action="{% url 'cashdrops:void' d.pk %}" class="cd-voidform">
+              {% csrf_token %}
+              <label class="sr-only" for="cd-reason-{{ d.pk }}">Reason for voiding</label>
+              <input type="text" id="cd-reason-{{ d.pk }}" name="reason" class="form-control" maxlength="200" placeholder="Reason for voiding" required>
+              <button type="submit" class="btn btn-primary btn-sm">Void drop</button>
+            </form>
+          </details>
+          {% endif %}
+        </div>
       </li>
       {% endfor %}
     </ul>
@@ -103,6 +117,12 @@
 .cd-meta { font-size: 12.5px; color: var(--ink-3); }
 .cd-list li.is-voided .cd-row, .cd-list li.is-voided .cd-meta { text-decoration: line-through; color: var(--ink-3); }
 .cd-void { font-size: 12.5px; color: var(--red-ink); }
+.cd-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 4px; }
+.cd-voider summary { list-style: none; cursor: pointer; }
+.cd-voider summary::-webkit-details-marker { display: none; }
+.cd-voider[open] { flex: 1 1 100%; }
+.cd-voidform { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cd-card .cd-voidform .form-control { flex: 1 1 200px; width: auto; }
 .cd-empty { padding: 24px 0; text-align: center; font-size: 13.5px; color: var(--ink-3); }
 .cd-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--ink); font-size: 15px; font-weight: 700; }
 .cd-total .fig { font-size: 24px; }

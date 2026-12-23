@@ -7,6 +7,13 @@ from sales.pins import approvers
 from tenants.store_users import store_profiles
 
 
+class VoidForm(forms.Form):
+    # void_drop does not cap the length, so it is refused here rather than cut off.
+    reason = forms.CharField(max_length=200, error_messages={
+        'required': 'Give a reason.',
+        'max_length': 'Keep the reason to 200 characters or fewer.'})
+
+
 class DropForm(forms.Form):
     """One cash drop. A manager picks the cashier; anyone else records their own."""
     cashier = forms.ModelChoiceField(

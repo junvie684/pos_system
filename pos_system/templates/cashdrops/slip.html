@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cash Drop slip — POS</title>
+<style>
+@page { size: 80mm auto; margin: 3mm; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pos-receipt { width: 72mm; margin: 0 auto; font-family: Consolas, 'Courier New', monospace; font-size: 13px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
+.pos-header { text-align: center; padding-bottom: 6px; border-bottom: 2px solid #000; }
+.pos-store { font-size: 16px; font-weight: 800; }
+.pos-header h2 { font-size: 15px; font-weight: 800; letter-spacing: .5px; }
+.pos-meta { padding: 5px 0; }
+.pos-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 3px 0; }
+.pos-line span:last-child { font-weight: 700; text-align: right; }
+.pos-amount { margin: 6px 0; padding: 6px 0; border-top: 2px solid #000; border-bottom: 2px solid #000; text-align: center; font-size: 26px; font-weight: 800; }
+.pos-voided { margin: 8px 0; padding: 5px; border: 3px solid #000; text-align: center; }
+.pos-voided strong { display: block; font-size: 22px; letter-spacing: 3px; }
+.pos-sign { margin-top: 32px; padding-top: 2px; border-top: 1px solid #000; font-size: 12px; text-align: center; }
+.pos-end { margin-top: 14px; text-align: center; font-size: 12px; }
+.pos-bar { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
+.pos-bar button, .pos-bar a { min-height: 40px; padding: 8px 18px; border: 1px solid #000; background: #fff; color: #000; font: 600 14px system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+@media print { .pos-bar { display: none; } }
+</style>
+</head>
+<body>
+<div class="pos-bar">
+  <button type="button" onclick="window.print()">Print slip</button>
+  <a href="{% url 'cashdrops:list' %}?day={{ drop.created_at|date:'Y-m-d' }}">Back to Cash Drop</a>
+</div>
+<div class="pos-receipt">
+  <div class="pos-header">
+    <p class="pos-store">{{ store_name }}</p>
+    <h2>CASH DROP</h2>
+  </div>
+  {% if drop.is_voided %}
+  <div class="pos-voided">
+    <strong>VOIDED</strong>
+    <p>{{ drop.void_reason }}</p>
+    <p>By {{ drop.voided_by_name }}</p>
+  </div>
+  {% endif %}
+  <div class="pos-meta">
+    <div class="pos-line"><span>Date</span><span>{{ drop.created_at|date:"M d, Y" }}</span></div>
+    <div class="pos-line"><span>Time</span><span>{{ drop.created_at|time:"g:i A" }}</span></div>
+    <div class="pos-line"><span>Cashier</span><span>{{ drop.cashier_name }}</span></div>
+    <div class="pos-line"><span>Counter No.</span><span>{{ drop.counter_no }}</span></div>
+  </div>
+  <p class="pos-amount">₱{{ drop.amount|floatformat:"2g" }}</p>
+  <div class="pos-line"><span>Collected by</span><span>{{ drop.collected_by_name }}</span></div>
+  <div class="pos-sign"><span>Cashier</span></div>
+  <div class="pos-sign"><span>Collected by</span></div>
+  <p class="pos-end">*** END OF SLIP ***</p>
+</div>
+<script>window.addEventListener('load', () => window.print());</script>
+</body>
+</html>

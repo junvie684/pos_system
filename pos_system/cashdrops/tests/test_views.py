@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from cashdrops.models import CashDrop
 from cashdrops.services import record_drop
@@ -174,3 +175,144 @@ class CashDropPageTests(TestCase):
         self.client.logout()
         pos_login(self.client, make_user(self.tenant, 'cashier4', can_access_dashboard=True))
         self.assertNotContains(self.client.get('/'), 'href="/cash-drops/"')
+
+
+class VoidAndSlipTests(TestCase):
+    databases = '__all__'
+
+    setUp = CashDropPageTests.setUp
+    approver = CashDropPageTests.approver
+    drop = CashDropPageTests.drop
+
+    def void(self, d, follow=False, reason='Counted wrong'):
+        return self.client.post(f'{LIST}{d.pk}/void/', {'reason': reason}, follow=follow)
+
+    def slip(self, d):
+        return self.client.get(f'{LIST}{d.pk}/slip/')
+
+    def reload(self, d):
+        return CashDrop.all_objects.get(pk=d.pk)
+
+    def messages_of(self, resp):
+        return [str(m) for m in resp.context['messages']]
+
+    def test_manager_voids_with_reason(self):
+        d = self.drop('100.00')
+        self.drop('40.00')
+        pos_login(self.client, self.manager)
+        resp = self.void(d)
+        day = timezone.localtime(d.created_at).date().isoformat()
+        self.assertRedirects(resp, f'{LIST}?day={day}', fetch_redirect_response=False)
+        d = self.reload(d)
+        self.assertTrue(d.is_voided)
+        self.assertEqual((d.voided_by, d.void_reason), (self.manager, 'Counted wrong'))
+        page = self.client.get(resp['Location'])
+        self.assertContains(page, 'class="is-voided"')
+        self.assertContains(page, 'Voided by manager1 — Counted wrong')
+        self.assertEqual(page.context['day_total'], Decimal('40.00'))
+
+    def test_void_needs_reason(self):
+        d = self.drop()
+        pos_login(self.client, self.manager)
+        for blank in ('', '   '):
+            with self.subTest(reason=blank):
+                resp = self.void(d, follow=True, reason=blank)
+                self.assertEqual(self.messages_of(resp), ['Give a reason.'])
+                self.assertFalse(self.reload(d).is_voided)
+
+    def test_long_reason_refused_not_cut(self):
+        d = self.drop()
+        pos_login(self.client, self.manager)
+        resp = self.void(d, follow=True, reason='x' * 201)
+        self.assertEqual(self.messages_of(resp), ['Keep the reason to 200 characters or fewer.'])
+        self.assertFalse(self.reload(d).is_voided)
+        self.void(d, reason=f'  {"x" * 200}  ')
+        self.assertEqual(self.reload(d).void_reason, 'x' * 200)
+
+    def test_void_twice_refused(self):
+        d = self.drop()
+        pos_login(self.client, self.manager)
+        self.void(d, follow=True)
+        first = self.reload(d).voided_at
+        resp = self.void(d, follow=True, reason='Again')
+        self.assertEqual(self.messages_of(resp), ['This drop is already voided.'])
+        self.assertEqual(self.reload(d).voided_at, first)
+
+    def test_cashier_cannot_void(self):
+        d = self.drop()
+        pos_login(self.client, self.cashier)
+        resp = self.void(d, follow=True)
+        self.assertEqual(self.messages_of(resp), ['Only a manager can void a drop.'])
+        self.assertFalse(self.reload(d).is_voided)
+
+    def test_void_refuses_get(self):
+        d = self.drop()
+        pos_login(self.client, self.manager)
+        self.assertEqual(self.client.get(f'{LIST}{d.pk}/void/').status_code, 405)
+
+    def test_void_action_is_for_managers(self):
+        d = self.drop()
+        pos_login(self.client, self.cashier)
+        resp = self.client.get(LIST)
+        self.assertContains(resp, f'href="{LIST}{d.pk}/slip/"')
+        self.assertNotContains(resp, f'{LIST}{d.pk}/void/')
+        self.client.logout()
+        pos_login(self.client, self.manager)
+        self.assertContains(self.client.get(LIST), f'action="{LIST}{d.pk}/void/"')
+        self.void(d)
+        self.assertNotContains(self.client.get(LIST), f'action="{LIST}{d.pk}/void/"')
+
+    def test_saved_message_links_to_the_slip(self):
+        d = self.drop()
+        pos_login(self.client, self.cashier)
+        resp = self.client.get(f'{LIST}?saved={d.pk}')
+        self.assertContains(resp, f'href="{LIST}{d.pk}/slip/"', count=2)
+
+    def test_void_other_store_404(self):
+        d = self.other_store_drop()
+        pos_login(self.client, self.manager)
+        self.assertEqual(self.void(d).status_code, 404)
+        self.assertEqual(self.slip(d).status_code, 404)
+        self.assertFalse(self.reload(d).is_voided)
+
+    def other_store_drop(self):
+        other = make_tenant('store-b')
+        cashier = make_user(other, 'cashier-b', can_access_shift_report=True)
+        manager = self.approver('manager-b', '1234', tenant=other)
+        return record_drop(tenant_id=other.id, cashier=cashier, counter_no=1,
+                           amount=Decimal('5.00'), collected_by=manager, recorded_by=cashier)
+
+    def test_slip_contents(self):
+        d = record_drop(tenant_id=self.tenant.id, cashier=self.cashier, counter_no=2,
+                        amount=Decimal('1500.00'), collected_by=self.manager, recorded_by=self.cashier)
+        pos_login(self.client, self.manager)
+        resp = self.slip(d)
+        for text in (self.tenant.name, 'CASH DROP', 'cashier1', '₱1,500.00', 'manager1', 'window.print()'):
+            self.assertContains(resp, text)
+        self.assertContains(resp, '<span>Counter No.</span><span>2</span>')
+        self.assertContains(resp, '<div class="pos-sign"><span>Cashier</span></div>')
+        self.assertContains(resp, '<div class="pos-sign"><span>Collected by</span></div>')
+        self.assertNotContains(resp, 'VOIDED')
+        self.assertNotContains(resp, 'class="sidebar')
+
+    def test_voided_slip_says_voided(self):
+        d = self.drop()
+        pos_login(self.client, self.manager)
+        self.void(d)
+        resp = self.slip(d)
+        self.assertContains(resp, 'VOIDED')
+        self.assertContains(resp, 'Counted wrong')
+
+    def test_cashier_slip_access(self):
+        d = self.drop()
+        pos_login(self.client, self.cashier)
+        self.assertEqual(self.slip(d).status_code, 200)
+        self.client.logout()
+        pos_login(self.client, self.cashier2)
+        self.assertEqual(self.slip(d).status_code, 404)
+
+    def test_no_edit_or_delete_urls(self):
+        d = self.drop()
+        pos_login(self.client, self.manager)
+        for action in ('edit', 'delete'):
+            self.assertEqual(self.client.post(f'{LIST}{d.pk}/{action}/').status_code, 404)
