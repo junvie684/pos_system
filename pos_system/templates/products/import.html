@@ -19,8 +19,8 @@
 
   {% if done %}
   <section class="imp-done" role="status">
-    <p><i class="bi bi-check-circle-fill" aria-hidden="true"></i> {{ done.created }} products imported, {{ done.categories }} new categories.</p>
-    {% if done.meanwhile %}<p>{{ done.meanwhile }} rows were skipped because they were added meanwhile.</p>{% endif %}
+    <p><i class="bi bi-check-circle-fill" aria-hidden="true"></i> {{ done.created }} product{{ done.created|pluralize }} imported, {{ done.categories }} new categor{{ done.categories|pluralize:"y,ies" }}.</p>
+    {% if done.meanwhile %}<p>{{ done.meanwhile }} row{{ done.meanwhile|pluralize }} {{ done.meanwhile|pluralize:"was,were" }} skipped because {{ done.meanwhile|pluralize:"it was,they were" }} added meanwhile.</p>{% endif %}
     <div class="imp-actions">
       {% if done.fix %}
       <a class="btn btn-primary" href="{% url 'products:import_fix_rows' %}?token={{ token|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download rows to fix</a>

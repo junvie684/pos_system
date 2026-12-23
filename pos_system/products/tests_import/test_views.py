@@ -8,12 +8,14 @@ from unittest.mock import patch
 
 from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.models import QuerySet
 from django.test import Client, TestCase, override_settings
 from openpyxl import load_workbook
 
-from products import import_store
+from products import import_store, views_import
 from products.import_save import ImportSaveError
 from products.models import Product
+from tenants.models import Tenant
 from tenants.test_utils import make_product, make_tenant, make_user, pos_login
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -132,7 +134,43 @@ class ImportViewTests(ImportTestCase):
         self.confirm()
         page = self.client.get('/products/import/')
         self.assertContains(page, '2 products imported')
-        self.assertContains(page, '1 rows were skipped because they were added meanwhile.')
+        self.assertContains(page, '1 row was skipped because it was added meanwhile.')
+
+    def test_done_text_for_one(self):
+        self.client.post('/products/import/check/', {'file': SimpleUploadedFile(
+            'p.csv', b'Name,Price,Category\nChips,15,Snacks')})
+        self.confirm()
+        self.assertContains(self.client.get('/products/import/'),
+                            '1 product imported, 1 new category.')
+
+    def test_meanwhile_count_plural(self):
+        self.check(*GOOD)
+        make_product(self.store, name='Soap')
+        make_product(self.store, name='Soda')
+        self.confirm()
+        page = self.client.get('/products/import/')
+        self.assertContains(page, '1 product imported, 0 new categories.')
+        self.assertContains(page, '2 rows were skipped because they were added meanwhile.')
+
+    def test_confirm_locks_the_store_before_checking_again(self):
+        # Two sends of one confirm must not both pass the check (on Postgres;
+        # SQLite ignores row locks).
+        self.check(*GOOD)
+        events = []
+        lock, check = QuerySet.select_for_update, views_import.check_rows
+
+        def spy_lock(qs, *args, **kwargs):
+            events.append(qs.model)
+            return lock(qs, *args, **kwargs)
+
+        def spy_check(*args):
+            events.append('check')
+            return check(*args)
+
+        with patch.object(QuerySet, 'select_for_update', spy_lock), \
+                patch.object(views_import, 'check_rows', spy_check):
+            self.confirm()
+        self.assertEqual(events[:2], [Tenant, 'check'])
 
     def test_file_errors_shown(self):
         response = self.client.post(
@@ -225,6 +263,13 @@ class ImportStoreTests(ImportTestCase):
         for token in ('', None, 'short', '../' * 8, '*' * 22, 'a' * 22):
             with self.subTest(token=token):
                 self.assertIsNone(import_store.open_upload(token, 't1'))
+
+    def test_an_old_subfolder_does_not_break_uploading(self):
+        self.save()
+        (Path(self.folder) / 'imports' / 'stray').mkdir()
+        self.age(25)
+        token = self.save()
+        self.assertIsNotNone(import_store.open_upload(token, 't1'))
 
     def test_old_files_expire_and_are_deleted(self):
         token = self.save()

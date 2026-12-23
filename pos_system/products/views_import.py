@@ -1,11 +1,13 @@
 """Bulk product import pages: template, upload and preview, import, rows to fix."""
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import feature_required
 from tenants.middleware import get_current_tenant_id
+from tenants.models import Tenant
 
 from .import_check import check_rows
 from .import_file import ImportFileError, read_sheet, rows_xlsx, template_xlsx
@@ -62,15 +64,21 @@ def import_check(request):
 @require_POST
 def import_confirm(request):
     data = _session_upload(request, request.POST.get('token'))
-    result = _recheck(data['token'])
-    if result is None:
-        messages.error(request, EXPIRED_MESSAGE)
-        return redirect('products:import_products')
     try:
-        created, categories = import_rows(result)
+        with transaction.atomic():
+            # One import per store at a time: a resent confirm waits here, then
+            # sees the first one's products and skips them.
+            list(Tenant.objects.select_for_update(no_key=True)
+                 .filter(pk=get_current_tenant_id()))
+            result = _recheck(data['token'])
+            if result is not None:
+                created, categories = import_rows(result)
     except ImportSaveError as error:
         messages.error(request, f"Nothing was imported: {error}. "
                                 "Your file wasn't changed; try again.")
+        return redirect('products:import_products')
+    if result is None:
+        messages.error(request, EXPIRED_MESSAGE)
         return redirect('products:import_products')
 
     request.session[SESSION_KEY] = data | {

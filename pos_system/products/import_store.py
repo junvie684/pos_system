@@ -42,7 +42,7 @@ def _expired(path):
 def _delete_expired(folder):
     for path in folder.iterdir():
         try:
-            if _expired(path):
+            if path.is_file() and _expired(path):
                 path.unlink()
-        except FileNotFoundError:
-            pass    # another request deleted it first
+        except OSError:
+            pass    # locked, or another request deleted it first: not this upload's problem
