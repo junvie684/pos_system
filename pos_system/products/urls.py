@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_units
+from . import views, views_import, views_units
 app_name = 'products'
 urlpatterns = [
     path('',                        views.product_list,      name='product_list'),
@@ -9,6 +9,12 @@ urlpatterns = [
     path('reactivate/<int:pk>/',    views.reactivate_product, name='reactivate_product'),
     path('batches/<int:pk>/edit/',  views.edit_batch,        name='edit_batch'),
     path('<int:product_id>/history/', views.product_sales_history, name='product_history'),
+    # Bulk import
+    path('import/',                 views_import.import_products, name='import_products'),
+    path('import/template.xlsx',    views_import.import_template, name='import_template'),
+    path('import/check/',           views_import.import_check,    name='import_check'),
+    path('import/confirm/',         views_import.import_confirm,  name='import_confirm'),
+    path('import/fix-rows.xlsx',    views_import.import_fix_rows, name='import_fix_rows'),
     # Units
     path('<int:pk>/units/',          views_units.units,       name='units'),
     path('units/<int:unit_pk>/edit/', views_units.edit_unit,  name='edit_unit'),

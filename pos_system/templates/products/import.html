@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}Import products — POS{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'products:product_list' %}" class="btn btn-ghost">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> Products
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="card rx-box">
+{% include 'partials/inventory_tabs.html' %}
+{% include 'partials/records_styles.html' %}
+{% include 'products/_import_styles.html' %}
+
+<div class="imp">
+  <h2>Import products</h2>
+
+  {% if done %}
+  <section class="imp-done" role="status">
+    <p><i class="bi bi-check-circle-fill" aria-hidden="true"></i> {{ done.created }} products imported, {{ done.categories }} new categories.</p>
+    {% if done.meanwhile %}<p>{{ done.meanwhile }} rows were skipped because they were added meanwhile.</p>{% endif %}
+    <div class="imp-actions">
+      {% if done.fix %}
+      <a class="btn btn-primary" href="{% url 'products:import_fix_rows' %}?token={{ token|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download rows to fix</a>
+      {% endif %}
+      <a class="btn btn-ghost" href="{% url 'products:product_list' %}">View products</a>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if file_error %}
+  <div class="alert alert-error" role="alert"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ file_error }}</div>
+  {% endif %}
+
+  <section>
+    <h3>1. Fill in the template</h3>
+    <p>One product per row. Name and Price are required. Delete the two example rows before you upload.</p>
+    <a class="btn btn-ghost" href="{% url 'products:import_template' %}"><i class="bi bi-download" aria-hidden="true"></i> Download template</a>
+  </section>
+
+  <section>
+    <h3>2. Upload your sheet</h3>
+    <p>.xlsx or .csv, up to 2,000 products and 5 MB. You see a preview first; nothing is saved yet.</p>
+    <form method="post" action="{% url 'products:import_check' %}" enctype="multipart/form-data" class="imp-upload">
+      {% csrf_token %}
+      <label for="imp-file" class="sr-only">Sheet to upload</label>
+      <input type="file" id="imp-file" name="file" class="form-control" accept=".xlsx,.csv" required>
+      <button type="submit" class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> Check file</button>
+    </form>
+  </section>
+</div>
+</div>
+{% endblock content %}

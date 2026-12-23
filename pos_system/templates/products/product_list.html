@@ -12,6 +12,9 @@
     <a href="?show_inactive=1{% if search %}&q={{ search|urlencode }}{% endif %}" class="btn btn-ghost" aria-label="Show inactive products">
       <i class="bi bi-eye-slash" aria-hidden="true"></i> <span class="hide-sm">Inactive</span>
     </a>
+    <a href="{% url 'products:import_products' %}" class="btn btn-ghost" aria-label="Import products">
+      <i class="bi bi-upload" aria-hidden="true"></i> <span class="hide-sm">Import products</span>
+    </a>
     <button type="button" class="btn btn-primary" onclick="resetAddForm(); openModal('modal-add');">
       <i class="bi bi-plus-lg" aria-hidden="true"></i> Add product
     </button>
@@ -225,8 +228,8 @@
 
 @media (max-width: 600px) {
   .hide-sm { display: none; }
-  .topbar-actions { flex-wrap: nowrap !important; gap: 6px !important; }
-  .topbar-actions .btn { padding: 0 12px; }
+  .topbar-actions { flex-wrap: nowrap !important; gap: 4px !important; }
+  .topbar-actions .btn { padding: 0 9px; }
 }
 @media (max-width: 760px) {
   .prod-table thead { display: none; }

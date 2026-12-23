@@ -1,0 +1,26 @@
+<style>
+  .imp { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
+  .imp h2 { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+  .imp h3 { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  .imp p { font-size: 14px; color: var(--ink-2); margin-bottom: 8px; }
+  .imp > p { margin: -8px 0 0; }
+  .imp .imp-summary { color: var(--ink); font-weight: 600; }
+  .imp-done { background: var(--green-tint); padding: 12px 14px; }
+  .imp-done p { color: #1F6B3D; font-weight: 600; }
+  .imp-actions, .imp-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .imp-upload .form-control { flex: 0 1 360px; min-width: 0; }
+  .imp-rows { list-style: none; border-top: 1px solid var(--rule); }
+  .imp-rows li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 16px; border-bottom: 1px solid var(--rule); font-size: 13.5px; overflow-wrap: anywhere; }
+  .imp-num { color: var(--ink-3); }
+  .imp-name { color: var(--ink); font-weight: 600; }
+  .imp-figs { color: var(--ink-2); text-align: right; }
+  .imp-status { grid-column: 2 / -1; color: var(--ink-3); }
+  .imp-rows .is-ready .imp-status { color: #1F6B3D; }
+  .imp-rows .is-fix .imp-status { color: var(--red-ink); }
+  .imp-rows .imp-none { display: block; color: var(--ink-3); }
+  @media (max-width: 600px) {
+    .imp-rows li { grid-template-columns: minmax(0, 1fr); }
+    .imp-figs { text-align: left; }
+    .imp-status { grid-column: auto; }
+  }
+</style>

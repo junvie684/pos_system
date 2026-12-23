@@ -208,6 +208,8 @@ STATIC_ROOT      = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 MEDIA_URL        = '/media/'
 MEDIA_ROOT       = BASE_DIR / 'media'
+# Uploaded import sheets, kept 24 hours. Never under MEDIA_ROOT: that is served.
+PRODUCT_IMPORT_DIR = BASE_DIR / 'private' / 'product-imports'
 
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},

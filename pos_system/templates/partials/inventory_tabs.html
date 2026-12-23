@@ -32,7 +32,7 @@
   </a>
   {% endif %}
   {% if user.profile.can_access_products %}
-  <a href="{% url 'products:product_list' %}" class="module-tab{% if url_name == 'product_list' %} is-on{% endif %}"{% if url_name == 'product_list' %} aria-current="page"{% endif %}>
+  <a href="{% url 'products:product_list' %}" class="module-tab{% if url_name == 'product_list' or url_name == 'import_products' or url_name == 'import_check' %} is-on{% endif %}"{% if url_name == 'product_list' %} aria-current="page"{% endif %}>
     <i class="bi bi-box-seam" aria-hidden="true"></i>Products
   </a>
   {% endif %}

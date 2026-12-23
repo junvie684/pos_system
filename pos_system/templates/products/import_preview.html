@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}Import preview — POS{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'products:product_list' %}" class="btn btn-ghost">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> Products
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="card rx-box">
+{% include 'partials/inventory_tabs.html' %}
+{% include 'partials/records_styles.html' %}
+{% include 'products/_import_styles.html' %}
+
+<div class="imp">
+  <h2>Preview: {{ filename }}</h2>
+  <p class="imp-summary">{{ result.ready|length }} ready · {{ result.skipped|length }} already in the system (skipped) · {{ result.fix|length }} need fixing · {{ result.new_categories|length }} new categories will be made</p>
+  <p>Nothing is saved yet.</p>
+
+  <div class="imp-actions">
+    {% if result.ready %}
+    <form method="post" action="{% url 'products:import_confirm' %}" id="imp-confirm">
+      {% csrf_token %}
+      <input type="hidden" name="token" value="{{ token }}">
+      <button type="submit" class="btn btn-primary">Import {{ result.ready|length }} product{{ result.ready|length|pluralize }}</button>
+    </form>
+    {% endif %}
+    {% if result.fix %}
+    <a class="btn btn-ghost" href="{% url 'products:import_fix_rows' %}?token={{ token|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download rows to fix</a>
+    {% endif %}
+    <a class="btn btn-ghost" href="{% url 'products:import_products' %}">Upload another file</a>
+  </div>
+</div>
+
+<ul class="imp-rows">
+  {% for row in rows %}
+  <li class="is-{{ row.status }}">
+    <span class="imp-num fig">Row {{ row.number }}</span>
+    <span class="imp-name">{{ row.values.name|default:"(no name)" }}</span>
+    <span class="imp-figs fig">Price {{ row.values.price|default:"—" }} · Stock {{ row.values.stock|default:"0" }}</span>
+    <span class="imp-status">{% if row.status == 'ready' %}Ready{% elif row.status == 'skipped' %}Skipped: {{ row.problem }}{% else %}Fix: {{ row.problem }}{% endif %}</span>
+  </li>
+  {% empty %}
+  <li class="imp-none">The file has no product rows.</li>
+  {% endfor %}
+</ul>
+</div>
+
+<script>
+  // One press, one import.
+  document.getElementById('imp-confirm')?.addEventListener('submit', e => {
+    e.target.querySelector('button').disabled = true;
+  });
+</script>
+{% endblock content %}

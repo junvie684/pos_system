@@ -75,7 +75,7 @@ class AccessSwitchTests(TestCase):
     databases = '__all__'   # reports also read the archive database
 
     PAGES = {
-        'can_access_products':     ['/products/'],
+        'can_access_products':     ['/products/', '/products/import/'],
         'can_access_categories':   ['/products/categories/'],
         'can_access_reports':      ['/reports/', '/reports/monthly/', '/reports/analytics/'],
         'can_access_shift_report': ['/reports/shift_report/', '/cash-drops/'],
