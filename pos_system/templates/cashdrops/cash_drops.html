@@ -7,11 +7,11 @@
   <div class="cd-field">
     <span class="cd-label">Day</span>
     <div class="cd-step">
-      <a href="?{{ prev_day_query }}" class="cd-arrow" aria-label="Previous day" title="Previous day"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+      <a href="{% url 'cashdrops:list' %}?{{ prev_day_query }}" class="cd-arrow" aria-label="Previous day" title="Previous day"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
       <label class="sr-only" for="cd-day">Day</label>
       <input type="date" id="cd-day" name="day" class="form-control fig" value="{{ selected_date }}" onchange="this.form.submit()">
       {% if is_today %}<span class="cd-arrow is-off" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>
-      {% else %}<a href="?{{ next_day_query }}" class="cd-arrow" aria-label="Next day" title="Next day"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+      {% else %}<a href="{% url 'cashdrops:list' %}?{{ next_day_query }}" class="cd-arrow" aria-label="Next day" title="Next day"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
     </div>
   </div>
   {% if is_manager %}

@@ -94,6 +94,8 @@ class CashDropPageTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.drops(), [])
         self.assertContains(resp, 'Wrong PIN.')
+        # Served from /cash-drops/add/, so the day arrows must not be relative.
+        self.assertContains(resp, 'href="/cash-drops/?day=')
         self.assertContains(resp, 'value="1500.00"')
         self.assertNotContains(resp, 'value="0000"')
         attempt = DiscountPinAttempt.all_objects.latest('pk')
