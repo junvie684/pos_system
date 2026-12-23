@@ -1,9 +1,15 @@
 """Saves the product import's ready rows: all of them, or none."""
-from django.db import transaction
+import logging
+
+from django.db import IntegrityError, transaction
 
 from .forms import ProductForm, ProductUnitForm
+from .import_check import _PACK_COLUMNS, _PRODUCT_COLUMNS, _form_reasons
 from .models import Category
 from .saving import save_product_form
+
+
+logger = logging.getLogger(__name__)
 
 
 class ImportSaveError(Exception):
@@ -18,9 +24,15 @@ def import_rows(result):
             ready = result.ready
             for row in ready:
                 _save_row(row, categories)
+    # Handled outside the atomic block, so the rollback has already happened.
+    except ImportSaveError:
+        raise
+    except IntegrityError as exc:
+        logger.exception('Product import rolled back by a database constraint')
+        raise ImportSaveError('another product or barcode changed while importing') from exc
     except Exception as exc:
-        # Raised outside the atomic block, so the rollback has already happened.
-        raise ImportSaveError(str(exc)) from exc
+        logger.exception('Product import failed while saving')
+        raise ImportSaveError('something went wrong while saving') from exc
     return len(ready), new_count
 
 
@@ -41,17 +53,17 @@ def _save_row(row, categories):
     category = categories[row.category_name.lower()] if row.category_name else ''
     # Checked again: the store may have changed since the file was checked.
     form = ProductForm(data=row.product_data | {'category': category})
-    _require_valid(form, row)
+    _require_valid(form, _PRODUCT_COLUMNS, row)
     product = save_product_form(form)
     if row.pack_data:
         pack = ProductUnitForm(data=row.pack_data, product=product)
-        _require_valid(pack, row)
+        _require_valid(pack, _PACK_COLUMNS, row)
         unit = pack.save(commit=False)      # for_receiving is off: no sibling to update
         unit.product = product
         unit.save()
 
 
-def _require_valid(form, row):
+def _require_valid(form, columns, row):
+    """Names the sheet's column headings, as the check's reasons do."""
     if not form.is_valid():
-        errors = '; '.join(f'{field}: {" ".join(messages)}' for field, messages in form.errors.items())
-        raise ImportSaveError(f'row {row.number}: {errors}')
+        raise ImportSaveError(f'row {row.number}: {"; ".join(_form_reasons(form, columns))}')

@@ -101,6 +101,13 @@ class ImportRowsTests(TestCase):
         self.assertEqual(ProductUnit.all_objects.count(), 0)
         self.assertEqual(self.categories().count(), 0)
 
+    def assertSaveFails(self, result, message, cause):
+        with self.assertLogs('products.import_save', 'ERROR'):
+            with self.assertRaises(ImportSaveError) as caught:
+                self.save(result)
+        self.assertEqual(str(caught.exception), message)
+        self.assertIsInstance(caught.exception.__cause__, cause)
+
     def test_failure_mid_import_saves_nothing(self):
         result = self.check(
             row(2, category='Snacks', stock='5', track_expiry='yes',
@@ -116,9 +123,15 @@ class ImportRowsTests(TestCase):
             return real(form)
 
         with patch('products.import_save.save_product_form', side_effect=fail_on_second):
-            with self.assertRaisesMessage(ImportSaveError, 'duplicate barcode') as caught:
-                self.save(result)
-        self.assertIsInstance(caught.exception.__cause__, IntegrityError)
+            self.assertSaveFails(
+                result, 'another product or barcode changed while importing', IntegrityError)
+        self.assertEqual(self.products().count(), 0)
+        self.assertNothingSaved()
+
+    def test_unexpected_failure_is_logged_and_not_shown(self):
+        result = self.check(row(2, category='Snacks'))
+        with patch('products.import_save.save_product_form', side_effect=KeyError('snacks')):
+            self.assertSaveFails(result, 'something went wrong while saving', KeyError)
         self.assertEqual(self.products().count(), 0)
         self.assertNothingSaved()
 
@@ -126,7 +139,8 @@ class ImportRowsTests(TestCase):
         result = self.check(row(2, category='Snacks'), row(3, barcode='222'))
         other = make_product(self.store, name='Added meanwhile')
         Product.all_objects.filter(pk=other.pk).update(barcode='222')
-        with self.assertRaisesMessage(ImportSaveError, 'row 3: '):
+        with self.assertRaisesMessage(
+                ImportSaveError, 'row 3: Barcode: That barcode is already used by Added meanwhile.'):
             self.save(result)
         self.assertEqual(self.products().count(), 1)
         self.assertNothingSaved()
@@ -136,7 +150,9 @@ class ImportRowsTests(TestCase):
                                 pack_price='400', pack_barcode='333'))
         other = make_product(self.store, name='Added meanwhile')
         Product.all_objects.filter(pk=other.pk).update(barcode='333')
-        with self.assertRaisesMessage(ImportSaveError, 'row 2: '):
+        with self.assertRaisesMessage(
+                ImportSaveError,
+                'row 2: Pack barcode: That barcode is already used by Added meanwhile.'):
             self.save(result)
         self.assertEqual(self.products().count(), 1)
         self.assertNothingSaved()
