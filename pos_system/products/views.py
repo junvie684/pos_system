@@ -115,6 +115,9 @@ def _product_json(product, form):
         'reorder_quantity': '' if product.reorder_quantity is None else product.reorder_quantity,
         'effective_level': product.effective_reorder_level,
         'barcode': product.barcode or '',
+        'earns_points': product.earns_points,
+        'is_freebie': product.is_freebie,
+        'freebie_points': '' if product.freebie_points is None else product.freebie_points,
         'is_active': product.is_active,
         'image': product.image.url if form.images_on and product.image else '',
     }

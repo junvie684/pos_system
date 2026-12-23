@@ -105,6 +105,8 @@ def split_base_unit(product, *, new_base, factor, user):
         product.reorder_quantity = after['reorder_quantity']
         product.base_unit = new_base
         product.barcode = None
+        # Its points price was for one of the old, bigger unit.
+        product.is_freebie = False
         # Saved before the new unit exists, so the barcode is only ever on one of them.
         product.save()
 

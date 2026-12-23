@@ -89,7 +89,7 @@
       </thead>
       <tbody id="product-tbody" data-max-stock="{{ max_stock }}" data-filter="{{ stock_filter }}"{% if overview %} data-profit="1"{% endif %}>
         {% for p in products %}
-        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-track="{{ p.track_batches|yesno:'1,0' }}" data-expiring-days="{{ p.expiring_soon_days|default_if_none:'' }}" data-stock="{{ p.stock }}" data-sellable="{{ p.sellable_stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
+        <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-track="{{ p.track_batches|yesno:'1,0' }}" data-expiring-days="{{ p.expiring_soon_days|default_if_none:'' }}" data-stock="{{ p.stock }}" data-sellable="{{ p.sellable_stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-earns="{{ p.earns_points|yesno:'1,0' }}" data-freebie="{{ p.is_freebie|yesno:'1,0' }}" data-freebie-points="{{ p.freebie_points|default_if_none:'' }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
           <td>
             <div class="pr-who">
               {% if images_on %}<span class="row-thumb">{% if p.image %}<img src="{{ p.image.url }}" alt="" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i>{% endif %}</span>{% endif %}
@@ -338,6 +338,17 @@
           </div>
         </div>
       </div>
+      <div style="margin-top:14px;" id="add-points-section" role="group" aria-labelledby="add-points-label">
+        <input type="hidden" id="add-points-marker" value="1">
+        <span class="form-label" id="add-points-label">Customer points</span>
+        <label class="form-check"><input type="checkbox" id="add-earns" checked> Earns points</label>
+        <label class="form-check"><input type="checkbox" id="add-freebie" onchange="syncPointsFields('add')"> Customer freebie</label>
+        <div class="form-group" id="add-freebie-points-group" style="margin:8px 0 0;max-width:260px;" hidden>
+          <label class="form-label" for="add-freebie-points">Points needed</label>
+          <input type="number" id="add-freebie-points" class="form-control fig" min="1" max="1000000" step="1" inputmode="numeric" aria-describedby="add-freebie-points-hint">
+          <span class="form-hint" id="add-freebie-points-hint">For one unit, never a pack</span>
+        </div>
+      </div>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" onclick="closeModal('modal-add')">Cancel</button>
@@ -435,6 +446,17 @@
             <label class="form-label" for="edit-expiring-days">Expiring soon (days) <span class="req">optional</span></label>
             <input type="number" id="edit-expiring-days" class="form-control fig" min="1" step="1" inputmode="numeric" placeholder="Store default">
           </div>
+        </div>
+      </div>
+      <div style="margin-top:14px;" id="edit-points-section" role="group" aria-labelledby="edit-points-label">
+        <input type="hidden" id="edit-points-marker" value="1">
+        <span class="form-label" id="edit-points-label">Customer points</span>
+        <label class="form-check"><input type="checkbox" id="edit-earns"> Earns points</label>
+        <label class="form-check"><input type="checkbox" id="edit-freebie" onchange="syncPointsFields('edit')"> Customer freebie</label>
+        <div class="form-group" id="edit-freebie-points-group" style="margin:8px 0 0;max-width:260px;" hidden>
+          <label class="form-label" for="edit-freebie-points">Points needed</label>
+          <input type="number" id="edit-freebie-points" class="form-control fig" min="1" max="1000000" step="1" inputmode="numeric" aria-describedby="edit-freebie-points-hint">
+          <span class="form-hint" id="edit-freebie-points-hint">For one unit, never a pack</span>
         </div>
       </div>
     </div>
@@ -686,12 +708,27 @@ function appendBatchFields(w, fd) {
 }
 document.getElementById('edit-stock').addEventListener('input', () => syncBatchFields('edit'));
 
+// ── Customer points ───────────────────────────────────
+function syncPointsFields(w) {
+  document.getElementById(w + '-freebie-points-group').hidden = !document.getElementById(w + '-freebie').checked;
+}
+function appendPointsFields(w, fd) {
+  fd.append('points_section', document.getElementById(w + '-points-marker').value);
+  if (document.getElementById(w + '-earns').checked) fd.append('earns_points', 'on');
+  if (document.getElementById(w + '-freebie').checked) fd.append('is_freebie', 'on');
+  fd.append('freebie_points', document.getElementById(w + '-freebie-points').value);
+}
+
 // ── Add ───────────────────────────────────────────────
 function resetAddForm() {
   ['add-name', 'add-price', 'add-cost', 'add-stock', 'add-reorder-level', 'add-reorder-quantity', 'add-barcode', 'add-category', 'add-base-unit',
    'add-opening-expiry', 'add-opening-number', 'add-expiring-days'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('add-track').checked = false;
   syncBatchFields('add');
+  document.getElementById('add-earns').checked = true;
+  document.getElementById('add-freebie').checked = false;
+  document.getElementById('add-freebie-points').value = '';
+  syncPointsFields('add');
   resetPhoto('add');
   clearModalAlert('add');
 }
@@ -711,6 +748,7 @@ async function submitAdd() {
     fd.append('reorder_level', document.getElementById('add-reorder-level').value);
     fd.append('reorder_quantity', document.getElementById('add-reorder-quantity').value);
     appendBatchFields('add', fd);
+    appendPointsFields('add', fd);
     appendPhoto('add', fd);
     const data = await postForm('/products/add/', fd);
     if (data.success) {
@@ -772,6 +810,9 @@ function setRowData(tr, p) {
   tr.dataset.reorderLevel = p.reorder_level;
   tr.dataset.reorderQuantity = p.reorder_quantity;
   tr.dataset.price = p.price;
+  tr.dataset.earns = p.earns_points ? '1' : '0';
+  tr.dataset.freebie = p.is_freebie ? '1' : '0';
+  tr.dataset.freebiePoints = p.freebie_points;
   tr.dataset.cost = p.cost || '';
   tr.dataset.image = p.image || '';
 }
@@ -816,6 +857,10 @@ function openEditModal(pk) {
   document.getElementById('edit-opening-expiry').value = '';
   document.getElementById('edit-opening-number').value = '';
   syncBatchFields('edit');
+  document.getElementById('edit-earns').checked = row.dataset.earns === '1';
+  document.getElementById('edit-freebie').checked = row.dataset.freebie === '1';
+  document.getElementById('edit-freebie-points').value = row.dataset.freebiePoints || '';
+  syncPointsFields('edit');
   resetPhoto('edit', row.dataset.image || '');
   clearModalAlert('edit');
   openModal('modal-edit');
@@ -837,6 +882,7 @@ async function submitEdit() {
     fd.append('reorder_level', document.getElementById('edit-reorder-level').value);
     fd.append('reorder_quantity', document.getElementById('edit-reorder-quantity').value);
     appendBatchFields('edit', fd);
+    appendPointsFields('edit', fd);
     fd.append('original_stock', editOriginal.stock);
     fd.append('original_cost', editOriginal.cost);
     appendPhoto('edit', fd);

@@ -3,6 +3,11 @@
 {% block page_title %}Data Management{% endblock %}
 
 {% block topbar_actions %}
+  {% if user.is_staff or user.is_superuser %}
+  <a href="{% url 'customers:points_settings' %}" class="btn btn-ghost" aria-label="Points settings">
+    <i class="bi bi-star" aria-hidden="true"></i> <span class="btn-text">Points settings</span>
+  </a>
+  {% endif %}
   <button type="button" class="btn btn-primary" onclick="resetAddForm(); openModal('modal-add')">
     <i class="bi bi-person-plus" aria-hidden="true"></i> <span class="btn-text">Add customer</span>
   </button>

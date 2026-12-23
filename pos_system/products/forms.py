@@ -5,6 +5,8 @@ from .images import images_on as store_images_on, process_upload
 from .units import barcode_in_use
 
 MAX_FACTOR = 10000
+MAX_FREEBIE_POINTS = 1000000
+POINTS_FIELDS = ('earns_points', 'is_freebie', 'freebie_points')
 
 
 class ProductForm(forms.ModelForm):
@@ -18,6 +20,25 @@ class ProductForm(forms.ModelForm):
     # opening batch when the switch goes on, or stock raised by hand). Not product fields.
     opening_expiry = forms.DateField(required=False)
     opening_batch_number = forms.CharField(max_length=60, required=False)
+    # Text, so a bad value only matters when the product is a freebie (see clean).
+    freebie_points = forms.CharField(required=False)
+
+    def clean(self):
+        cleaned = super().clean()
+        # Only Add/Edit Product sends the Customer points section. The import and receiving's
+        # quick add don't, and must leave these fields as they are.
+        if 'points_section' not in self.data:
+            for name in POINTS_FIELDS:
+                cleaned[name] = getattr(self.instance, name)
+            return cleaned
+        text = cleaned.get('freebie_points') or ''
+        points = int(text) if text.isascii() and text.isdigit() and len(text) <= 7 else None
+        if points is not None and not 1 <= points <= MAX_FREEBIE_POINTS:
+            points = None
+        cleaned['freebie_points'] = points
+        if cleaned.get('is_freebie') and points is None:
+            self.add_error('freebie_points', f'Enter the points needed (1 to {MAX_FREEBIE_POINTS}).')
+        return cleaned
 
     def clean_price(self):
         price = self.cleaned_data['price']
@@ -78,7 +99,8 @@ class ProductForm(forms.ModelForm):
     class Meta:
         model = Product
         fields = ['name', 'category', 'price', 'cost', 'stock', 'reorder_level', 'reorder_quantity', 'barcode',
-                  'base_unit', 'track_batches', 'expiring_soon_days']
+                  'base_unit', 'track_batches', 'expiring_soon_days',
+                  'earns_points', 'is_freebie', 'freebie_points']
         widgets = {
             'barcode': forms.TextInput(attrs={'placeholder': 'e.g. 123456789'}),
         }

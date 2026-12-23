@@ -70,6 +70,7 @@
 
 <div class="card" style="max-width:520px; margin-top:20px;">
   <p style="margin-bottom:12px;">Past sales, refunds, purchase orders, losses and counts of {{ product.name }} are rescaled too; money stays as it was. <strong>This can't be undone.</strong></p>
+  {% if product.is_freebie %}<p style="margin-bottom:12px; color:var(--amber-ink);">Customer freebie will be turned off. Set Points needed again for the new unit size.</p>{% endif %}
   <form method="post">
     {% csrf_token %}
     <input type="hidden" name="new_base" value="{{ new_base }}">
