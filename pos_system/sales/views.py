@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 
 from customers.models import Customer
+from customers.points import balance, record_sale_points
 from batches.models import SaleItemBatch
 from batches.queries import sellable_expression
 from batches.services import NotEnoughGoodStock, add_batch, return_to_pieces, take_for_sale
@@ -342,6 +343,12 @@ class CheckoutError(Exception):
     """A checkout problem to show the cashier. The sale transaction is rolled back."""
 
 
+FREEBIE_NO_CUSTOMER = 'Choose the customer before claiming a freebie.'
+FREEBIE_POINTS_OFF = 'Customer points are turned off for this store.'
+FREEBIE_GONE = '{name} is no longer a customer freebie. Remove it from the cart.'
+FREEBIE_SHORT = '{customer} has {balance} points; these freebies need {needed}.'
+
+
 TOP_SELLERS = 20
 
 
@@ -422,7 +429,7 @@ def _parse_lines(post):
     `base` is the base unit the cart showed (items-N-base; '' if not sent), so a base line
     built before a split (kilo -> ½ kilo) is caught.
     Client prices are ignored. Repeats of a product in the same unit are merged into
-    one line (in first-seen order).
+    one line (in first-seen order). Freebie lines are left to _parse_freebies.
     """
     merged = {}
     for i in range(_posted_count(post)):
@@ -441,6 +448,33 @@ def _parse_lines(post):
     return [(pid, unit_id, *rest) for (pid, unit_id), rest in merged.items()]
 
 
+def _parse_freebies(post):
+    """{product_id: (quantity, base shown)} from the cart's freebie lines, repeats summed.
+    A freebie is always the base unit, so unit, price and discount fields are ignored."""
+    merged = {}
+    for i in range(_posted_count(post)):
+        line = _posted_line(post, i, freebie=True)
+        if line is None:
+            continue
+        product_id, _, qty, _, base = line
+        seen_qty, seen_base = merged.get(product_id, (0, base))
+        merged[product_id] = (seen_qty + qty, seen_base if seen_base == base else MISMATCH)
+    return merged
+
+
+def _resolve_freebies(freebies, products):
+    """([(product, quantity)], ids no longer claimable as the cart showed them)."""
+    resolved, gone = [], []
+    for pid, (qty, base) in freebies.items():
+        product = products.get(pid)
+        if (product and product.is_active and product.is_freebie and product.freebie_points
+                and base == product.base_unit):
+            resolved.append((product, qty))
+        else:
+            gone.append(pid)
+    return resolved, gone
+
+
 def _posted_count(post):
     try:
         return min(int(post.get('items-TOTAL_FORMS', 0)), 1000)
@@ -448,8 +482,11 @@ def _posted_count(post):
         return 0
 
 
-def _posted_line(post, i):
-    """(product_id, unit_id, qty, factor, base) of the cart's items-i-* fields; None if unusable."""
+def _posted_line(post, i, freebie=False):
+    """(product_id, unit_id, qty, factor, base) of the cart's items-i-* fields; None if
+    unusable, or not the kind of line asked for (sold or freebie)."""
+    if (post.get(f'items-{i}-freebie') == '1') != freebie:
+        return None
     try:
         product_id = int(post.get(f'items-{i}-product', ''))
         qty = int(post.get(f'items-{i}-quantity', ''))
@@ -742,8 +779,12 @@ def _checkout(request, pending_sale=None):
         return fail('Invalid sale request. Please try again.')
 
     lines = _parse_lines(request.POST)
-    if not lines:
+    freebies = _parse_freebies(request.POST)
+    if not lines and not freebies:
         return fail('No valid items in the sale.')
+    if not lines:
+        # Nothing to pay: a P0 cash sale, whatever button was picked.
+        payment_method, split_method, reference = 'cash', '', ''
 
     customer = None
     if customer_id and str(customer_id).isdigit():
@@ -752,9 +793,14 @@ def _checkout(request, pending_sale=None):
     # Pre-check stock so the cashier sees every shortfall at once, in base units summed
     # over every line of a product (a case and loose pieces share one stock).
     # (Re-enforced under row locks + the stock >= 0 DB constraint below.)
-    product_ids = {line[0] for line in lines}
-    products = Product.objects.filter(pk__in=product_ids, is_active=True).annotate(sellable=sellable_expression()).in_bulk()
+    product_ids = {line[0] for line in lines} | set(freebies)
+    # Inactive ones are loaded too, so a refused freebie can be named and kept in the cart.
+    found = Product.objects.filter(pk__in=product_ids).annotate(sellable=sellable_expression()).in_bulk()
+    products = {pid: product for pid, product in found.items() if product.is_active}
     resolved, base_totals, bad_units = _resolve_lines(lines, products)
+    for pid, (qty, _) in freebies.items():
+        if pid in products:
+            base_totals[pid] = base_totals.get(pid, 0) + qty
     with_units = _with_units(products)
     short = {pid for pid, need in base_totals.items()
              if status == 'completed' and products[pid].sellable_stock < need}
@@ -773,11 +819,37 @@ def _checkout(request, pending_sale=None):
             line.update(_cart_unit_fields(product, unit))
         line.update(disc_raws.get(_line_key(product, unit), {}))
         cart.append(line)
+    for pid, (qty, _) in freebies.items():
+        product = found.get(pid)
+        if product is None:
+            continue
+        cart.append({
+            'product_id': str(pid),
+            'name': product.name,
+            'quantity': qty,
+            'unit_price': 0,
+            'stock': product.sellable_stock,
+            'has_error': pid in short,
+            'base_name': product.base_unit,
+            'freebie': True,
+            'points': product.freebie_points or 0,
+        })
+
+    store = Tenant.objects.get(pk=get_current_tenant_id())
+    if freebies:
+        if customer is None:
+            return fail(FREEBIE_NO_CUSTOMER, cart)
+        if not store.points_enabled:
+            return fail(FREEBIE_POINTS_OFF, cart)
+        gone = _resolve_freebies(freebies, found)[1]
+        if gone:
+            name = found[gone[0]].name if gone[0] in found else 'A product'
+            return fail(FREEBIE_GONE.format(name=name), cart)
 
     if bad_units:
         return fail(UNAVAILABLE, cart)
 
-    off = Tenant.objects.get(pk=get_current_tenant_id()).disabled_payment_methods
+    off = store.disabled_payment_methods
     refused = next((m for m in (payment_method, split_method) if m in off), None)
     if refused:
         # The platform admin switched it off, perhaps after this till was opened.
@@ -829,6 +901,8 @@ def _checkout(request, pending_sale=None):
                     sale.created_at = timezone.now()
 
             sale.customer = customer
+            sale.points_rate = (store.peso_per_point
+                                if status == 'completed' and store.points_enabled and customer else None)
             sale.status = status
             sale.payment_method = payment_method
             # The store's tax as it stands now; a held sale gets it again when completed.
@@ -836,6 +910,12 @@ def _checkout(request, pending_sale=None):
                 'tax_type', 'vat_rate').get(pk=get_current_tenant_id())
             if idempotency_key:
                 sale.idempotency_key = idempotency_key  # unique: a concurrent duplicate fails here
+
+            # Before any product lock, so two terminals can't spend the same points.
+            # no_key: other sales to this customer only reference the row (their foreign
+            # key check), so this mustn't block them or they could deadlock with us.
+            if freebies and status == 'completed':
+                Customer.objects.select_for_update(no_key=True).get(pk=customer.pk)
             sale.save()
 
             # Lock every product in pk order (two checkouts sharing products can't
@@ -849,6 +929,17 @@ def _checkout(request, pending_sale=None):
             resolved, base_totals, bad_units = _resolve_lines(lines, locked)
             if bad_units:
                 raise CheckoutError(UNAVAILABLE)
+            free, gone = _resolve_freebies(freebies, locked)
+            if gone:
+                raise CheckoutError(FREEBIE_GONE.format(name=locked[gone[0]].name))
+            for product, qty in free:
+                base_totals[product.pk] = base_totals.get(product.pk, 0) + qty
+            if free and status == 'completed':
+                needed = sum(product.freebie_points * qty for product, qty in free)
+                have = balance(customer)  # read under the customer lock
+                if have < needed:
+                    raise CheckoutError(FREEBIE_SHORT.format(customer=customer.name,
+                                                             balance=have, needed=needed))
             taken = {}  # product pk -> [(batch, base quantity), ...] the till took
             if status == 'completed':
                 for pid in sorted(base_totals):
@@ -879,11 +970,19 @@ def _checkout(request, pending_sale=None):
                     unit_name=unit.name if unit else product.base_unit,
                     unit_factor=factor, base_quantity=qty * factor, unit_price=price,
                     unit_cost=None if product.cost is None else round(product.cost * factor, 2),
-                    discount=discount,
+                    discount=discount, earns_points=product.earns_points,
                 ))
-            _record_batch_pieces(items, taken)
             _record_discounts(sale, items, disc_inputs, sale_input, computed,
                               given_by=request.user, approved_by=approver)
+            # Freebies come after the discounts, so none can touch them.
+            for product, qty in free:
+                items.append(SaleItem.objects.create(
+                    sale=sale, product=product, quantity=qty, unit_name=product.base_unit,
+                    unit_factor=1, base_quantity=qty, unit_price=Decimal('0.00'),
+                    unit_cost=None if product.cost is None else round(product.cost, 2),
+                    points_used=product.freebie_points * qty, earns_points=False,
+                ))
+            _record_batch_pieces(items, taken)  # once, over every line that took stock
             total = gross - computed.total
 
             _settle_payment(sale, status, payment_method, tendered_raw, reference, total,
@@ -891,6 +990,8 @@ def _checkout(request, pending_sale=None):
             if status == 'completed':
                 sale.assign_or_number()
             sale.save()
+            if status == 'completed' and customer:
+                record_sale_points(sale, items, customer, sale.points_rate, request.user)
 
     except CheckoutError as exc:
         return fail(str(exc), cart)
@@ -1033,6 +1134,23 @@ def resume_sale(request, pk):
     with_units = _with_units({item.product_id for item in items})
     for item in items:
         product, unit = item.product, item.unit
+        if item.points_used:  # a freebie line
+            # unit_factor > 1: a unit split moved it off the base unit.
+            if not (product.is_active and product.is_freebie) or item.unit_factor > 1:
+                pending_removed.append(f'{product.name} (freebie)')
+                continue
+            pending_cart.append({
+                'product_id': str(product.pk),
+                'name': product.name,
+                'unit_price': 0,
+                'quantity': item.quantity,
+                'stock': product.sellable_stock,
+                'price_changed': False,
+                'base_name': product.base_unit,
+                'freebie': True,
+                'points': product.freebie_points,
+            })
+            continue
         if not product.is_active:
             pending_removed.append(product.name)
             continue

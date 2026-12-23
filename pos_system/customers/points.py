@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.db.models import Sum
 
-from .models import PointsEntry
+from .models import CLAIMED, EARNED, PointsEntry
 
 # The callers pass customers they already loaded for the current store, so these
 # queries filter by customer and use the unscoped manager.
@@ -51,3 +51,13 @@ def add_entry(customer, points, kind, *, user=None, sale=None, reason=''):
         created_by=user,
         created_by_name=user.get_username() if user else '',
     )
+
+
+def record_sale_points(sale, items, customer, rate, user):
+    """Write a completed sale's entries: what its lines earned at `rate`, and what its
+    freebies used. Returns (earned, used)."""
+    earned = points_for(earning_amount(items), rate)
+    used = sum(item.points_used for item in items)
+    add_entry(customer, earned, EARNED, user=user, sale=sale)
+    add_entry(customer, -used, CLAIMED, user=user, sale=sale)
+    return earned, used
