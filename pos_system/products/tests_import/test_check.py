@@ -155,8 +155,10 @@ class CheckRowsTests(TestCase):
                         pack_barcode='999000111')
         self.assertEqual(pack.reasons, [message])
 
-    def test_other_store_pack_barcode_is_fix(self):
+    def test_other_store_pack_barcode_on_a_pack_is_fine(self):
         theirs = Product.all_objects.get(barcode='999000111')
         ProductUnit.all_objects.create(tenant_id=self.other.id, product=theirs, name='box',
                                        factor=6, price=10, barcode='BOX-9')
-        self.assertFix(self.one(barcode='BOX-9'), 'barcode BOX-9 is already in use')
+        self.assertEqual(self.one(barcode='BOX-9').status, 'ready')
+        pack = self.one(pack_name='case', pack_size='6', pack_price='50', pack_barcode='BOX-9')
+        self.assertEqual(pack.status, 'ready')

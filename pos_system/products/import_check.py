@@ -116,10 +116,6 @@ def _product_data(cells):
 def _product_reasons(checked, cells):
     form = ProductForm(data=checked.product_data)
     reasons = _form_reasons(form, _PRODUCT_COLUMNS)
-    # The Add Product page refuses a negative price in the browser (min="0").
-    price = form.cleaned_data.get('price')
-    if price is not None and price < 0:
-        reasons.append('Price: Price cannot be negative.')
     # The category never goes through the form, so its length is checked here.
     try:
         Category._meta.get_field('name').run_validators(cells['category'])
@@ -187,21 +183,19 @@ def _check_in_file(rows):
     for row in rows:
         for code in _codes(row):
             twin = other(by_code[code], row.number)
-            if twin:
+            if twin is not None:
                 row.reasons.append(f'barcode {code} is on row {twin} too')
         twin = other(by_name.get(_name(row), []), row.number)
-        if twin:
+        if twin is not None:
             row.reasons.append(f'the same name is on row {twin} too')
 
 
 def _check_other_stores(rows, tenant_id):
     """Product.barcode is unique across all stores; the forms only see this one."""
     codes = {code for row in rows for code in _codes(row)}
-    taken = set()
-    for model in (Product, ProductUnit):
-        taken.update(model.all_objects.filter(barcode__in=codes)
-                     .exclude(tenant_id=tenant_id)
-                     .values_list('barcode', flat=True))
+    # Only products: unit barcodes carry no database-wide unique constraint.
+    taken = set(Product.all_objects.filter(barcode__in=codes).exclude(tenant_id=tenant_id)
+                .values_list('barcode', flat=True))
     for row in rows:
         row.reasons += [f'barcode {code} is already in use; leave it blank or use another'
                         for code in _codes(row) if code in taken]

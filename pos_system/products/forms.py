@@ -19,6 +19,12 @@ class ProductForm(forms.ModelForm):
     opening_expiry = forms.DateField(required=False)
     opening_batch_number = forms.CharField(max_length=60, required=False)
 
+    def clean_price(self):
+        price = self.cleaned_data['price']
+        if price < 0:
+            raise forms.ValidationError('Price cannot be negative.')
+        return price
+
     def clean_expiring_soon_days(self):
         days = self.cleaned_data.get('expiring_soon_days')
         if days is not None and days < 1:

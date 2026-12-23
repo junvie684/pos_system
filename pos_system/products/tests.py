@@ -57,6 +57,12 @@ class ProductCostTests(TestCase):
         self.assertFalse(data['success'])
         self.assertIn('cost', data['errors'])
 
+    def test_negative_price_is_refused(self):
+        data = self.post('/products/add/', price='-1')
+        self.assertFalse(data['success'])
+        self.assertEqual(data['errors']['price'][0]['message'], 'Price cannot be negative.')
+        self.assertFalse(Product.all_objects.exists())
+
     def test_list_shows_the_cost_column(self):
         product = make_product(self.tenant, name='Soap')
         Product.all_objects.filter(pk=product.pk).update(cost=Decimal('31.25'))
