@@ -94,11 +94,12 @@ class ProductUnitForm(forms.ModelForm):
         name = self.cleaned_data['name'].strip()
         if name.lower() == self.product.base_unit.lower():
             raise forms.ValidationError(f'That is already the base unit ({self.product.base_unit}).')
-        clash = ProductUnit.all_objects.filter(product=self.product, name__iexact=name)
-        if self.instance.pk:
-            clash = clash.exclude(pk=self.instance.pk)
-        if clash.exists():
-            raise forms.ValidationError('This product already has a unit with that name.')
+        if self.product.pk:     # a product not saved yet (the import) has no units
+            clash = ProductUnit.all_objects.filter(product=self.product, name__iexact=name)
+            if self.instance.pk:
+                clash = clash.exclude(pk=self.instance.pk)
+            if clash.exists():
+                raise forms.ValidationError('This product already has a unit with that name.')
         return name
 
     def clean_factor(self):
