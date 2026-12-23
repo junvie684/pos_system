@@ -106,6 +106,16 @@
       </select>
     </div>
 
+    {% if points_on %}
+    <!-- Customer points: shown once a customer is picked. -->
+    <div class="cart-points" id="cart-points" hidden>
+      <span><b class="fig" id="points-balance"></b> <span id="points-word">points</span></span>
+      <button type="button" class="btn btn-ghost" id="claim-freebie-btn" onclick="openFreebiePicker()">
+        <i class="bi bi-gift" aria-hidden="true"></i> Claim freebie
+      </button>
+    </div>
+    {% endif %}
+
     <div class="sheet" id="cart-items" aria-label="Items in the current sale"></div>
     <span class="sr-only" id="cart-status" role="status" aria-live="polite"></span>
 
@@ -352,6 +362,13 @@
 .cart-customer { position: relative; }
 .cart-customer > .bi { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ink-2); pointer-events: none; }
 .cart-customer .cart-select { padding-left: 36px; height: 40px; }
+.cart-points { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.cart-points[hidden] { display: none; }
+.cart-points b { font-size: 17px; color: var(--ink); }
+.cart-points .negative, .cart-points .negative b { color: var(--red); }
+.cart-points .btn { min-height: 36px; }
+@media (pointer: coarse) { .cart-points .btn { min-height: 44px; } }
+.freebie-badge { display: inline-block; margin-top: 3px; padding: 1px 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--carbon-rule); font-family: var(--font-ui); font-size: 11.5px; font-weight: 700; color: var(--ink-2); }
 .cart-head { display: flex; justify-content: space-between; align-items: flex-start; }
 .cart-head h2 { font-size: 20px; font-weight: 800; line-height: 1.2; }
 .cart-reference { display: flex; align-items: center; gap: 7px; margin-top: 3px; }
@@ -529,6 +546,16 @@
 .up-price { grid-column: 2; grid-row: 1 / span 2; font-family: var(--font-fig); font-size: 17px; font-weight: 700; }
 </style>
 
+{% if points_on %}
+<dialog class="unit-picker" id="freebie-picker" aria-labelledby="freebie-picker-title">
+  <form method="dialog">
+    <h2 id="freebie-picker-title">Claim a freebie</h2>
+    <div class="up-options" id="freebie-picker-options"></div>
+    <button type="submit" class="btn btn-ghost" value="cancel">Cancel</button>
+  </form>
+</dialog>
+{% endif %}
+
 <!-- Discount panel: one panel for a cart line or the whole sale. The store's limits
      ride on it so the till can say before Pay whether a manager's PIN is needed. -->
 <dialog class="unit-picker disc-panel" id="discount-panel" aria-labelledby="discount-panel-title" aria-describedby="discount-panel-sub"
@@ -639,6 +666,9 @@
 {% if pending_sale %}{{ pending_cart|json_script:"pending-cart" }}{{ pending_removed|json_script:"pending-removed" }}{% endif %}
 {{ product_api_url|json_script:"product-api-url" }}
 {{ method_labels|json_script:"method-labels" }}
+{{ points_on|json_script:"points-on" }}
+{{ freebies|json_script:"freebies-data" }}
+{{ customer_points|json_script:"customer-points-data" }}
 <script>
 // ── Helpers ─────────────────────────────────────────────────────────────────
 const peso = n => '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -924,10 +954,48 @@ function baseInCart(id, exceptKey) {
     n + (cart[k].id === id && k !== exceptKey ? cart[k].qty * cart[k].factor : 0), 0);
 }
 
-// The most of this line the stock allows next to the product's other lines.
+// ── Customer points ──
+const POINTS_ON = JSON.parse(document.getElementById('points-on').textContent);
+const FREEBIES = JSON.parse(document.getElementById('freebies-data').textContent);
+const CUSTOMER_POINTS = JSON.parse(document.getElementById('customer-points-data').textContent);
+const customerSelect = document.getElementById('customer-select');
+const customerBalance = () => CUSTOMER_POINTS[customerSelect.value] || 0;
+
+// Points the cart's freebie lines use, leaving out line `exceptKey`.
+function claimedPoints(exceptKey) {
+  return Object.keys(cart).reduce((n, k) =>
+    n + (cart[k].freebie && k !== exceptKey ? cart[k].points * cart[k].qty : 0), 0);
+}
+
+// The most of this freebie line the balance allows next to the other freebies.
+function pointsMax(key) {
+  const each = cart[key].points;
+  return each > 0 ? Math.max(0, Math.floor((customerBalance() - claimedPoints(key)) / each)) : 0;
+}
+
+// A freebie line: always the base unit at no charge, paid for in points.
+function freebieLine(id, name, points, qty, stock, baseName, hasError) {
+  return {
+    key: 'f' + id, id: String(id), name, qty, stock, hasError, baseName,
+    freebie: true, points, price: 0, factor: 1, unit: null, unitName: '', baseUnit: ''
+  };
+}
+
+// The most of this line the stock allows next to the product's other lines (and, for a
+// freebie, the points allow).
 function lineMax(key) {
   const item = cart[key];
-  return Math.max(0, Math.floor((item.stock - baseInCart(item.id, key)) / item.factor));
+  const stockMax = Math.max(0, Math.floor((item.stock - baseInCart(item.id, key)) / item.factor));
+  return item.freebie ? Math.min(stockMax, pointsMax(key)) : stockMax;
+}
+
+// Why the line can't go higher.
+function limitMessage(key) {
+  const item = cart[key];
+  if (item.freebie && pointsMax(key) < item.stock - baseInCart(item.id, key)) {
+    return 'Not enough points for more ' + item.name;
+  }
+  return 'Only ' + stockText(item) + ' of ' + item.name + ' in stock';
 }
 
 // "10" for a plain product; "50 pieces" for one sold in units.
@@ -1013,6 +1081,70 @@ function pickUnit(u) {
 
 unitPicker.addEventListener('close', () => { picking = null; refocusScan(); });
 
+// ── Freebie picker: the balance buys one of a freebie at a time ──
+const freebiePicker = document.getElementById('freebie-picker');
+
+// The balance beside the customer picker; nothing for a walk-in.
+function renderCustomerPoints() {
+  const row = document.getElementById('cart-points');
+  if (!row) return;   // points are off
+  row.hidden = !customerSelect.value;
+  const points = customerBalance();
+  document.getElementById('points-balance').textContent = points.toLocaleString('en-PH');
+  document.getElementById('points-word').textContent = Math.abs(points) === 1 ? 'point' : 'points';
+  row.firstElementChild.classList.toggle('negative', points < 0);
+}
+
+function openFreebiePicker() {
+  if (!POINTS_ON || !customerSelect.value) return;
+  const left = customerBalance() - claimedPoints();
+  const list = document.getElementById('freebie-picker-options');
+  list.innerHTML = FREEBIES.map(f => {
+    const why = f.stock - baseInCart(String(f.id)) < 1 ? 'Out of stock' : f.points > left ? 'Not enough points' : '';
+    return '<button type="button" class="up-option"' + (why ? ' disabled' : '') + '>'
+      +   '<span class="up-name">' + esc(f.name) + '</span>'
+      +   (why ? '<span class="up-hint">' + why + '</span>' : '')
+      +   '<span class="up-price fig">' + f.points + ' pts</span>'
+      + '</button>';
+  }).join('') || '<p class="up-hint">No freebies are set up yet.</p>';
+  list.querySelectorAll('.up-option').forEach((b, i) => b.addEventListener('click', () => claimFreebie(FREEBIES[i])));
+  freebiePicker.showModal();
+  const first = list.querySelector('.up-option:not(:disabled)');
+  if (first) first.focus();
+}
+
+function claimFreebie(f) {
+  freebiePicker.close();
+  const key = 'f' + f.id;
+  if (cart[key]) {
+    cart[key].qty += 1;
+  } else {
+    cart[key] = freebieLine(f.id, f.name, f.points, 1, f.stock, f.base, false);
+    cartOrder.push(key);
+  }
+  lastAddedId = key;
+  renderCart();
+  setScannerMsg('Added freebie: ' + f.name, 'ok');
+}
+
+if (freebiePicker) freebiePicker.addEventListener('close', () => refocusScan());
+
+// Points are one customer's: another customer (or walk-in) can't keep the freebies.
+// Returns whether there were any.
+function removeFreebies() {
+  const keys = Object.keys(cart).filter(k => cart[k].freebie);
+  keys.forEach(k => { const id = cart[k].id; delete cart[k]; clearShort(id); });
+  return keys.length > 0;
+}
+
+function onCustomerChange() {
+  if (!removeFreebies()) { renderCustomerPoints(); saveDraft(); return; }
+  renderCart();
+  const notice = 'Freebies removed: the customer changed.';
+  document.getElementById('cart-status').textContent = notice;
+  showToast(notice, 'warn');
+}
+
 // ── Discounts ───────────────────────────────────────────────────────────────
 // A line's discount is item.disc, the whole sale's is saleDisc: { kind: 'amount' |
 // 'percent', value: what the cashier typed, reason, note }. The math mirrors
@@ -1077,9 +1209,11 @@ function computeDiscounts() {
   const st = { gross: 0, own: {}, shown: {}, errors: {}, sale: 0, saleShown: null, saleError: '' };
   let lineOff = 0;
   orderedIds().forEach(k => {
-    const item = cart[k], g = lineGross(item);
-    st.gross += g;
+    const item = cart[k];
     st.own[k] = 0;
+    if (item.freebie) return;   // no charge: nothing to discount, no part in the limits
+    const g = lineGross(item);
+    st.gross += g;
     if (!item.disc) return;
     const err = discError(item.disc);
     if (err) { st.errors[k] = err; return; }
@@ -1106,6 +1240,7 @@ function computeDiscounts() {
   return st;
 }
 
+const hasPricedLines = () => Object.values(cart).some(item => !item.freebie);
 const hasDiscounts = () => !!saleDisc || Object.values(cart).some(item => item.disc);
 // Pay is blocked while a discount is wrong, or over the limit with nobody to approve it.
 const discBlocksPay = () => discState.blocked || (discState.needsApproval && !HAS_APPROVERS);
@@ -1128,7 +1263,7 @@ const readPanel = () => ({ kind: panelKind(), value: dpValue.value.trim(), reaso
                            note: dpReason.value === 'other' ? dpNote.value.trim() : '' });
 
 function openDiscountPanel(key) {
-  if (key ? !cart[key] : !Object.keys(cart).length) return;
+  if (key ? !cart[key] || cart[key].freebie : !hasPricedLines()) return;
   discTarget = key;
   const cur = key ? cart[key].disc : saleDisc;
   const st = computeDiscounts();
@@ -1276,7 +1411,9 @@ function setQty(id, value) {
   if (n === 0) { delete cart[id]; clearShort(item.id); renderCart(); return; }
   const max = lineMax(id);
   if (n > max) {
-    showToast('Only ' + stockText(item) + ' of ' + item.name + ' in stock', 'warn');
+    showToast(limitMessage(id), 'warn');
+    // A freebie with no room at all keeps its quantity; the server says what's short.
+    if (item.freebie && max < 1) { renderCart(); return; }
     n = max;
   }
   item.qty = n;
@@ -1293,7 +1430,7 @@ function changeQty(id, delta) {
   const item = cart[id];
   if (!item) return;
   if (delta > 0 && item.qty >= lineMax(id)) {
-    showToast('Only ' + stockText(item) + ' of ' + item.name + ' in stock', 'warn');
+    showToast(limitMessage(id), 'warn');
     return;
   }
   item.qty += delta;
@@ -1307,7 +1444,8 @@ function renderCart() {
   const container = document.getElementById('cart-items');
   const keys = orderedIds();
   let totalItems = 0;
-  if (keys.length === 0) saleDisc = null;   // an emptied cart starts the next sale clean
+  if (!hasPricedLines()) saleDisc = null;   // an emptied cart starts the next sale clean
+  renderCustomerPoints();
   // Quantities may have changed: a discount bigger than its line turns red and blocks Pay.
   discState = computeDiscounts();
   const total = discState.net / 100;
@@ -1323,6 +1461,10 @@ function renderCart() {
       const err = item.hasError ? '<span class="line-err">Only ' + esc(stockText(item)) + ' in stock. Lower the quantity.</span>' : '';
       // Products sold in units name the line's unit: "Case (24) · ₱500.00 each".
       const unit = item.unitName ? esc(item.unitName) + (item.factor > 1 ? ' (' + item.factor + ')' : '') + ' · ' : '';
+      // A freebie shows the points it uses where a sold line shows its price.
+      const priceNote = item.freebie
+        ? '<span class="line-unit"><span class="freebie-badge">Freebie · ' + item.points * item.qty + ' pts</span></span>'
+        : '<span class="line-unit">' + unit + peso(item.price) + ' each</span>';
       const label = esc(item.name + (item.unitName ? ', ' + item.unitName : ''));
       // "Less: Damaged item −₱5.00" under a discounted line; red with the reason when it can't apply.
       const discErr = discState.errors[id];
@@ -1331,11 +1473,11 @@ function renderCart() {
         ? '<span class="line-less' + (discErr ? ' bad' : '') + '">Less: ' + esc(discLabel(item.disc)) + (off != null ? ' −' + centsText(off) : '') + '</span>'
           + (discErr ? '<span class="line-err">' + esc(discErr) + '</span>' : '')
         : '';
-      const discBtn = '<button type="button" class="line-disc-btn" onclick="openDiscountPanel(\'' + esc(id) + '\')" aria-label="'
+      const discBtn = item.freebie ? '' : '<button type="button" class="line-disc-btn" onclick="openDiscountPanel(\'' + esc(id) + '\')" aria-label="'
         + (item.disc ? 'Change discount on ' : 'Discount ') + label + '"><i class="bi bi-tag" aria-hidden="true"></i>'
         + (item.disc ? 'Change discount' : 'Discount') + '</button>';
       html += '<div class="line' + (item.hasError || discErr ? ' has-error' : '') + (id === lastAddedId ? ' is-new' : '') + '" data-id="' + esc(id) + '">'
-        + '<div class="line-name">' + esc(item.name) + '<span class="line-unit">' + unit + peso(item.price) + ' each</span>' + less + err + discBtn + '</div>'
+        + '<div class="line-name">' + esc(item.name) + priceNote + less + err + discBtn + '</div>'
         + '<div class="stepper">'
         +   '<button type="button" class="qty-btn" onclick="changeQty(\'' + esc(id) + '\',-1)" aria-label="One less ' + label + '"><i class="bi bi-dash"></i></button>'
         +   '<input type="number" class="qty" inputmode="numeric" min="0" max="' + lineMax(id) + '" step="1" value="' + item.qty + '"'
@@ -1391,7 +1533,7 @@ function renderDiscountSums(totalItems) {
   flag.className = 'disc-flag' + (tone ? ' ' + tone : '');
   flag.textContent = msg;
   const btn = document.getElementById('disc-sale-btn');
-  btn.disabled = totalItems === 0;
+  btn.disabled = !hasPricedLines();
   btn.lastChild.textContent = saleDisc ? ' Change sale discount' : ' Discount sale';
 }
 
@@ -1561,8 +1703,14 @@ function buildItemFields(withDiscounts) {
   Object.values(cart).forEach(item => {
     if (withDiscounts && item.disc) html += discFields('items-' + i + '-', item.disc);
     html += '<input type="hidden" name="items-' + i + '-product" value="' + esc(item.id) + '">'
-          + '<input type="hidden" name="items-' + i + '-quantity" value="' + item.qty + '">'
-          + '<input type="hidden" name="items-' + i + '-unit" value="' + esc(item.unit || '') + '">'
+          + '<input type="hidden" name="items-' + i + '-quantity" value="' + item.qty + '">';
+    if (item.freebie) {
+      html += '<input type="hidden" name="items-' + i + '-freebie" value="1">'
+            + '<input type="hidden" name="items-' + i + '-base" value="' + esc(item.baseName || '') + '">';
+      i++;
+      return;
+    }
+    html += '<input type="hidden" name="items-' + i + '-unit" value="' + esc(item.unit || '') + '">'
           // The size the cart showed: the server refuses the line if the unit changed since.
           + (item.unit ? '<input type="hidden" name="items-' + i + '-factor" value="' + item.factor + '">' : '')
           // The base unit the cart showed: a base line is refused if the base changed since.
@@ -1584,6 +1732,8 @@ function completeSale() {
   const paymentMethod = document.getElementById('payment-method-select').value;
   const tendered = parseFloat(document.getElementById('cash-tendered').value) || 0;
   const referenceNumber = document.getElementById('reference-number-input').value.trim();
+
+  if (!hasPricedLines()) { submitSale(); return; }   // freebies only: the server records a ₱0 cash sale
 
   if (paymentMethod === 'split') {
     // Same order and wording as the server's checks.
@@ -1731,6 +1881,9 @@ renderCart();
 // A cart line from the server (held sale or failed checkout); unit fields only
 // come for products sold in units.
 function serverLine(item, stock, hasError) {
+  if (item.freebie) {
+    return freebieLine(item.product_id, item.name, item.points, item.quantity, stock, item.base_name || '', hasError);
+  }
   const key = lineKey(String(item.product_id), item.unit_id);
   return {
     key, id: String(item.product_id), name: item.name, price: item.unit_price,
@@ -1841,6 +1994,14 @@ function serverDiscount(raw) {
   (draft.order || Object.keys(draft.cart)).forEach(key => {
     const line = draft.cart[key];
     if (!line || cart[key]) return;
+    if (line.freebie) {
+      // Still on offer? Today's points and stock, and still no price.
+      const f = FREEBIES.find(f => String(f.id) === line.id);
+      if (!f) { dropped.push(line.name + ' (freebie)'); return; }
+      cart[key] = freebieLine(f.id, f.name, f.points, line.qty, f.stock, line.baseName, false);
+      cartOrder.push(key);
+      return;
+    }
     const card = document.querySelector('.product-card[data-id="' + line.id + '"]');
     const unit = card && line.unit ? cardUnits(card).find(u => String(u.id) === String(line.unit)) : null;
     if (!card || (line.unit && !unit)) { dropped.push(line.name); return; }
@@ -1857,6 +2018,7 @@ function serverDiscount(raw) {
   saleDisc = draft.saleDisc || null;
   const customer = document.getElementById('customer-select');
   if ([...customer.options].some(o => o.value === draft.customer)) customer.value = draft.customer;
+  if (!customer.value) removeFreebies();   // the draft's customer is gone
   document.getElementById('payment-method-select').value = draft.payment || 'cash';
   document.getElementById('reference-number-input').value = draft.reference || '';
   onPaymentMethodChange();
@@ -1874,7 +2036,7 @@ function serverDiscount(raw) {
 {% endif %}
 draftReady = true;
 saveDraft();
-document.getElementById('customer-select').addEventListener('change', saveDraft);
+customerSelect.addEventListener('change', onCustomerChange);
 document.getElementById('reference-number-input').addEventListener('input', saveDraft);
 </script>
 

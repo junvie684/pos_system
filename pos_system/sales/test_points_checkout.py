@@ -1,4 +1,6 @@
-"""Checkout earns points and gives freebies."""
+"""Checkout earns points and gives freebies, and the till's data for claiming them."""
+import json
+import re
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
@@ -276,3 +278,51 @@ class PointsCheckoutTests(TestCase):
         self.change(self.mug, is_freebie=True, is_active=True)
         SaleItem.all_objects.filter(points_used__gt=0).update(unit_factor=2)  # moved by a split
         self.assertEqual(self.client.get(url).context['pending_removed'], ['Mug (freebie)'])
+
+    # ── the till's data ──
+    def pos_context(self):
+        return self.client.get('/new/').context
+
+    def json_data(self, response, element_id):
+        found = re.search(rf'<script id="{element_id}" type="application/json">(.*?)</script>',
+                          response.content.decode(), re.S)
+        return json.loads(found.group(1))
+
+    def test_pos_context_points_off_has_no_freebies(self):
+        self.give(60)
+        Tenant.objects.filter(pk=self.store.pk).update(points_enabled=False)
+        context = self.pos_context()
+        self.assertEqual(
+            (context['points_on'], context['freebies'], context['customer_points']),
+            (False, [], {}))
+        self.assertNotContains(self.client.get('/new/'), 'id="claim-freebie-btn"')
+
+    def test_pos_context_lists_freebies_and_balances(self):
+        self.give(60)
+        bea = Customer.all_objects.create(tenant_id=self.store.id, name='Bea')
+        # Cheaper in points, so it comes before the Mug; same points sort by name.
+        self.change(self.soap, is_freebie=True, freebie_points=10)
+        self.change(self.rice, is_freebie=True, freebie_points=50)
+        for name, fields in (('Off', {'is_freebie': True, 'freebie_points': 5, 'is_active': False}),
+                             ('Unticked', {'is_freebie': False, 'freebie_points': 5}),
+                             ('No points', {'is_freebie': True})):
+            self.change(make_product(self.store, name=name), **fields)
+        context = self.pos_context()
+        self.assertTrue(context['points_on'])
+        self.assertEqual(context['freebies'], [
+            {'id': p.pk, 'name': p.name, 'points': points, 'stock': stock, 'base': p.base_unit}
+            for p, points, stock in ((self.soap, 10, 20), (self.mug, 50, 5), (self.rice, 50, 20))])
+        self.assertEqual(context['customer_points'], {self.customer.pk: 60, bea.pk: 0})
+
+    def test_pos_page_renders_freebie_data(self):
+        self.give(60)
+        resp = self.client.get('/new/')
+        self.assertIs(self.json_data(resp, 'points-on'), True)
+        self.assertEqual(self.json_data(resp, 'freebies-data')[0]['name'], 'Mug')
+        self.assertEqual(self.json_data(resp, 'customer-points-data'), {str(self.customer.pk): 60})
+        self.assertContains(resp, 'id="claim-freebie-btn"')
+
+    def test_resumed_page_carries_freebie_flag(self):
+        resp = self.client.get(self.hold())
+        line = next(c for c in self.json_data(resp, 'pending-cart') if c['name'] == 'Mug')
+        self.assertEqual((line['freebie'], line['points'], line['unit_price']), (True, 50, 0))

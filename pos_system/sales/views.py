@@ -8,7 +8,7 @@ from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 
 from customers.models import Customer
-from customers.points import balance, record_sale_points
+from customers.points import balance, balances, record_sale_points
 from batches.models import SaleItemBatch
 from batches.queries import sellable_expression
 from batches.services import NotEnoughGoodStock, add_batch, return_to_pieces, take_for_sale
@@ -355,7 +355,8 @@ TOP_SELLERS = 20
 def _pos_screen_context(request):
     """Every active product for the POS tiles: the top sellers first (most sold
     first, each tagged with its rank), then everything else A to Z. Plus what the
-    till's discount panels need: the store's limits, its approvers and the reasons."""
+    till's discount panels need: the store's limits, its approvers and the reasons.
+    With points on, also the freebies on offer and each customer's balance."""
     products = list(
         Product.objects
         .filter(is_active=True)
@@ -382,9 +383,22 @@ def _pos_screen_context(request):
     top_ids = {p.pk for p in top}
     products = top + [p for p in products if p.pk not in top_ids]
     tenant = Tenant.objects.get(pk=get_current_tenant_id())
+    customers = list(Customer.objects.all())
+    freebies, customer_points = [], {}
+    if tenant.points_enabled:
+        freebies = [
+            {'id': p.pk, 'name': p.name, 'points': p.freebie_points,
+             'stock': p.sellable_stock, 'base': p.base_unit}
+            for p in sorted((p for p in products if p.is_freebie and p.freebie_points),
+                            key=lambda p: (p.freebie_points, p.name))
+        ]
+        customer_points = balances([c.pk for c in customers])
     return {
         'products': products,
-        'customers': Customer.objects.all(),
+        'customers': customers,
+        'points_on': tenant.points_enabled,
+        'freebies': freebies,
+        'customer_points': customer_points,
         'categories': Category.objects.all(),
         # Fresh per screen load; the page reloads after every finished sale.
         'idempotency_key': str(uuid.uuid4()),
