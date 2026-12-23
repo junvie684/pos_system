@@ -31,6 +31,7 @@ from accounts.models import UserProfile
 from sales.models import Sale
 from expenses.models import Expense, ExpenseCategory
 from cashdrops.models import CashDrop
+from customers.models import PointsEntry
 from sales.payments import SWITCHABLE, disabled_from_ticked
 from products.models import Product
 from receiving.models import Delivery, Supplier, SupplierReturn
@@ -501,6 +502,7 @@ def delete_store(request, tenant_id):
             Expense.all_objects.filter(tenant_id=tenant.id).delete()
             ExpenseCategory.all_objects.filter(tenant_id=tenant.id).delete()   # after their expenses (PROTECT)
             CashDrop.all_objects.filter(tenant_id=tenant.id).delete()
+            PointsEntry.all_objects.filter(tenant_id=tenant.id).delete()
             tenant.delete()
         messages.success(request, f'Store "{name}" and all its data deleted.')
         return redirect('platform_admin:dashboard')

@@ -59,6 +59,13 @@ class ArchiverTests(TestCase):
         archive_store(self.store)
         self.assertEqual(ArchivedSaleItem.all_objects.get(sale_id=sale.pk).unit_cost, Decimal('30.00'))
 
+    def test_archive_copies_points_fields(self):
+        sale = self.old_sale()
+        SaleItem.all_objects.filter(sale_id=sale.pk).update(points_used=50, earns_points=True)
+        archive_store(self.store)
+        line = ArchivedSaleItem.all_objects.get(sale_id=sale.pk)
+        self.assertEqual((line.points_used, line.earns_points), (50, True))
+
     def test_recent_and_held_sales_stay(self):
         recent = self.old_sale(days=30)
         held = self.old_sale(days=400, status='pending')

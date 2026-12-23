@@ -28,6 +28,11 @@ class Product(TenantModel):
     image = models.ImageField(upload_to='products/', blank=True, null=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Customer points: whether buying this earns points, and whether it can be
+    # claimed as a freebie for freebie_points per base unit.
+    earns_points = models.BooleanField(default=True)
+    is_freebie = models.BooleanField(default=False)
+    freebie_points = models.PositiveIntegerField(null=True, blank=True)
 
     def __str__(self): return self.name
 

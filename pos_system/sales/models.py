@@ -100,6 +100,8 @@ class Sale(SplitPaymentMixin, TenantModel):
     # its receipt. Sales from before store settings existed were 12% VAT.
     tax_type         = models.CharField(max_length=10, choices=TAX_TYPES, default=TAX_VAT)
     vat_rate         = models.DecimalField(max_digits=5, decimal_places=2, default=DEFAULT_VAT_RATE)
+    # Pesos per point this sale earned at. None: it earns nothing (points off, or no customer).
+    points_rate      = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -181,6 +183,11 @@ class SaleItem(TenantModel):
     base_quantity = models.PositiveIntegerField(default=0)
     # Pesos taken off this line, including its share of any whole-sale discount.
     discount    = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    # Customer points: what a freebie line cost in points (the whole line, so per
+    # unit is points_used // quantity), and whether this line earned, frozen when
+    # the sale was completed.
+    points_used  = models.PositiveIntegerField(db_default=0, default=0)
+    earns_points = models.BooleanField(db_default=False, default=False)
 
     def save(self, *args, **kwargs):
         if not self.base_quantity:

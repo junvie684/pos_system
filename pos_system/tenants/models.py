@@ -97,6 +97,11 @@ class Tenant(models.Model):
     receipts_enabled = models.BooleanField(default=True)
     # Batch tracking: a batch this close to its expiry date counts as "expiring soon".
     expiring_soon_days = models.PositiveIntegerField(default=30)
+    # Customer points: off = sales earn nothing and no freebies are offered.
+    # A sale earns one point per whole peso_per_point pesos of its earning products.
+    points_enabled = models.BooleanField(default=False)
+    peso_per_point = models.PositiveIntegerField(
+        default=100, validators=[MinValueValidator(1), MaxValueValidator(100000)])
 
     class Meta:
         # Remove the custom permissions list entirely.

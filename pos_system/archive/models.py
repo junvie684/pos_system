@@ -133,6 +133,8 @@ class ArchivedSaleItem(TenantModel):
     unit_name       = models.CharField(max_length=30, blank=True)
     unit_factor     = models.PositiveIntegerField(default=1)
     base_quantity   = models.PositiveIntegerField(default=0)
+    points_used     = models.PositiveIntegerField(db_default=0, default=0)   # see SaleItem
+    earns_points    = models.BooleanField(db_default=False, default=False)
     discount        = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
     @property

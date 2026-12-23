@@ -84,6 +84,8 @@ def _copy(sales):
                 unit_factor=item.unit_factor,
                 base_quantity=item.base_quantity,
                 discount=item.discount,
+                points_used=item.points_used,
+                earns_points=item.earns_points,
             ))
         for d in sale.discounts.all():
             discounts.append((ArchivedSaleDiscount(
