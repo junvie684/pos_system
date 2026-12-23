@@ -129,6 +129,19 @@ Each row gets exactly one status. The checks run in this order:
 
 Skipped rows are not errors; they are listed so the owner can see they were noticed.
 
+Further Fix reasons added during the build:
+- An Excel error value in any cell (`#N/A`, `#REF!`, `#VALUE!`, `#DIV/0!`, `#NAME?`,
+  `#NUM!`, `#NULL!`, `#SPILL!`, `#CALC!`, `#GETTING_DATA`): "<Column> has an Excel error (#N/A)".
+- A Barcode or Pack barcode that Excel shortened to scientific notation (`4.80777E+12`):
+  "<Column> was shortened by Excel (…); format the column as Text and type it again".
+- Expiry date or Batch no. filled while Track expiry isn't yes: "Expiry date needs Track
+  expiry set to yes" / "Batch no. needs Track expiry set to yes". Without this, the typed
+  data would be dropped without notice.
+- Price below ₱0.00 is now refused by `ProductForm` itself, so Add Product and Edit refuse
+  it too.
+- Only another store's **product** barcode makes a row Fix (that is the only barcode with a
+  database-wide unique constraint); another store's pack barcode is fine.
+
 Row numbers are the sheet's own row numbers. The heading is row 1, so the first
 product is row 2.
 
@@ -179,6 +192,16 @@ publicly.)*
 - A pack becomes one `ProductUnit` with `for_receiving` off, which is the Units
   page default.
 - Done message: "486 products imported, 14 new categories."
+
+## Two imports at once
+
+Import holds a per-store PostgreSQL advisory lock (`pg_advisory_xact_lock`) around the
+re-check and the save, so a resent or double-clicked Import waits, then finds every row
+Skipped and adds nothing. The lock is separate from the store row, so checkout is never
+blocked by an import. SQLite (local development) already lets one writer at a time.
+
+A confirm or fix-rows link whose token no longer matches the session (an old preview tab)
+goes back to the import page with the "upload expired" message instead of an error page.
 
 ## Who can use it
 
