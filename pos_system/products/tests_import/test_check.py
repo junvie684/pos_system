@@ -1,4 +1,6 @@
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from products.import_check import check_rows
 from products.import_file import COLUMNS, SheetRow
@@ -162,3 +164,60 @@ class CheckRowsTests(TestCase):
         self.assertEqual(self.one(barcode='BOX-9').status, 'ready')
         pack = self.one(pack_name='case', pack_size='6', pack_price='50', pack_barcode='BOX-9')
         self.assertEqual(pack.status, 'ready')
+
+    def test_expiry_date_and_batch_need_track_expiry(self):
+        date_reason = 'Expiry date needs Track expiry set to yes'
+        batch_reason = 'Batch no. needs Track expiry set to yes'
+        for word in ('', 'no'):
+            self.assertEqual(self.one(track_expiry=word, expiry_date='2027-06-30').reasons,
+                             [date_reason], word)
+        self.assertEqual(self.one(batch_number='B1').reasons, [batch_reason])
+        self.assertEqual(self.one(expiry_date='2027-06-30', batch_number='B1').reasons,
+                         [date_reason, batch_reason])
+        self.assertEqual(self.one(track_expiry='yes', expiry_date='2027-06-30',
+                                  batch_number='B1', stock='5').status, 'ready')
+
+    def test_excel_errors_are_not_data(self):
+        for value in ('#N/A', '#REF!', '#VALUE!', '#DIV/0!', '#NAME?', '#NUM!', '#NULL!',
+                      '#SPILL!', '#CALC!', '#GETTING_DATA'):
+            checked = self.one(name=value)
+            self.assertEqual((checked.status, checked.reasons),
+                             ('fix', [f'Name has an Excel error ({value})']))
+        result = self.check(row(2, category='#REF!'), row(3, barcode='#N/A'),
+                            row(4, barcode='#N/A'), row(5, price='#VALUE!'),
+                            row(6, pack_name='case', pack_size='#N/A', pack_price='5'))
+        self.assertEqual([r.reasons for r in result.rows], [
+            ['Category has an Excel error (#REF!)'],
+            ['Barcode has an Excel error (#N/A)'],
+            ['Barcode has an Excel error (#N/A)'],
+            ['Price has an Excel error (#VALUE!)'],
+            ['Pack size has an Excel error (#N/A)'],
+        ])
+        self.assertEqual({r.status for r in result.rows}, {'fix'})
+        self.assertEqual(result.new_categories, [])
+
+    def test_existing_name_still_skipped_despite_excel_error(self):
+        self.assertEqual(self.one(name='Coke Mismo 295ml', price='#N/A').status, 'skipped')
+
+    def test_name_error_is_fix_even_if_a_product_has_that_name(self):
+        make_product(self.store, name='#N/A')
+        self.assertEqual(self.one(name='#N/A').status, 'fix')
+
+    def test_barcode_shortened_by_excel(self):
+        def message(column, value):
+            return (f'{column} was shortened by Excel ({value}); '
+                    'format the column as Text and type it again')
+        result = self.check(row(2, barcode='4.80777E+12'), row(3, barcode='4.80777E+12'),
+                            row(4, pack_name='case', pack_size='6', pack_price='50',
+                                pack_barcode='5e12'))
+        self.assertEqual([r.reasons for r in result.rows], [
+            [message('Barcode', '4.80777E+12')],
+            [message('Barcode', '4.80777E+12')],
+            [message('Pack barcode', '5e12')],
+        ])
+
+    def test_store_photo_setting_is_read_once_per_check(self):
+        rows = [row(n, pack_name='case', pack_size='6', pack_price='50') for n in range(2, 52)]
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(len(self.check(*rows).ready), 50)
+        self.assertEqual(sum('product_images' in q['sql'] for q in queries.captured_queries), 1)

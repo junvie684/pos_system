@@ -8,9 +8,21 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 
 LIFETIME = 24 * 60 * 60
 _TOKEN = re.compile(r'[A-Za-z0-9_-]{16,}')
+
+
+def lock_imports_for_store(tenant_id):
+    """Makes one import per store wait for another, until the transaction ends.
+    Call inside transaction.atomic(). An advisory lock, not the store's row: a
+    sale locks that row for its number, and checkout must not wait for an import.
+    Other databases: nothing to do, SQLite already takes one writer at a time."""
+    if connection.vendor == 'postgresql':
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',
+                           [f'product-import:{tenant_id}'])
 
 
 def save_upload(upload, tenant_id):

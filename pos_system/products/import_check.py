@@ -1,11 +1,13 @@
 """The product import's row checks: which rows are ready, already in the store,
 or need fixing. Saves nothing. Field rules are Add Product's own forms."""
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError
 
 from .forms import ProductForm, ProductUnitForm
+from .images import images_on
 from .import_file import COLUMNS
 from .models import Category, Product, ProductUnit
 
@@ -17,6 +19,10 @@ _PACK_COLUMNS = {'name': 'pack_name', 'factor': 'pack_size', 'price': 'pack_pric
                  'barcode': 'pack_barcode'}
 _YES_NO = {'yes': True, 'y': True, 'true': True, '1': True,
            'no': False, 'n': False, 'false': False, '0': False, '': False}
+_EXCEL_ERRORS = {'#N/A', '#REF!', '#VALUE!', '#DIV/0!', '#NAME?', '#NUM!', '#NULL!',
+                 '#SPILL!', '#CALC!', '#GETTING_DATA'}
+# A long barcode in a number cell, as Excel writes it to CSV: 4.80777E+12.
+_SHORTENED = re.compile(r'\d+(\.\d+)?[eE]\+?\d+')
 
 
 @dataclass
@@ -59,7 +65,8 @@ def check_rows(rows, tenant_id):
     """Call inside the store's tenant context: the forms are scoped by it."""
     names = {name.strip().lower() for name in Product.objects.values_list('name', flat=True)}
     owners = _barcode_owners(tenant_id)
-    checked = [_check_row(row, names, owners) for row in rows]
+    photos = images_on(tenant_id)
+    checked = [_check_row(row, names, owners, photos) for row in rows]
     candidates = [row for row in checked if row.status != 'skipped']
     _check_in_file(candidates)
     _check_other_stores(candidates, tenant_id)
@@ -79,21 +86,35 @@ def _barcode_owners(tenant_id):
     return owners
 
 
-def _check_row(row, names, owners):
+def _check_row(row, names, owners, photos):
     cells = {key: row.values.get(key, '').strip() for key, _ in COLUMNS}
     checked = CheckedRow(row.number, row.values, 'ready', [], cells['category'],
                          _product_data(cells), None)
 
-    if cells['name'].lower() in names:
+    bad = {key: reason for key, value in cells.items() if (reason := _unreadable(key, value))}
+    # A name that is an Excel error is not a name, so it can't match a product.
+    if 'name' not in bad and cells['name'].lower() in names:
         checked.status = 'skipped'
         checked.reasons = [f'"{cells["name"]}" is already a product']
-    elif cells['barcode'] in owners:
+    elif 'name' not in bad and cells['barcode'] in owners:
         checked.status = 'skipped'
         checked.reasons = [f'That barcode is already used by {owners[cells["barcode"]]}.']
     else:
-        checked.reasons = _product_reasons(checked, cells)
-        checked.reasons += _pack_reasons(checked, cells)
+        reasons = _product_reasons(checked, cells, photos) + _pack_reasons(checked, cells)
+        # An unreadable cell is reported once, not also by the form's own rules.
+        repeats = tuple(f'{_HEADINGS[key]}{end}' for key in bad for end in (':', ' is empty'))
+        checked.reasons = list(bad.values()) + [r for r in reasons if not r.startswith(repeats)]
     return checked
+
+
+def _unreadable(key, value):
+    """Why the cell's text can't be what the owner typed, or None."""
+    if value in _EXCEL_ERRORS:
+        return f'{_HEADINGS[key]} has an Excel error ({value})'
+    if key in ('barcode', 'pack_barcode') and _SHORTENED.fullmatch(value):
+        return (f'{_HEADINGS[key]} was shortened by Excel ({value}); '
+                'format the column as Text and type it again')
+    return None
 
 
 def _product_data(cells):
@@ -113,8 +134,8 @@ def _product_data(cells):
     }
 
 
-def _product_reasons(checked, cells):
-    form = ProductForm(data=checked.product_data)
+def _product_reasons(checked, cells, photos):
+    form = ProductForm(data=checked.product_data, images_on=photos)
     reasons = _form_reasons(form, _PRODUCT_COLUMNS)
     # The category never goes through the form, so its length is checked here.
     try:
@@ -123,6 +144,10 @@ def _product_reasons(checked, cells):
         reasons.append(f'Category: {" ".join(error.messages)}')
     if cells['track_expiry'].lower() not in _YES_NO:
         reasons.append('Track expiry: use yes or no')
+    # Add Product's form ignores these for an untracked product; the sheet must not.
+    if not _YES_NO.get(cells['track_expiry'].lower()):
+        reasons += [f'{_HEADINGS[key]} needs Track expiry set to yes'
+                    for key in ('expiry_date', 'batch_number') if cells[key]]
     return reasons
 
 
@@ -161,12 +186,14 @@ def _form_reasons(form, columns):
 
 def _codes(row):
     """The row's barcodes; product and pack barcodes share one namespace."""
-    codes = (row.values.get(key, '').strip() for key in ('barcode', 'pack_barcode'))
-    return list(dict.fromkeys(code for code in codes if code))
+    codes = ((key, row.values.get(key, '').strip()) for key in ('barcode', 'pack_barcode'))
+    return list(dict.fromkeys(code for key, code in codes
+                              if code and not _unreadable(key, code)))
 
 
 def _name(row):
-    return row.values.get('name', '').strip().lower()
+    name = row.values.get('name', '').strip()
+    return '' if _unreadable('name', name) else name.lower()
 
 
 def _check_in_file(rows):

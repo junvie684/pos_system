@@ -1,7 +1,7 @@
 from django import forms
 from tenants.middleware import get_current_tenant_id
 from .models import Category, Product, ProductUnit
-from .images import images_on, process_upload
+from .images import images_on as store_images_on, process_upload
 from .units import barcode_in_use
 
 MAX_FACTOR = 10000
@@ -31,12 +31,14 @@ class ProductForm(forms.ModelForm):
             raise forms.ValidationError('Enter a whole number of 1 or more, or leave it blank.')
         return days
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, images_on=None, **kwargs):
         super().__init__(*args, **kwargs)
         # The class-level queryset is built at import time, outside any store.
         # Rebuild it per form so it is scoped to the current store.
         self.fields['category'].queryset = Category.objects.all()
-        self.images_on = images_on(get_current_tenant_id())
+        # The import passes it in, so hundreds of forms don't each query it.
+        self.images_on = (store_images_on(get_current_tenant_id())
+                          if images_on is None else images_on)
 
     def clean_photo(self):
         upload = self.cleaned_data.get('photo')

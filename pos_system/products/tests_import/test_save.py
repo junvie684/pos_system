@@ -2,8 +2,9 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from batches.models import Batch
 from products import import_save
@@ -39,6 +40,12 @@ class ImportRowsTests(TestCase):
 
     def categories(self):
         return Category.all_objects.filter(tenant_id=self.store.id)
+
+    def test_store_photo_setting_is_read_once_per_import(self):
+        result = self.check(row(2), row(3), row(4))
+        with CaptureQueriesContext(connection) as queries:
+            self.save(result)
+        self.assertEqual(sum('product_images' in q['sql'] for q in queries.captured_queries), 1)
 
     def test_imports_products_categories_and_pack(self):
         result = self.check(

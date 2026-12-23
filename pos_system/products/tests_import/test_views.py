@@ -4,18 +4,18 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db.models import QuerySet
+from django.db import connection
 from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
 from products import import_store, views_import
 from products.import_save import ImportSaveError
 from products.models import Product
-from tenants.models import Tenant
 from tenants.test_utils import make_product, make_tenant, make_user, pos_login
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -153,24 +153,19 @@ class ImportViewTests(ImportTestCase):
         self.assertContains(page, '2 rows were skipped because they were added meanwhile.')
 
     def test_confirm_locks_the_store_before_checking_again(self):
-        # Two sends of one confirm must not both pass the check (on Postgres;
-        # SQLite ignores row locks).
+        # Two sends of one confirm must not both pass the check.
         self.check(*GOOD)
         events = []
-        lock, check = QuerySet.select_for_update, views_import.check_rows
-
-        def spy_lock(qs, *args, **kwargs):
-            events.append(qs.model)
-            return lock(qs, *args, **kwargs)
+        check = views_import.check_rows
 
         def spy_check(*args):
             events.append('check')
             return check(*args)
 
-        with patch.object(QuerySet, 'select_for_update', spy_lock), \
+        with patch.object(views_import, 'lock_imports_for_store', events.append), \
                 patch.object(views_import, 'check_rows', spy_check):
             self.confirm()
-        self.assertEqual(events[:2], [Tenant, 'check'])
+        self.assertEqual(events[:2], [str(self.store.id), 'check'])
 
     def test_file_errors_shown(self):
         response = self.client.post(
@@ -185,6 +180,11 @@ class ImportViewTests(ImportTestCase):
         response = self.client.post('/products/import/check/')
         self.assertRedirects(response, '/products/import/', fetch_redirect_response=False)
 
+    def assertExpired(self, response):
+        self.assertRedirects(response, '/products/import/', fetch_redirect_response=False)
+        self.assertEqual([str(m) for m in get_messages(response.wsgi_request)][-1],
+                         views_import.EXPIRED_MESSAGE)
+
     def test_token_belongs_to_the_session(self):
         self.check(*GOOD, BAD)
         token = self.token()
@@ -193,14 +193,25 @@ class ImportViewTests(ImportTestCase):
                      make_user(other_store, 'mgr-b', role='manager')):
             client = Client()
             pos_login(client, user)
-            self.assertEqual(self.confirm(client, token).status_code, 404)
-            self.assertEqual(self.fix_rows(client, token).status_code, 404)
+            self.assertExpired(self.confirm(client, token))
+            self.assertExpired(self.fix_rows(client, token))
         self.assertFalse(Product.all_objects.exists())
 
-    def test_wrong_token_is_refused(self):
+    def test_another_store_cannot_open_the_file_even_with_its_token_in_session(self):
+        self.check(*GOOD, BAD)
+        client = Client()
+        pos_login(client, make_user(make_tenant('store-b'), 'mgr-b', role='manager'))
+        session = client.session
+        session['product_import'] = dict(self.client.session['product_import'])
+        session.save()
+        self.assertExpired(self.confirm(client, self.token()))
+        self.assertExpired(self.fix_rows(client, self.token()))
+        self.assertFalse(Product.all_objects.exists())
+
+    def test_old_tab_token_is_refused(self):
         self.check(*GOOD)
-        self.assertEqual(self.confirm(token='x' * 22).status_code, 404)
-        self.assertEqual(self.fix_rows(token='x' * 22).status_code, 404)
+        for response in (self.confirm(token='x' * 22), self.fix_rows(token='x' * 22)):
+            self.assertExpired(response)
         self.assertEqual(self.names(), set())
 
     def test_expired_upload_asks_for_the_file_again(self):
@@ -277,3 +288,18 @@ class ImportStoreTests(ImportTestCase):
         self.assertIsNone(import_store.open_upload(token, 't1'))
         self.save()
         self.assertEqual(len(list((Path(self.folder) / 'imports').iterdir())), 1)
+
+
+class ImportLockTests(TestCase):
+    def test_no_lock_statement_on_sqlite(self):
+        with CaptureQueriesContext(connection) as queries:
+            import_store.lock_imports_for_store('t1')
+        self.assertEqual(len(queries), 0)
+
+    def test_advisory_lock_on_postgres(self):
+        postgres = MagicMock(vendor='postgresql')
+        with patch.object(import_store, 'connection', postgres):
+            import_store.lock_imports_for_store('t1')
+        cursor = postgres.cursor.return_value.__enter__.return_value
+        cursor.execute.assert_called_once_with(
+            'SELECT pg_advisory_xact_lock(hashtext(%s))', ['product-import:t1'])
