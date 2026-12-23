@@ -142,13 +142,33 @@ class ReadSheetTests(SimpleTestCase):
         self.assertUnreadable(
             csv_file('Name,Price\nSoap,5\n"Salt,2\nRice,3\nOil,4\n'))
 
-    def test_far_away_row_refused(self):
+    def test_reading_stops_after_a_long_empty_run(self):
         wb = Workbook()
-        wb.active.append(['Name', 'Price'])
-        wb.active.cell(row=20002, column=1, value='Soap')
+        for row in (['Name', 'Price'], ['Soap', 1], ['Salt', 2]):
+            wb.active.append(row)
+        wb.active.cell(row=20002, column=1, value='stray')
         out = io.BytesIO()
         wb.save(out)
-        self.assertRefused(SimpleUploadedFile('p.xlsx', out.getvalue()), TOO_BIG)
+        rows = read_sheet(SimpleUploadedFile('p.xlsx', out.getvalue()))
+        self.assertEqual([r.values['name'] for r in rows], ['Soap', 'Salt'])
+
+    def test_empty_run_counter_resets_on_a_product(self):
+        lines = ['Name,Price', 'Soap,1'] + [''] * 1999 + ['Salt,2']
+        lines += [''] * 1999 + ['Rice,3']
+        rows = read_sheet(csv_file('\n'.join(lines)))
+        self.assertEqual([r.number for r in rows], [2, 2002, 4002])
+
+    def test_formatting_far_down_is_not_an_error(self):
+        wb = Workbook()
+        for row in (['Name', 'Price'], ['Soap', 1], ['Salt', 2]):
+            wb.active.append(row)
+        for number in range(4, 30001):
+            cell = wb.active.cell(row=number, column=1, value='' if number % 2 else None)
+            cell.number_format = '@'
+        out = io.BytesIO()
+        wb.save(out)
+        rows = read_sheet(SimpleUploadedFile('p.xlsx', out.getvalue()))
+        self.assertEqual([r.number for r in rows], [2, 3])
 
     def test_xls_refused(self):
         self.assertRefused(SimpleUploadedFile('p.XLS', b'old'), XLS)

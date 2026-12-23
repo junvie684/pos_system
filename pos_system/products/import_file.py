@@ -34,8 +34,9 @@ COLUMNS = [
 ]
 MAX_ROWS = 2000
 MAX_BYTES = 5 * 1024 * 1024
-# Far past any real sheet; a crafted file can claim millions of empty rows.
-_MAX_SHEET_ROW = MAX_ROWS * 10
+# This many empty rows in a row means the data has ended. Formatting can run
+# far down a real sheet, and a crafted file can claim millions of rows.
+_MAX_EMPTY_RUN = 2000
 
 XLS_MESSAGE = 'Save the file as .xlsx (Excel Workbook) or .csv and upload it again.'
 TOO_BIG_MESSAGE = ('Up to 2,000 products and 5 MB per file. '
@@ -104,12 +105,15 @@ def _rows(lines):
         raise ImportFileError(MISSING_COLUMN_MESSAGE)
 
     rows = []
+    empty_run = 0
     for number, line in enumerate(lines, start=2):
-        if number > _MAX_SHEET_ROW:
-            raise ImportFileError(TOO_BIG_MESSAGE)
         cells = [_text(cell) for cell in line]
         if not any(cells):
+            empty_run += 1
+            if empty_run == _MAX_EMPTY_RUN:
+                break
             continue
+        empty_run = 0
         if len(rows) == MAX_ROWS:
             raise ImportFileError(TOO_BIG_MESSAGE)
         rows.append(SheetRow(number, {
