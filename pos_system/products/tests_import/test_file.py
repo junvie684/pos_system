@@ -37,6 +37,12 @@ class ReadSheetTests(SimpleTestCase):
             read_sheet(upload)
         self.assertEqual(str(caught.exception), message)
 
+    def assertUnreadable(self, upload):
+        """Refused because a reader failed, which is also logged."""
+        with self.assertLogs('products.import_file', 'ERROR') as logs:
+            self.assertRefused(upload, UNREADABLE)
+        return logs.output[0]
+
     def test_template_round_trips(self):
         data = template_xlsx()
         rows = read_sheet(SimpleUploadedFile('t.xlsx', data))
@@ -96,6 +102,20 @@ class ReadSheetTests(SimpleTestCase):
         self.assertEqual(values['stock'], '120')
         self.assertEqual(values['price'], '14.5')
 
+    def test_float_noise_rounded_to_six_places(self):
+        rows = read_sheet(xlsx(
+            ['Name', 'Price', 'Cost', 'Stock', 'Barcode'],
+            ['Soap', 12.100000000000001, 9.333333333, 120.0, 4807770270017],
+            ['Salt', 0.1 + 0.2, 0.000001, -0.0000001, 7],
+        ))
+        first, second = (r.values for r in rows)
+        self.assertEqual(
+            (first['price'], first['cost'], first['stock'], first['barcode']),
+            ('12.1', '9.333333', '120', '4807770270017'))
+        self.assertEqual(
+            (second['price'], second['cost'], second['stock'], second['barcode']),
+            ('0.3', '0.000001', '0', '7'))
+
     def test_date_cell_becomes_iso(self):
         rows = read_sheet(xlsx(
             ['Name', 'Price', 'Expiry date'], ['Soap', 1, datetime(2027, 6, 30)],
@@ -116,7 +136,19 @@ class ReadSheetTests(SimpleTestCase):
                           rows[0].values['price']), (2, 'Soap', '50'))
 
     def test_csv_not_utf8_refused(self):
-        self.assertRefused(csv_file('Name,Price\nJalapeño,5\n', 'cp1252'), UNREADABLE)
+        self.assertUnreadable(csv_file('Name,Price\nJalapeño,5\n', 'cp1252'))
+
+    def test_csv_unclosed_quote_refused(self):
+        self.assertUnreadable(
+            csv_file('Name,Price\nSoap,5\n"Salt,2\nRice,3\nOil,4\n'))
+
+    def test_far_away_row_refused(self):
+        wb = Workbook()
+        wb.active.append(['Name', 'Price'])
+        wb.active.cell(row=20002, column=1, value='Soap')
+        out = io.BytesIO()
+        wb.save(out)
+        self.assertRefused(SimpleUploadedFile('p.xlsx', out.getvalue()), TOO_BIG)
 
     def test_xls_refused(self):
         self.assertRefused(SimpleUploadedFile('p.XLS', b'old'), XLS)
@@ -125,7 +157,8 @@ class ReadSheetTests(SimpleTestCase):
         self.assertRefused(SimpleUploadedFile('p.pdf', b'%PDF'), UNREADABLE)
 
     def test_garbage_xlsx_refused(self):
-        self.assertRefused(SimpleUploadedFile('p.xlsx', b'not a zip'), UNREADABLE)
+        log = self.assertUnreadable(SimpleUploadedFile('p.xlsx', b'not a zip'))
+        self.assertIn('BadZipFile', log)
 
     def test_too_big(self):
         class Huge:

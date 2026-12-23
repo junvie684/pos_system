@@ -2,6 +2,7 @@
 write the template and the rows-to-fix sheet. No database."""
 import csv
 import io
+import logging
 import os
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -10,6 +11,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
+
+logger = logging.getLogger(__name__)
 
 COLUMNS = [
     ('name', 'Name'),
@@ -31,6 +34,8 @@ COLUMNS = [
 ]
 MAX_ROWS = 2000
 MAX_BYTES = 5 * 1024 * 1024
+# Far past any real sheet; a crafted file can claim millions of empty rows.
+_MAX_SHEET_ROW = MAX_ROWS * 10
 
 XLS_MESSAGE = 'Save the file as .xlsx (Excel Workbook) or .csv and upload it again.'
 TOO_BIG_MESSAGE = ('Up to 2,000 products and 5 MB per file. '
@@ -69,6 +74,7 @@ def read_sheet(upload):
         raise
     except Exception as exc:
         # A damaged or disguised file can fail in many ways inside the readers.
+        logger.exception('Product import file could not be read')
         raise ImportFileError(UNREADABLE_MESSAGE) from exc
 
 
@@ -84,7 +90,9 @@ def _xlsx_lines(data):
 
 
 def _csv_lines(data):
-    yield from csv.reader(io.StringIO(data.decode('utf-8-sig'), newline=''))
+    # strict: an unclosed quote would otherwise swallow the rows after it.
+    yield from csv.reader(io.StringIO(data.decode('utf-8-sig'), newline=''),
+                          strict=True)
 
 
 def _rows(lines):
@@ -97,6 +105,8 @@ def _rows(lines):
 
     rows = []
     for number, line in enumerate(lines, start=2):
+        if number > _MAX_SHEET_ROW:
+            raise ImportFileError(TOO_BIG_MESSAGE)
         cells = [_text(cell) for cell in line]
         if not any(cells):
             continue
@@ -121,8 +131,10 @@ def _text(value):
         value = value.date()
     if isinstance(value, date):
         return value.isoformat()
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
+    if isinstance(value, float):
+        # Six places drops formula noise such as 12.100000000000001;
+        # adding 0.0 turns -0.0 into 0.0.
+        return f'{round(value, 6) + 0.0:.6f}'.rstrip('0').rstrip('.')
     return str(value).strip()
 
 
