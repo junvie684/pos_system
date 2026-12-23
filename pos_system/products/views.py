@@ -1,12 +1,12 @@
 from decimal import Decimal, InvalidOperation
 
-from django.db import transaction
 from django.db.models import Max
 from django.db.models import Count, Q
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from .models import Product, Category
 from .forms import ProductForm
+from .saving import save_product_form as _save_product
 from .images import images_on
 from tenants.middleware import get_current_tenant_id
 from .units import format_stock
@@ -14,7 +14,6 @@ from batches.queries import sellable_expression
 from batches import services as batch_services
 from batches.models import Batch
 from batches.services import BatchEditError
-from batches.switching import sync_after_save
 from .stock_levels import level_expression
 from django.core.paginator import Paginator
 from django.contrib import messages
@@ -95,21 +94,6 @@ def product_list(request):
         'overview': overview,
         'images_on': images_on(get_current_tenant_id()),
     })
-
-
-def _save_product(form):
-    """Save the product form and keep a tracked product's batches equal to its stock, in one
-    transaction with the product row locked (so a sale at the same moment can't slip between)."""
-    with transaction.atomic():
-        before = None
-        if form.instance.pk:
-            before = Product.all_objects.select_for_update().get(pk=form.instance.pk)
-        product = form.save()
-        sync_after_save(
-            product, was_tracked=bool(before and before.track_batches), old_stock=before.stock if before else 0,
-            expiry_date=form.cleaned_data.get('opening_expiry'),
-            batch_number=(form.cleaned_data.get('opening_batch_number') or '').strip())
-    return product
 
 
 def _product_json(product, form):
