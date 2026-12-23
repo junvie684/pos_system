@@ -59,6 +59,7 @@ def _render_page(request, tenant, form):
         'prev_day_query': query(day - timedelta(days=1)),
         'next_day_query': query(day + timedelta(days=1)),
         'is_today': day == timezone.localdate(),
+        'today': timezone.localdate().isoformat(),
         'is_manager': is_manager,
         'cashiers': cashiers,
         'selected_cashier': selected_cashier,
@@ -87,7 +88,9 @@ def cash_drop_add(request):
         data = form.cleaned_data
         try:
             # Outside any transaction, so a wrong-PIN try stays on record.
-            verify_approval(cashier=data['cashier'], manager_id=data['collected_by'].pk,
+            # The lock is charged to whoever is at the screen, not the Cashier picked,
+            # or a manager could switch cashiers to get fresh tries.
+            verify_approval(cashier=request.user, manager_id=data['collected_by'].pk,
                             pin=data['pin'], tenant_id=tenant.id, purpose='cash_drop')
         except ApprovalError as e:
             form.add_error(None, str(e))

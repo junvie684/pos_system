@@ -70,7 +70,9 @@ one PIN per manager, set in the same place.
   separate tries on each screen.)*
 - `DiscountPinAttempt` gains a `purpose` field (`discount` default, `cash_drop`) so
   the Discounts report's "Failed approval attempts" list can label each try. The
-  `cashier` on the attempt is the drop's Cashier.
+  `cashier` on the attempt is the logged-in user who pressed Save (usually the
+  drop's Cashier; a manager recording for someone else is charged to themselves),
+  so the lock follows the person at the screen.
 - As the module header says, the PIN check runs before (outside) the transaction
   that saves the drop, so a wrong-PIN row is kept even though nothing is saved.
 - Lock and wrong-PIN messages are shown on the form as the PIN check returns

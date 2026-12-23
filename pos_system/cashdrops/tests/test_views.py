@@ -6,7 +6,7 @@ from django.utils import timezone
 from cashdrops.models import CashDrop
 from cashdrops.services import record_drop
 from sales.models import DiscountPinAttempt
-from sales.pins import set_pin
+from sales.pins import clear_pin, set_pin
 from tenants.test_utils import make_tenant, make_user, pos_login
 
 LIST = '/cash-drops/'
@@ -50,6 +50,7 @@ class CashDropPageTests(TestCase):
         self.assertContains(resp, 'Cash Drop')
         self.assertContains(resp, '₱100.00')
         self.assertContains(resp, '₱250.50')
+        self.assertContains(resp, f'max="{timezone.localdate().isoformat()}"')
 
     def test_empty_day_message(self):
         pos_login(self.client, self.cashier)
@@ -107,6 +108,34 @@ class CashDropPageTests(TestCase):
         for _ in range(5):
             self.post(pin='0000')
         self.assertContains(self.post(), 'Too many wrong PINs.')
+        self.assertEqual(self.drops(), [])
+
+    def test_lock_follows_the_person_at_the_screen(self):
+        pos_login(self.client, self.manager2)
+        for _ in range(5):
+            self.post(cashier=self.cashier.pk, pin='0000')
+        attempt = DiscountPinAttempt.all_objects.latest('pk')
+        self.assertEqual(attempt.cashier, self.manager2)
+        self.assertContains(self.post(cashier=self.cashier2.pk), 'Too many wrong PINs.')
+        self.assertEqual(self.drops(), [])
+        self.client.logout()
+        pos_login(self.client, self.cashier)
+        self.post()
+        self.assertEqual([d.cashier for d in self.drops()], [self.cashier])
+
+    def test_collector_whose_pin_was_cleared(self):
+        pos_login(self.client, self.cashier)
+        clear_pin(self.manager.profile)
+        self.assertContains(self.post(), 'Pick a manager.')
+        self.assertContains(self.post(collected_by=''), 'Pick a manager.')
+        self.assertEqual(self.drops(), [])
+
+    def test_manager_must_pick_a_cashier(self):
+        other = make_user(make_tenant('store-b'), 'cashier-b')
+        pos_login(self.client, self.manager)
+        for cashier in ('', other.pk):
+            with self.subTest(cashier=cashier):
+                self.assertContains(self.post(cashier=cashier), 'Pick a cashier.')
         self.assertEqual(self.drops(), [])
 
     def test_collector_must_differ_from_cashier(self):

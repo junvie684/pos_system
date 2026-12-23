@@ -16,7 +16,7 @@ from django.http import HttpResponse
 from django.core.paginator import Paginator
 
 from accounts.decorators import feature_required
-from cashdrops.services import drops_total, live_drops
+from cashdrops.services import live_drops
 from sales.models import Refund, Sale
 from tenants.middleware import get_current_tenant_id
 from tenants.models import Tenant
@@ -546,7 +546,7 @@ def shift_report(request):
 
     # --- Collection: the day's recorded cash drops (voided ones don't count) ---
     drops = list(live_drops(selected_date, selected_cashier))
-    less_collection = drops_total(selected_date, selected_cashier)
+    less_collection = sum((d.amount for d in drops), Decimal('0.00'))
     drops_query = f"day={date_param}"
     if selected_cashier:
         drops_query += f"&cashier={selected_cashier.pk}"

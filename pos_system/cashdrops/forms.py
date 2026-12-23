@@ -18,6 +18,7 @@ class DropForm(forms.Form):
     """One cash drop. A manager picks the cashier; anyone else records their own."""
     cashier = forms.ModelChoiceField(
         queryset=User.objects.none(), empty_label='Choose a cashier',
+        error_messages={'invalid_choice': 'Pick a cashier.', 'required': 'Pick a cashier.'},
         widget=forms.Select(attrs={'class': 'form-control'}))
     counter_no = forms.IntegerField(
         label='Counter No.', min_value=1, max_value=99,
@@ -28,6 +29,7 @@ class DropForm(forms.Form):
         widget=forms.NumberInput(attrs={'class': 'form-control fig', 'inputmode': 'decimal', 'step': '0.01'}))
     collected_by = forms.ModelChoiceField(
         label='Collected by', queryset=User.objects.none(), empty_label='Choose a manager',
+        error_messages={'invalid_choice': 'Pick a manager.', 'required': 'Pick a manager.'},
         widget=forms.Select(attrs={'class': 'form-control'}))
     pin = forms.CharField(
         label="Collector's PIN", max_length=6,
