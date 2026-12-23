@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.test import TestCase
 from django.utils import timezone
 
+from cashdrops.services import record_drop
 from sales.models import Sale
 from tenants.middleware import tenant_context
 from tenants.test_utils import make_product, make_refund, make_sale, make_tenant, make_user, pos_login
@@ -116,10 +117,12 @@ class ShiftReportCashSplitTests(TestCase):
         Sale.all_objects.filter(pk=gcash.pk).update(payment_method='gcash')
         Sale.all_objects.filter(pk=card.pk).update(payment_method='credit_card')
 
+        with tenant_context(self.tenant.id):
+            record_drop(tenant_id=self.tenant.id, cashier=self.cashier, counter_no=1,
+                        amount=Decimal('40.00'), collected_by=self.manager, recorded_by=self.cashier)
+
         pos_login(self.client, self.manager)
-        self.ctx = self.client.get(
-            '/reports/shift_report/', {'starting_cash': '500', 'less_collection': '40'}
-        ).context
+        self.ctx = self.client.get('/reports/shift_report/', {'starting_cash': '500'}).context
 
     def test_total_sales_includes_every_payment_method(self):
         self.assertEqual(Decimal(str(self.ctx['total_sales'])), Decimal('300'))

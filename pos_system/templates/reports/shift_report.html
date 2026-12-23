@@ -36,10 +36,6 @@
     <span class="cc-label">Starting cash</span>
     <span class="cc-money"><span aria-hidden="true">₱</span><input type="number" name="starting_cash" class="form-control fig" value="{{ starting_cash|floatformat:2 }}" step="0.01" min="0" inputmode="decimal"></span>
   </label>
-  <label class="cc-field">
-    <span class="cc-label">Collection / drop</span>
-    <span class="cc-money"><span aria-hidden="true">₱</span><input type="number" name="less_collection" class="form-control fig" value="{{ less_collection|floatformat:2 }}" step="0.01" min="0" inputmode="decimal"></span>
-  </label>
   <button type="submit" class="btn btn-primary btn-sm cc-go">Calculate</button>
 </form>
 
@@ -54,7 +50,7 @@
       <div class="cc-line"><span>Starting cash</span><span class="fig">₱{{ starting_cash|floatformat:"2g" }}</span></div>
       <div class="cc-line is-in"><span>Cash sales</span><span class="fig">+ ₱{{ cash_sales|floatformat:"2g" }}</span></div>
       <div class="cc-line is-out"><span>Cash refunds{% if refund_count %} <span class="cc-muted fig">({{ refund_count }})</span>{% endif %}</span><span class="fig">− ₱{{ cash_refunds|floatformat:"2g" }}</span></div>
-      <div class="cc-line is-out"><span>Collection / drop</span><span class="fig">− ₱{{ less_collection|floatformat:"2g" }}</span></div>
+      <div class="cc-line is-out"><a href="{% url 'cashdrops:list' %}?{{ drops_query }}">Collection / drop ({{ drop_count }})</a><span class="fig">− ₱{{ less_collection|floatformat:"2g" }}</span></div>
     </div>
     <div class="cc-expected">
       <span>Expected in drawer</span>
@@ -166,6 +162,7 @@
 .cc-line .fig { font-weight: 700; color: var(--ink); white-space: nowrap; }
 .cc-line.is-in .fig { color: var(--green); }
 .cc-line.is-out .fig { color: var(--red-ink); }
+.cc-line a { color: inherit; text-decoration: underline; }
 .cc-disc .cc-line { padding: 0; border-bottom: 0; }
 .cc-disc .cc-foot { margin-top: 8px; padding-top: 8px; }
 .cc-expected { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--ink); font-size: 15px; font-weight: 700; }
@@ -258,6 +255,9 @@
     <div class="pos-line"><span>Add: cash sales</span><span>₱{{ cash_sales|floatformat:"2g" }}</span></div>
     <div class="pos-line"><span>Less: cash refunds</span><span>₱{{ cash_refunds|floatformat:"2g" }}</span></div>
     <div class="pos-line"><span>Less: collection</span><span>₱{{ less_collection|floatformat:"2g" }}</span></div>
+    {% for d in drops %}
+    <div class="pos-line"><span>{{ d.created_at|date:"g:i A" }} · Counter {{ d.counter_no }}</span><span>₱{{ d.amount|floatformat:"2g" }}</span></div>
+    {% endfor %}
     <div class="pos-line pos-total"><span>EXPECTED CASH</span><span>₱{{ net_amount|floatformat:"2g" }}</span></div>
     <p class="pos-title">CASH COUNT</p>
     {% for b in bills %}

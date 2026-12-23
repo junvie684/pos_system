@@ -16,6 +16,7 @@ from django.http import HttpResponse
 from django.core.paginator import Paginator
 
 from accounts.decorators import feature_required
+from cashdrops.services import drops_total, live_drops
 from sales.models import Refund, Sale
 from tenants.middleware import get_current_tenant_id
 from tenants.models import Tenant
@@ -524,13 +525,6 @@ def shift_report(request):
     except (ValueError, TypeError, InvalidOperation):
         starting_cash = Decimal('0.00')
 
-    # --- Less Collection (convert to Decimal) ---
-    less_collection = request.GET.get('less_collection', '0')
-    try:
-        less_collection = Decimal(str(less_collection))
-    except (ValueError, TypeError, InvalidOperation):
-        less_collection = Decimal('0.00')
-
     # --- Query: sales rung up this day (incl. ones refunded later) ---
     # See reports/ledger.py: sales count on the day made, refunds on the day given.
     sales_qs = sales_made(selected_date, selected_date)
@@ -549,6 +543,13 @@ def shift_report(request):
             pass
 
     sales_qs = sales_qs.select_related('customer', 'cashier').order_by('created_at')
+
+    # --- Collection: the day's recorded cash drops (voided ones don't count) ---
+    drops = list(live_drops(selected_date, selected_cashier))
+    less_collection = drops_total(selected_date, selected_cashier)
+    drops_query = f"day={date_param}"
+    if selected_cashier:
+        drops_query += f"&cashier={selected_cashier.pk}"
 
     # --- Calculations (all Decimal) ---
     # Only cash goes into the drawer; GCash/Maya/card/bank sales are settled
@@ -605,10 +606,12 @@ def shift_report(request):
     # --- Cashier list ---
     # Cashiers only see themselves in dropdown; admins/managers see all
     if is_admin:
-        # Anyone who rang up a sale or handed out a refund (TenantManager scopes these)
+        # Anyone who rang up a sale, handed out a refund, or dropped cash that day
+        # (TenantManager scopes these)
         tenant_cashier_ids = set(
             Sale.objects.filter(status__in=('completed', 'refunded')).values_list('cashier_id', flat=True)
-        ) | set(Refund.objects.exclude(refunded_by=None).values_list('refunded_by_id', flat=True))
+        ) | set(Refund.objects.exclude(refunded_by=None).values_list('refunded_by_id', flat=True)) | set(
+            live_drops(selected_date).values_list('cashier_id', flat=True))
         cashiers = User.objects.filter(pk__in=tenant_cashier_ids)
     else:
         cashiers = User.objects.filter(pk=request.user.pk)  # Only themselves
@@ -638,6 +641,9 @@ def shift_report(request):
         'total_sales': float(total_sales),
         'total_gross': float(total_gross),
         'less_collection': float(less_collection),
+        'drop_count': len(drops),
+        'drops': drops,
+        'drops_query': drops_query,
         'net_amount': float(net_amount),
         'bills': BILLS,
 
