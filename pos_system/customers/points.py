@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.db.models import Sum
 
-from .models import CLAIM_BACK, CLAIMED, EARN_BACK, EARNED, PointsEntry
+from .models import CLAIM_BACK, CLAIMED, EARN_BACK, EARNED, Customer, PointsEntry
 
 # The callers pass customers they already loaded for the current store, so these
 # queries filter by customer and use the unscoped manager.
@@ -21,6 +21,22 @@ def balances(customer_ids):
             .values_list('customer_id').annotate(total=Sum('points')).order_by())
     totals.update(rows)
     return totals
+
+
+def receipt_points(sale):
+    """What this sale's customer earned and used on it, with their balance as of now; None
+    for a walk-in, a deleted customer or a sale that moved no points. Takes a live or an
+    archived sale. Scoped to the current store, so only call it while serving a request."""
+    customer = Customer.objects.filter(pk=sale.customer_id).first() if sale.customer_id else None
+    if customer is None:
+        return None
+    moved = dict(PointsEntry.objects.filter(sale_id=sale.pk, customer=customer,
+                                            kind__in=(EARNED, CLAIMED))
+                 .values_list('kind').annotate(total=Sum('points')).order_by())
+    if not moved:
+        return None
+    return {'earned': moved.get(EARNED, 0), 'used': -moved.get(CLAIMED, 0),
+            'balance': balance(customer)}
 
 
 def points_for(amount, rate):

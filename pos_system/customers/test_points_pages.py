@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from archive.services import archive_store
 from customers.models import ADJUSTMENT, CLAIMED, EARNED, Customer, PointsEntry
 from customers.points import add_entry, balance
 from sales.models import Sale, SaleItem
@@ -219,3 +220,36 @@ class PointsOnSalesTests(PointsPageTestCase):
         self.sale(status='pending', points=50)
         response = self.client.get(reverse('sales:pending_sales'))
         self.assertContains(response, 'hx-free">Freebie · 50 pts<', count=1)
+
+
+class ArchivedReceiptPointsTests(PointsPageTestCase):
+    def archived_receipt(self, sale):
+        Tenant.objects.filter(pk=self.store.pk).update(retention_days=90)
+        self.store.refresh_from_db()
+        Sale.all_objects.filter(pk=sale.pk).update(created_at=timezone.now() - timedelta(days=120))
+        self.assertEqual(archive_store(self.store), 1)
+        return self.client.get(reverse('archive:archived_receipt', args=[sale.pk]))
+
+    def test_archived_receipt_shows_points_block(self):
+        sale = self.sale(points=50, or_number=1)
+        add_entry(self.customer, 80, ADJUSTMENT, reason='x')
+        add_entry(self.customer, 3, EARNED, sale=sale)
+        add_entry(self.customer, -50, CLAIMED, sale=sale)
+        add_entry(self.customer, 10, ADJUSTMENT, reason='later')   # the balance is today's
+        response = self.archived_receipt(sale)
+        self.assertEqual(response.context['points'], {'earned': 3, 'used': 50, 'balance': 43})
+        for text in ('Points earned', 'Points used', 'Points balance'):
+            self.assertContains(response, text)
+
+    def test_archived_receipt_without_customer_has_no_block(self):
+        response = self.archived_receipt(self.sale(customer=False, or_number=1))
+        self.assertIsNone(response.context['points'])
+        self.assertNotContains(response, 'Points balance')
+
+    def test_archived_receipt_of_a_deleted_customer_has_no_block(self):
+        sale = self.sale(or_number=1)
+        add_entry(self.customer, 3, EARNED, sale=sale)
+        self.customer.delete()
+        response = self.archived_receipt(sale)
+        self.assertIsNone(response.context['points'])
+        self.assertNotContains(response, 'Points balance')

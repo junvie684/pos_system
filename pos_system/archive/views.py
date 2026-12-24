@@ -7,6 +7,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from accounts.decorators import pos_login_required
+from customers.points import receipt_points
 from tenants.models import Tenant
 
 from sales.receipts import receipts_on
@@ -43,5 +44,6 @@ def archived_receipt(request, sale_id):
         'tenant': tenant,
         'sale_discounts': sale_discounts,
         'tax': receipt_tax(sale),
+        'points': receipt_points(sale),
         'archived': True,
     })
