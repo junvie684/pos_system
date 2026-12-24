@@ -8,7 +8,7 @@ from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 
 from customers.models import Customer
-from customers.points import balance, balances, record_sale_points
+from customers.points import balance, balances, record_sale_points, refund_points
 from batches.models import SaleItemBatch
 from batches.queries import sellable_expression
 from batches.services import NotEnoughGoodStock, add_batch, return_to_pieces, take_for_sale
@@ -1375,6 +1375,7 @@ def refund_sale(request, pk):
             {'item': item, 'refunded': done.get(item.pk, (0, 0))[0],
              'refunded_discount': done.get(item.pk, (0, 0))[1] or Decimal('0.00'),
              'left': item.quantity - done.get(item.pk, (0, 0))[0],
+             'points_each': item.points_used // item.quantity,
              'paid_each': (_money(item.subtotal / item.quantity) if item.discount else None)}
             for item in SaleItem.objects.filter(sale_id=sale_id).select_related('product').order_by('pk')
         ]
@@ -1439,6 +1440,7 @@ def refund_sale(request, pk):
                         refund.save(update_fields=['split_amount'])
                     units = sum(qty for _, qty, _ in picked)
                     restocked = sum(qty for _, qty, r in picked if r)
+                    taken_back, given_back = refund_points(locked, refund, request.user)
 
         if error:
             messages.error(request, error)
@@ -1450,7 +1452,9 @@ def refund_sale(request, pk):
             request,
             f'Refunded ₱{amount:,.2f} for {units} item{"s" if units != 1 else ""} '
             f'on {sale} ({stock_note}).{" The sale is now fully refunded." if all_back else ""} '
-            f'{_give_back(locked, cash, amount - cash)}.',
+            f'{_give_back(locked, cash, amount - cash)}.'
+            + (f' {-taken_back} point{"s" if taken_back != -1 else ""} taken back.' if taken_back else '')
+            + (f' {given_back} freebie point{"s" if given_back != 1 else ""} returned.' if given_back else ''),
         )
         return redirect('sales:sale_history')
 

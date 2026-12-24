@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.db.models import Sum
 
-from .models import CLAIMED, EARNED, PointsEntry
+from .models import CLAIM_BACK, CLAIMED, EARN_BACK, EARNED, PointsEntry
 
 # The callers pass customers they already loaded for the current store, so these
 # queries filter by customer and use the unscoped manager.
@@ -61,3 +61,31 @@ def record_sale_points(sale, items, customer, rate, user):
     add_entry(customer, earned, EARNED, user=user, sale=sale)
     add_entry(customer, -used, CLAIMED, user=user, sale=sale)
     return earned, used
+
+
+def refund_points(sale, refund, user):
+    """Write the entries for a refund of `sale`, once its RefundItems are saved: take back
+    points the sale no longer earns and return the points of refunded freebies. Returns
+    (taken_back, given_back), taken_back being 0 or negative.
+
+    The caller holds the lock on the sale, so two refunds of it can't both count."""
+    customer = sale.customer
+    if customer is None:
+        return 0, 0
+    given_back = sum(r.sale_item.points_used // r.sale_item.quantity * r.quantity
+                     for r in refund.items.select_related('sale_item'))
+    taken_back = 0
+    if sale.points_rate is not None:
+        # What is left of the sale after all its refunds, this one included.
+        left = Decimal('0.00')
+        for item in sale.items.prefetch_related('refund_items'):
+            if item.earns_points:
+                back = item.refund_items.all()
+                left += (item.unit_price * (item.quantity - sum(r.quantity for r in back))
+                         - (item.discount - sum(r.discount for r in back)))
+        earned_so_far = PointsEntry.all_objects.filter(
+            sale_id=sale.pk, kind__in=(EARNED, EARN_BACK)).aggregate(total=Sum('points'))['total'] or 0
+        taken_back = min(0, points_for(left, sale.points_rate) - earned_so_far)
+    add_entry(customer, taken_back, EARN_BACK, user=user, sale=sale)
+    add_entry(customer, given_back, CLAIM_BACK, user=user, sale=sale)
+    return taken_back, given_back
