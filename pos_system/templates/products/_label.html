@@ -1,0 +1,29 @@
+{% comment %}
+One 40 x 30 mm label (layout A): `product` and `svg`, its bars (empty while the code is not made yet).
+With `styles_only` it gives the label's CSS instead, so a page includes that once, not per label.
+{% endcomment %}
+{% if styles_only %}
+<style>
+  .label { width:40mm; height:30mm; padding:1.5mm; box-sizing:border-box; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; background:#fff; color:#000; font-family:Arial, 'Segoe UI', sans-serif; line-height:1.15; text-align:left; }
+  .label-name { font-size:3mm; font-weight:700; overflow:hidden; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; flex:none; }
+  /* The widest code is 38 mm with its quiet zones: the bars use the whole 40 mm. */
+  .label-bars { height:12mm; margin:0 -1.5mm; display:flex; justify-content:center; flex:none; }
+  .label-bars svg { display:block; flex:none; fill:#000; }
+  .label-nobars { width:28mm; border:0.25mm dashed #999; }
+  .label-foot { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; column-gap:1mm; line-height:1; }
+  .label-code { font-family:Consolas, 'Courier New', monospace; font-size:2.3mm; white-space:nowrap; }
+  .label-price { margin-left:auto; font-size:5mm; font-weight:700; white-space:nowrap; }
+  /* Long prices step down so they stay beside the digits. */
+  .label-price.is-long { font-size:4.2mm; }
+  .label-price.is-longer { font-size:3.7mm; }
+</style>
+{% else %}{% with price=product.price|floatformat:"2g" %}
+<div class="label">
+  <div class="label-name">{{ product.name }}</div>
+  <div class="label-bars">{% if svg %}{{ svg }}{% else %}<span class="label-nobars"></span>{% endif %}</div>
+  <div class="label-foot">
+    <span class="label-code">{{ product.barcode|default:"new code" }}</span>
+    <span class="label-price{% if price|length > 8 %} is-longer{% elif price|length > 6 %} is-long{% endif %}">₱{{ price }}</span>
+  </div>
+</div>
+{% endwith %}{% endif %}

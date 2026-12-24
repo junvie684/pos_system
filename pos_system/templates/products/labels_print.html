@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Print labels</title>
+  {% include 'products/_label.html' with styles_only=True %}
+  <style>
+    @page { size: 40mm 30mm; margin: 0; }
+    html, body { margin:0; padding:0; background:#fff; }
+    .symbols { position:absolute; width:0; height:0; overflow:hidden; }
+    @media screen {
+      body { display:flex; flex-wrap:wrap; gap:3mm; padding:3mm; background:#ddd; }
+    }
+    @media print {
+      .label { break-after:page; }
+      .label:last-of-type { break-after:auto; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true">{% for symbol in symbols %}{{ symbol }}{% endfor %}</svg>
+  {% for item in printed %}{% for copy in item.copies %}
+    {% include 'products/_label.html' with product=item.product svg=item.svg %}
+  {% endfor %}{% endfor %}
+  <script>
+    sessionStorage.removeItem('safepos-label-pick-{{ user.pk }}');
+    window.addEventListener('load', function () { window.print(); });
+  </script>
+</body>
+</html>

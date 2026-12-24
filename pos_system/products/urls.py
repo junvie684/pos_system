@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_import, views_units
+from . import views, views_import, views_labels, views_units
 app_name = 'products'
 urlpatterns = [
     path('',                        views.product_list,      name='product_list'),
@@ -15,6 +15,9 @@ urlpatterns = [
     path('import/check/',           views_import.import_check,    name='import_check'),
     path('import/confirm/',         views_import.import_confirm,  name='import_confirm'),
     path('import/fix-rows.xlsx',    views_import.import_fix_rows, name='import_fix_rows'),
+    # Printed barcode labels
+    path('labels/',                 views_labels.labels,       name='labels'),
+    path('labels/print/',           views_labels.labels_print, name='labels_print'),
     # Units
     path('<int:pk>/units/',          views_units.units,       name='units'),
     path('units/<int:unit_pk>/edit/', views_units.edit_unit,  name='edit_unit'),

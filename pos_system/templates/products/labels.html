@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% block title %}Print labels — POS{% endblock %}
+{% block page_title %}Print labels{% endblock %}
+{% block content %}
+{% include 'products/_label.html' with styles_only=True %}
+<style>
+  .lb-wrap { max-width:640px; }
+  .lb-wrap .card { margin-bottom:12px; }
+  .lb-list { list-style:none; }
+  .lb-row { display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--rule); }
+  .lb-info { flex:1; min-width:0; }
+  .lb-name { display:block; font-weight:600; overflow-wrap:anywhere; }
+  .lb-code { display:block; font-size:12px; color:var(--ink-3); overflow-wrap:anywhere; }
+  .lb-code.is-bad { color:var(--red-ink); }
+  .lb-price { white-space:nowrap; font-size:13.5px; }
+  .lb-row .lb-count { width:84px; flex:none; text-align:right; }
+  .lb-row .lb-count:disabled { background:var(--paper-2); color:var(--ink-3); cursor:not-allowed; }
+  .lb-total { display:flex; justify-content:space-between; padding:12px 0; font-weight:700; }
+  .lb-preview { display:inline-block; border:1px solid var(--rule-strong); }
+  .lb-note { font-size:13.5px; color:var(--ink-2); margin-top:12px; }
+  .lb-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+</style>
+<div class="lb-wrap">
+  {% if not rows %}
+  <div class="card">
+    <p style="margin-bottom:12px;">No products picked.</p>
+    <a href="{% if user.profile.can_access_products %}{% url 'products:product_list' %}{% else %}{% url 'receiving:delivery_list' %}{% endif %}" class="btn btn-ghost">
+      <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Inventory
+    </a>
+  </div>
+  {% else %}
+  <form method="post" action="{% url 'products:labels' %}" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="ids" value="{{ ids }}">
+    <div class="card">
+      {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+      <ul class="lb-list">
+        {% for row in rows %}
+        <li class="lb-row">
+          <div class="lb-info">
+            <label class="lb-name" for="count-{{ row.product.pk }}">{{ row.product.name }}</label>
+            {% if not row.printable %}<span class="lb-code is-bad">{{ row.code }} · Can't print this barcode</span>
+            {% elif row.code %}<span class="lb-code fig">{{ row.code }}</span>
+            {% else %}<span class="lb-code">No barcode, one will be made</span>{% endif %}
+          </div>
+          <span class="lb-price fig">₱{{ row.product.price|floatformat:"2g" }}</span>
+          <input class="form-control fig lb-count" type="number" min="0" max="1000" inputmode="numeric" name="count-{{ row.product.pk }}" id="count-{{ row.product.pk }}" value="{{ row.count }}"{% if not row.printable %} disabled{% endif %}>
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="lb-total"><span>Total labels</span><span class="fig" id="lb-total" aria-live="polite">{{ total }}</span></div>
+      <div class="lb-actions">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-printer" aria-hidden="true"></i> Print labels</button>
+      </div>
+    </div>
+    <div class="card">
+      {% if preview %}
+      <p class="form-label">Preview (actual size)</p>
+      <div class="lb-preview">{% include 'products/_label.html' with product=preview.product svg=preview_svg %}</div>
+      {% endif %}
+      <p class="lb-note">First time? In the print window choose the label printer, set Margins to None and Scale to 100%. If the label size isn't 40 × 30 mm, set it in the printer's settings in Windows.</p>
+    </div>
+  </form>
+  <script>
+    (function () {
+      const boxes = document.querySelectorAll('.lb-count:not(:disabled)');
+      const total = document.getElementById('lb-total');
+      function add() {
+        let sum = 0;
+        boxes.forEach(function (box) { sum += Math.max(0, parseInt(box.value, 10) || 0); });
+        total.textContent = sum;
+      }
+      boxes.forEach(function (box) { box.addEventListener('input', add); });
+    })();
+  </script>
+  {% endif %}
+</div>
+{% endblock %}
