@@ -7,6 +7,7 @@ urlpatterns = [
     path('charts/',             views.charts,          name='charts'),
     path('pnl/',                views.pnl,             name='pnl'),
     path('new/',                views.create_sale,     name='create_sale'),
+    path('new/order/',          views.set_product_order, name='product_order'),
     path('history/',            views.sale_history,    name='sale_history'),
     path('pending/',             views.pending_sales,   name='pending_sales'),
     path('pending/<int:pk>/resume/', views.resume_sale, name='resume_sale'),

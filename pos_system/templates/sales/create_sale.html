@@ -39,6 +39,14 @@
     <div class="grid-head">
       <div class="grid-title">
         <strong id="grid-caption">All products</strong>
+        {% if user.is_staff or user.is_superuser %}
+        <form method="post" action="{% url 'sales:product_order' %}" class="order-switch" id="product-order" role="group" aria-label="Product order for the whole store">
+          {% csrf_token %}
+          <span class="order-label">Order</span>
+          <button type="submit" name="product_order" value="name" class="order-opt{% if product_order == 'name' %} is-on{% endif %}" aria-pressed="{% if product_order == 'name' %}true{% else %}false{% endif %}">Name</button>
+          <button type="submit" name="product_order" value="barcode" class="order-opt{% if product_order == 'barcode' %} is-on{% endif %}" aria-pressed="{% if product_order == 'barcode' %}true{% else %}false{% endif %}">Barcode</button>
+        </form>
+        {% endif %}
       </div>
       <div class="grid-meta">
         <span class="scan-hint"><kbd>Enter</kbd> adds a single match</span>
@@ -300,6 +308,17 @@
 .grid-head { margin-top: 14px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding-bottom: 9px; margin-bottom: 12px; border-bottom: 1px solid var(--rule); }
 .grid-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .grid-title strong { font-size: 15px; color: var(--ink); }
+/* Managers only: how New Sale lists products for the whole store. */
+.order-switch { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.order-label { margin-right: 2px; font-size: 12px; color: var(--ink-3); }
+.order-opt {
+  height: 32px; padding: 0 12px;
+  border: 1px solid var(--chip-rule); border-radius: var(--radius);
+  background: var(--panel); font-size: 13px; font-weight: 600; color: var(--ink);
+  cursor: pointer; transition: background-color .12s, border-color .12s, color .12s;
+}
+.order-opt:hover { border-color: var(--rule-strong); background: var(--paper-2); }
+.order-opt.is-on { background: var(--ink); border-color: var(--ink); color: #fff; }
 .grid-meta { display: flex; align-items: center; gap: 14px; color: var(--ink-3); }
 .scan-hint { font-size: 12px; }
 .scan-hint kbd { padding: 2px 5px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--panel); color: var(--ink-2); font-family: var(--font-ui); font-size: 11px; font-weight: 700; }

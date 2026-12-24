@@ -102,6 +102,10 @@ class Tenant(models.Model):
     points_enabled = models.BooleanField(default=False)
     peso_per_point = models.PositiveIntegerField(
         default=100, validators=[MinValueValidator(1), MaxValueValidator(100000)])
+    # How New Sale lists products: by name (top sellers first, then A to Z) or strictly by
+    # barcode (no barcode first). A manager switches it from the New Sale screen.
+    PRODUCT_ORDERS = [('name', 'Name'), ('barcode', 'Barcode')]
+    product_order = models.CharField(max_length=10, choices=PRODUCT_ORDERS, default='name')
 
     class Meta:
         # Remove the custom permissions list entirely.

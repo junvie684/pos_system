@@ -19,6 +19,7 @@ from .models import REASONS, Sale, SaleDiscount, SaleItem
 from .money import line_net
 from .payments import METHOD_LABELS, split_options, till_buttons
 from .pins import ApprovalError, approvers, verify_approval
+from .product_order import barcode_order
 from .tax import receipt_tax
 from .receipts import receipts_on
 from products.images import images_on
@@ -45,7 +46,7 @@ import logging
 
 from django.urls import reverse
 from django.views.decorators.debug import sensitive_post_parameters
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 
 
 logger = logging.getLogger(__name__)
@@ -354,7 +355,8 @@ TOP_SELLERS = 20
 
 def _pos_screen_context(request):
     """Every active product for the POS tiles: the top sellers first (most sold
-    first, each tagged with its rank), then everything else A to Z. Plus what the
+    first, each tagged with its rank), then everything else A to Z; or, when the store
+    lists by barcode, strictly by barcode (sales/product_order.py). Plus what the
     till's discount panels need: the store's limits, its approvers and the reasons.
     With points on, also the freebies on offer and each customer's balance."""
     products = list(
@@ -380,9 +382,12 @@ def _pos_screen_context(request):
     top = sold[:TOP_SELLERS]
     for rank, product in enumerate(top, start=1):
         product.best_rank = rank
-    top_ids = {p.pk for p in top}
-    products = top + [p for p in products if p.pk not in top_ids]
     tenant = Tenant.objects.get(pk=get_current_tenant_id())
+    if tenant.product_order == 'barcode':
+        products = barcode_order(products)   # strictly by barcode; the top-seller tags still show
+    else:
+        top_ids = {p.pk for p in top}
+        products = top + [p for p in products if p.pk not in top_ids]
     customers = list(Customer.objects.all())
     freebies, customer_points = [], {}
     if tenant.points_enabled:
@@ -397,6 +402,7 @@ def _pos_screen_context(request):
         'products': products,
         'customers': customers,
         'points_on': tenant.points_enabled,
+        'product_order': tenant.product_order,
         'freebies': freebies,
         'customer_points': customer_points,
         'categories': Category.objects.all(),
@@ -1100,6 +1106,17 @@ def create_sale(request):
         **_pop_preserved(request.session),
         **_cashier_today(request.user),
     })
+
+# ─── Product order on New Sale (managers set it for the store) ───
+@manager_or_admin_required
+@require_POST
+def set_product_order(request):
+    """Save how New Sale lists products, then back to it (the cart comes back from the draft)."""
+    choice = request.POST.get('product_order', '')
+    if choice in dict(Tenant.PRODUCT_ORDERS):
+        Tenant.objects.filter(pk=get_current_tenant_id()).update(product_order=choice)
+    return redirect('sales:create_sale')
+
 
 # ─── Pending Sales ─────────────────────────────────────────────
 
