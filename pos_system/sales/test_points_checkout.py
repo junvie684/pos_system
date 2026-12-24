@@ -251,6 +251,19 @@ class PointsCheckoutTests(TestCase):
             self.post([(self.rice, 1)], [(self.mug, 1)])
         self.assertEqual(locked[:3], [Customer, Product, Product])
 
+    def test_customer_deleted_before_the_lock_refused(self):
+        self.give(60)
+        real = QuerySet.select_for_update
+
+        def delete_then_lock(queryset, *args, **kwargs):
+            if queryset.model is Customer:  # after the pre-check, just before the lock
+                Customer.all_objects.filter(pk=self.customer.pk).delete()
+            return real(queryset, *args, **kwargs)
+
+        with mock.patch.object(QuerySet, 'select_for_update', delete_then_lock):
+            resp = self.post([(self.rice, 1)], [(self.mug, 1)])
+        self.assert_refused(resp, NO_CUSTOMER)
+
     # ── resume ──
     def hold(self):
         self.give(60)
@@ -278,6 +291,31 @@ class PointsCheckoutTests(TestCase):
         self.change(self.mug, is_freebie=True, is_active=True)
         SaleItem.all_objects.filter(points_used__gt=0).update(unit_factor=2)  # moved by a split
         self.assertEqual(self.client.get(url).context['pending_removed'], ['Mug (freebie)'])
+
+    def assert_freebie_dropped(self, url):
+        context = self.client.get(url).context
+        self.assertEqual(context['pending_removed'], ['Mug (freebie)'])
+        self.assertEqual([c['name'] for c in context['pending_cart']], ['Rice'])
+
+    def test_resume_drops_freebie_when_points_off(self):
+        url = self.hold()
+        Tenant.objects.filter(pk=self.store.pk).update(points_enabled=False)
+        self.assert_freebie_dropped(url)
+
+    def test_resume_drops_freebie_of_a_deleted_customer(self):
+        url = self.hold()
+        Customer.all_objects.filter(pk=self.customer.pk).delete()
+        self.assert_freebie_dropped(url)
+
+    def test_resume_drops_freebie_without_points_price(self):
+        url = self.hold()
+        self.change(self.mug, freebie_points=None)
+        self.assert_freebie_dropped(url)
+
+    def test_resume_drops_freebie_with_renamed_base_unit(self):
+        url = self.hold()
+        self.change(self.mug, base_unit='half')
+        self.assert_freebie_dropped(url)
 
     # ── the till's data ──
     def pos_context(self):

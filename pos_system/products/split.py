@@ -107,6 +107,7 @@ def split_base_unit(product, *, new_base, factor, user):
         product.barcode = None
         # Its points price was for one of the old, bigger unit.
         product.is_freebie = False
+        product.freebie_points = None
         # Saved before the new unit exists, so the barcode is only ever on one of them.
         product.save()
 

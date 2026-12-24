@@ -106,7 +106,7 @@ class SplitFreebieTests(PointsFieldTestBase):
         self.make_freebie()
         with tenant_context(self.tenant.id):
             split_base_unit(self.soap, new_base='half', factor=2, user=self.manager)
-        self.assertFalse(self.points_of(self.soap)[1])
+        self.assertEqual(self.points_of(self.soap)[1:], (False, None))
 
     def test_preview_of_a_freebie_shows_the_notice(self):
         url = reverse('products:split_base_unit', args=[self.soap.pk])

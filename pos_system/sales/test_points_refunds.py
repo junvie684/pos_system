@@ -2,10 +2,10 @@
 from django.contrib.messages import get_messages
 from django.test import TestCase
 
-from customers.models import ADJUSTMENT, CLAIM_BACK, EARN_BACK, Customer, PointsEntry
+from customers.models import ADJUSTMENT, CLAIM_BACK, EARN_BACK, EARNED, Customer, PointsEntry
 from customers.points import add_entry, balance
 from products.models import Product
-from sales.models import Sale, SaleItem
+from sales.models import RefundItem, Sale, SaleItem
 from tenants.models import Tenant
 from tenants.test_utils import make_product, make_tenant, make_user, pos_login, sale_post
 
@@ -32,9 +32,10 @@ class PointsRefundTests(TestCase):
     def give(self, points):
         add_entry(self.customer, points, ADJUSTMENT, reason='paper card')
 
-    def sell(self, lines=(), freebies=(), customer=True):
+    def sell(self, lines=(), freebies=(), customer=True, **extra):
         """Complete a sale through checkout and return it."""
         data = sale_post([(p, q, p.price) for p, q in lines])
+        data.update(extra)
         for i, (product, qty) in enumerate(freebies, start=len(lines)):
             data.update({f'items-{i}-product': str(product.pk), f'items-{i}-quantity': str(qty),
                          f'items-{i}-freebie': '1', f'items-{i}-base': product.base_unit})
@@ -89,10 +90,25 @@ class PointsRefundTests(TestCase):
         # As if ₱100 had been taken off the line: ₱200 paid, 2 earned.
         SaleItem.all_objects.filter(sale=sale).update(discount='100.00')
         PointsEntry.all_objects.update(points=2)
-        self.refund(sale, (rice, 1))                    # ₱133.34 left
+        self.refund(sale, (rice, 1))                    # ₱133.33 left
         self.assertEqual(balance(self.customer), 1)
         self.refund(sale, (rice, 2))
         self.assertEqual(balance(self.customer), 0)
+
+    def test_partial_refund_of_a_sale_wide_discount(self):
+        a, b, c = self.product('A', '150.00'), self.product('B', '250.00'), self.product('C', '100.00')
+        sale = self.sell([(a, 1), (b, 1), (c, 3)], sale_disc_kind='percent',
+                         sale_disc_value='15', sale_disc_reason='promo')  # ₱595 paid earns 5
+        lines = {i.product_id: i for i in SaleItem.all_objects.filter(sale=sale)}
+        self.assertTrue(all(i.discount > 0 for i in lines.values()))
+        self.assertEqual((self.entries(EARNED), balance(self.customer)), ([5], 5))
+        self.refund(sale, (b, 1), (c, 1))
+        refunded = dict(RefundItem.all_objects.values_list('sale_item_id', 'discount'))
+        paid = sum(i.unit_price * i.quantity - i.discount for i in lines.values())
+        back = sum(lines[p.pk].unit_price - refunded[lines[p.pk].pk] for p in (b, c))
+        expected = int((paid - back) // 100) - 5
+        self.assertEqual(expected, -3)  # ₱297.50 left; without the discount it would be -2
+        self.assertEqual(self.entries(EARN_BACK), [expected])
 
     def test_refund_after_rate_change_uses_sale_rate(self):
         rice, soap = self.product('Rice', '200.00'), self.product('Soap', '100.00')

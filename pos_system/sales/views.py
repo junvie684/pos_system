@@ -929,7 +929,10 @@ def _checkout(request, pending_sale=None):
             # no_key: other sales to this customer only reference the row (their foreign
             # key check), so this mustn't block them or they could deadlock with us.
             if freebies and status == 'completed':
-                Customer.objects.select_for_update(no_key=True).get(pk=customer.pk)
+                locked_customer = Customer.objects.select_for_update(no_key=True).filter(
+                    pk=customer.pk).first()
+                if locked_customer is None:  # deleted since it was looked up above
+                    raise CheckoutError(FREEBIE_NO_CUSTOMER)
             sale.save()
 
             # Lock every product in pk order (two checkouts sharing products can't
@@ -1146,11 +1149,16 @@ def resume_sale(request, pk):
     pending_cart, pending_removed = [], []
     items = list(sale.items.select_related('product', 'unit'))
     with_units = _with_units({item.product_id for item in items})
+    points_on = Tenant.objects.values_list('points_enabled', flat=True).get(pk=get_current_tenant_id())
     for item in items:
         product, unit = item.product, item.unit
         if item.points_used:  # a freebie line
             # unit_factor > 1: a unit split moved it off the base unit.
-            if not (product.is_active and product.is_freebie) or item.unit_factor > 1:
+            # No customer: deleted since the sale was held. A changed base unit: the
+            # held line meant the old one.
+            if (not (points_on and sale.customer_id and product.is_active and product.is_freebie)
+                    or product.freebie_points is None
+                    or item.unit_factor > 1 or item.unit_name != product.base_unit):
                 pending_removed.append(f'{product.name} (freebie)')
                 continue
             pending_cart.append({

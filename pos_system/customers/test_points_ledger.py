@@ -5,6 +5,7 @@ from django.test import TestCase
 
 from customers.models import ADJUSTMENT, CLAIMED, EARNED, Customer, PointsEntry
 from customers.points import add_entry, balance, balances, earning_amount, points_for
+from tenants.middleware import tenant_context
 from tenants.test_utils import PASSWORD, make_platform_admin, make_product, make_sale, make_tenant, make_user
 
 
@@ -27,7 +28,7 @@ class PointsLedgerTests(TestCase):
         other = self.make_customer('Mang Jose')
         add_entry(self.customer, 10, EARNED)
         add_entry(self.customer, -3, CLAIMED)
-        with self.assertNumQueries(1):
+        with tenant_context(self.store.id), self.assertNumQueries(1):
             result = balances([self.customer.pk, other.pk])
         self.assertEqual(result, {self.customer.pk: 7, other.pk: 0})
 

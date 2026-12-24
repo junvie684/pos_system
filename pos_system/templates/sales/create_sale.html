@@ -2018,7 +2018,10 @@ function serverDiscount(raw) {
   saleDisc = draft.saleDisc || null;
   const customer = document.getElementById('customer-select');
   if ([...customer.options].some(o => o.value === draft.customer)) customer.value = draft.customer;
-  if (!customer.value) removeFreebies();   // the draft's customer is gone
+  if (!customer.value) {   // the draft's customer is gone
+    Object.values(cart).forEach(line => { if (line.freebie) dropped.push(line.name + ' (freebie)'); });
+    removeFreebies();
+  }
   document.getElementById('payment-method-select').value = draft.payment || 'cash';
   document.getElementById('reference-number-input').value = draft.reference || '';
   onPaymentMethodChange();

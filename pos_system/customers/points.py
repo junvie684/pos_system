@@ -6,20 +6,22 @@ from django.db.models import Sum
 
 from .models import CLAIM_BACK, CLAIMED, EARN_BACK, EARNED, Customer, PointsEntry
 
-# The callers pass customers they already loaded for the current store, so these
-# queries filter by customer and use the unscoped manager.
+# The callers pass customers they already loaded for the current store, so the
+# single-customer queries filter by customer and use the unscoped manager.
 
 
 def balance(customer):
-    return balances([customer.pk])[customer.pk]
+    return PointsEntry.all_objects.filter(customer=customer).aggregate(
+        total=Sum('points'))['total'] or 0
 
 
 def balances(customer_ids):
-    """{customer id: points balance} in one query; 0 for a customer with no entries."""
+    """{customer id: points balance} in one query; 0 for a customer with no entries.
+    Sums the current store's entries, so only call it while serving a request."""
     totals = dict.fromkeys(customer_ids, 0)
-    rows = (PointsEntry.all_objects.filter(customer_id__in=totals)
-            .values_list('customer_id').annotate(total=Sum('points')).order_by())
-    totals.update(rows)
+    # The whole store's sums rather than an IN list as long as its customer list.
+    rows = PointsEntry.objects.values_list('customer_id').annotate(total=Sum('points')).order_by()
+    totals.update((pk, total) for pk, total in rows if pk in totals)
     return totals
 
 
@@ -100,7 +102,7 @@ def refund_points(sale, refund, user):
                 left += (item.unit_price * (item.quantity - sum(r.quantity for r in back))
                          - (item.discount - sum(r.discount for r in back)))
         earned_so_far = PointsEntry.all_objects.filter(
-            sale_id=sale.pk, kind__in=(EARNED, EARN_BACK)).aggregate(total=Sum('points'))['total'] or 0
+            customer=customer, sale_id=sale.pk, kind__in=(EARNED, EARN_BACK)).aggregate(total=Sum('points'))['total'] or 0
         taken_back = min(0, points_for(left, sale.points_rate) - earned_so_far)
     add_entry(customer, taken_back, EARN_BACK, user=user, sale=sale)
     add_entry(customer, given_back, CLAIM_BACK, user=user, sale=sale)
