@@ -75,9 +75,10 @@
 
 <div class="table-card rx-card">
   <div class="table-wrap">
-    <table class="rx-table prod-table">
+    <table class="rx-table prod-table{% if not show_inactive %} has-picks{% endif %}">
       <thead>
         <tr>
+          {% if not show_inactive %}<th scope="col" class="pick-cell"><label class="pick-hit"><input type="checkbox" id="pick-all" aria-label="Pick all products shown for labels"><span class="pick-all-text" aria-hidden="true">Select all shown</span></label></th>{% endif %}
           <th scope="col">Product</th>
           <th scope="col">Category</th>
           <th scope="col" class="num">Price</th>
@@ -90,7 +91,8 @@
       <tbody id="product-tbody" data-max-stock="{{ max_stock }}" data-filter="{{ stock_filter }}"{% if overview %} data-profit="1"{% endif %}>
         {% for p in products %}
         <tr id="product-row-{{ p.pk }}" data-barcode="{{ p.barcode|default:'' }}" data-track="{{ p.track_batches|yesno:'1,0' }}" data-expiring-days="{{ p.expiring_soon_days|default_if_none:'' }}" data-stock="{{ p.stock }}" data-sellable="{{ p.sellable_stock }}" data-level="{{ p.effective_reorder_level }}" data-reorder-level="{{ p.reorder_level|default_if_none:'' }}" data-reorder-quantity="{{ p.reorder_quantity|default_if_none:'' }}" data-price="{{ p.price }}" data-cost="{{ p.cost|default_if_none:'' }}" data-active="{{ p.is_active|yesno:'1,0' }}" data-base-unit="{{ p.base_unit }}" data-earns="{{ p.earns_points|yesno:'1,0' }}" data-freebie="{{ p.is_freebie|yesno:'1,0' }}" data-freebie-points="{{ p.freebie_points|default_if_none:'' }}" data-image="{% if images_on and p.image %}{{ p.image.url }}{% endif %}">
-          <td>
+          {% if not show_inactive %}<td class="pick-cell"><label class="pick-hit"><input type="checkbox" class="pick" value="{{ p.pk }}" aria-label="Pick {{ p.name }} for labels"></label></td>{% endif %}
+          <td class="row-product">
             <div class="pr-who">
               {% if images_on %}<span class="row-thumb">{% if p.image %}<img src="{{ p.image.url }}" alt="" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i>{% endif %}</span>{% endif %}
               <span class="pr-names">
@@ -141,7 +143,7 @@
         </tr>
         {% empty %}
         <tr id="empty-row">
-          <td colspan="{% if overview %}7{% else %}6{% endif %}" class="rx-empty">
+          <td colspan="{% if show_inactive %}{% if overview %}7{% else %}6{% endif %}{% else %}{% if overview %}8{% else %}7{% endif %}{% endif %}" class="rx-empty">
             <i class="bi bi-box-seam" aria-hidden="true"></i>
             {% if search %}No products match “{{ search }}”.
             {% elif stock_filter == 'attention' %}Everything is stocked.
@@ -184,6 +186,16 @@
 </div>
 </div>
 
+{% if not show_inactive %}
+<div class="pick-bar" id="pick-bar" data-url="{% url 'products:labels' %}">
+  <span class="pick-count fig" id="pick-count" aria-live="polite"></span>
+  <span class="pick-actions" id="pick-actions" hidden>
+    <a class="btn btn-primary btn-sm" id="pick-print" href="{% url 'products:labels' %}"><i class="bi bi-upc-scan" aria-hidden="true"></i> Print labels</a>
+    <button type="button" class="btn btn-ghost btn-sm" id="pick-clear">Clear</button>
+  </span>
+</div>
+{% endif %}
+
 <style>
 .prod-table .row-name { display: block; }
 .prod-table .row-price { color: var(--ink); font-weight: 700; font-size: 14px; }
@@ -203,6 +215,15 @@
 .prod-table .row-profit .gp { display: block; color: var(--ink); font-weight: 700; font-size: 14px; }
 .prod-table .row-profit .gp.is-loss { color: var(--red-ink); }
 .prod-table .row-profit .rx-sub { margin-top: 0; }
+
+/* Ticks for barcode labels */
+.prod-table .pick-cell { width: 1%; }
+.pick-hit { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 24px; min-height: 32px; cursor: pointer; }
+.pick-hit input { width: 18px; height: 18px; accent-color: var(--brand-navy); cursor: pointer; }
+.pick-all-text { display: none; }
+.pick-bar.is-on { position: sticky; bottom: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; background: var(--panel); border: 1px solid var(--rule-strong); box-shadow: 0 -4px 16px rgba(30,36,48,.12); }
+.pick-count { font-weight: 700; color: var(--ink); }
+.pick-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* All-products figures, between the tabs and the search bar */
 .pv { padding: 14px 16px 16px; border-bottom: 1px solid var(--rule); }
@@ -236,11 +257,20 @@
   .prod-table, .prod-table tbody { display: block; width: 100%; }
   .prod-table tr { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
   .prod-table tbody td { display: block; height: auto; padding: 0 !important; border: 0; white-space: normal; }
-  .prod-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
-  .prod-table td:nth-child(3) { grid-column: 2; grid-row: 1; font-size: 15px; }
-  .prod-table td:nth-child(2) { grid-column: 1; grid-row: 2; font-size: 13px; }
-  .prod-table td:nth-child(4) { grid-column: 1; grid-row: 3; margin-top: 4px; }
-  .prod-table td:nth-child(5) { grid-column: 2; grid-row: 2 / 4; align-self: end; }
+  .prod-table td.row-product { grid-column: 1; grid-row: 1; }
+  .prod-table td.row-price { grid-column: 2; grid-row: 1; font-size: 15px; }
+  .prod-table td.row-category { grid-column: 1; grid-row: 2; font-size: 13px; }
+  .prod-table td.row-cost { grid-column: 1; grid-row: 3; margin-top: 4px; }
+  .prod-table td.row-profit,
+  .prod-table tbody:not([data-profit]) td.row-stock { grid-column: 2; grid-row: 2 / 4; align-self: end; }
+  /* The tick sits beside the row; the head keeps only "select all". */
+  .prod-table.has-picks thead { display: block; }
+  .prod-table.has-picks thead tr { display: block; padding: 4px 12px; }
+  .prod-table.has-picks thead th { display: none; }
+  .prod-table.has-picks thead th.pick-cell { display: block; width: auto; padding: 0; border: 0; text-align: left; }
+  .prod-table.has-picks tbody tr[id^="product-row-"] { position: relative; padding-left: 46px; }
+  .prod-table.has-picks tbody td.pick-cell { position: absolute; left: 12px; top: 8px; }
+  .pick-all-text { display: inline; }
   .prod-table td.rx-empty { grid-column: 1 / -1; grid-row: auto; }
   .stock { grid-template-columns: 36px 96px; }
 }
@@ -769,7 +799,8 @@ async function submitAdd() {
 }
 
 function rowHtml(p) {
-  return '<td><div class="pr-who">' + (IMAGES_ON ? thumbHtml(p.image) : '')
+  return (PICK_BAR ? pickCell(p) : '')
+    + '<td class="row-product"><div class="pr-who">' + (IMAGES_ON ? thumbHtml(p.image) : '')
     + '<span class="pr-names"><span class="rx-name row-name">' + escapeHtml(p.name) + '</span><span class="rx-sub row-code">' + escapeHtml(p.barcode || 'No barcode') + '</span></span></div></td>'
     + '<td class="row-category">' + escapeHtml(p.category || '—') + '</td>'
     + '<td class="fig num row-price">₱' + escapeHtml(p.price) + '</td>'
@@ -783,6 +814,60 @@ function rowHtml(p) {
     +   '<a href="/products/' + p.pk + '/history/" class="rx-icon" aria-label="Stock history for ' + escapeHtml(p.name) + '" title="Stock history"><i class="bi bi-clock-history" aria-hidden="true"></i></a>'
     +   '<button type="button" class="rx-icon is-danger" onclick="openDelModal(' + p.pk + ')" aria-label="Delete ' + escapeHtml(p.name) + '" title="Delete"><i class="bi bi-trash" aria-hidden="true"></i></button>'
     + '</div></td>';
+}
+
+// ── Ticks for barcode labels ──────────────────────────
+// Kept in sessionStorage so they survive paging, searching and the stock chips.
+// The print page removes the same key once the labels are printing.
+const PICK_KEY = 'safepos-label-pick-{{ user.pk }}';
+const PICK_BAR = document.getElementById('pick-bar');   // not on the inactive list
+
+function readPicks() {
+  try {
+    const ids = JSON.parse(sessionStorage.getItem(PICK_KEY));
+    return Array.isArray(ids) ? ids.filter(Number.isInteger) : [];
+  } catch (e) { return []; }
+}
+function setPicked(ids, on) {
+  const picks = new Set(readPicks());
+  ids.forEach(id => { if (on) picks.add(id); else picks.delete(id); });
+  sessionStorage.setItem(PICK_KEY, JSON.stringify([...picks]));
+  showPicks();
+}
+// Make the boxes and the bar say what is stored.
+function showPicks() {
+  if (!PICK_BAR) return;
+  const picks = readPicks();
+  const boxes = [...document.querySelectorAll('#product-tbody .pick')];
+  boxes.forEach(box => { box.checked = picks.includes(Number(box.value)); });
+  const ticked = boxes.filter(box => box.checked).length;
+  const all = document.getElementById('pick-all');
+  all.checked = ticked > 0 && ticked === boxes.length;
+  all.indeterminate = ticked > 0 && ticked < boxes.length;
+  all.disabled = !boxes.length;
+  PICK_BAR.classList.toggle('is-on', picks.length > 0);
+  document.getElementById('pick-count').textContent = picks.length ? picks.length + ' selected' : '';
+  document.getElementById('pick-actions').hidden = !picks.length;
+  document.getElementById('pick-print').href = PICK_BAR.dataset.url + '?ids=' + picks.join(',');
+}
+function pickCell(p) {
+  return '<td class="pick-cell"><label class="pick-hit"><input type="checkbox" class="pick" value="' + p.pk + '" aria-label="'
+    + escapeHtml('Pick ' + p.name + ' for labels').replace(/"/g, '&quot;') + '"></label></td>';
+}
+if (PICK_BAR) {
+  document.getElementById('product-tbody').addEventListener('change', e => {
+    if (e.target.classList.contains('pick')) setPicked([Number(e.target.value)], e.target.checked);
+  });
+  document.getElementById('pick-all').addEventListener('change', e => {
+    setPicked([...document.querySelectorAll('#product-tbody .pick')].map(box => Number(box.value)), e.target.checked);
+  });
+  document.getElementById('pick-clear').addEventListener('click', () => {
+    setPicked(readPicks(), false);
+    document.getElementById('pick-all').focus();
+  });
+  // Also re-read when Back brings the page out of the browser's cache.
+  window.addEventListener('pageshow', showPicks);
+  showPicks();
 }
 
 // Cost is stored to 4 places (delivery averaging): "45.0000" shows as "45.00",
@@ -825,6 +910,7 @@ function appendProductRow(p) {
   setRowData(tr, p);
   tr.innerHTML = rowHtml(p);
   document.getElementById('product-tbody').appendChild(tr);
+  showPicks();
 }
 
 // ── Edit ──────────────────────────────────────────────
@@ -896,7 +982,7 @@ async function submitEdit() {
       const newLv = parseInt(data.product.effective_level) || 0;
       if (oldSt !== null) bumpChips(oldSt, oldLv, newSt, newLv);
       if (matchesFilter(newSt, newLv)) refreshRow(data.product);
-      else if (row) { row.remove(); updateCount(); }
+      else if (row) { row.remove(); updateCount(); showPicks(); }
       showToast('Saved ' + data.product.name, 'success');
     } else {
       showModalAlert('edit', formatErrors(data.errors));
@@ -911,6 +997,7 @@ function refreshRow(p) {
   const row = document.getElementById('product-row-' + p.pk);
   if (!row) return;
   row.querySelector('.row-name').textContent = p.name;
+  row.querySelector('.pick')?.setAttribute('aria-label', 'Pick ' + p.name + ' for labels');
   row.querySelector('.row-code').textContent = p.barcode || 'No barcode';
   const thumb = row.querySelector('.row-thumb');
   if (thumb) thumb.outerHTML = thumbHtml(p.image);
@@ -941,6 +1028,7 @@ async function submitDel() {
       const row = document.getElementById('product-row-' + pk);
       if (row) { bumpChips(parseInt(row.dataset.sellable) || 0, parseInt(row.dataset.level) || 0, null, null); row.remove(); }
       updateCount();
+      setPicked([Number(pk)], false);
       showToast('Deleted ' + data.name, 'success');
     } else {
       showModalAlert('del', formatErrors(data.errors));

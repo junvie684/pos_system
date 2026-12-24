@@ -22,6 +22,7 @@
         <a href="{% url 'receiving:receive_order' delivery.pk %}" class="btn btn-primary btn-sm"><i class="bi bi-box-seam" aria-hidden="true"></i> Receive</a>
         <a href="{% url 'receiving:edit_order' delivery.pk %}" class="btn btn-ghost btn-sm"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
         {% endif %}
+        {% if delivery.status == 'received' and not delivery.is_voided %}<a href="{% url 'products:labels' %}?delivery={{ delivery.pk }}" class="btn btn-ghost btn-sm"><i class="bi bi-upc-scan" aria-hidden="true"></i> Print labels</a>{% endif %}
         {% if can_return %}<a href="{% url 'receiving:new_return' delivery.pk %}" class="btn btn-ghost btn-sm"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Return to supplier</a>{% endif %}
         {% if can_correct %}<a href="{% url 'receiving:correct_order' delivery.pk %}" class="btn btn-ghost btn-sm"><i class="bi bi-pencil-square" aria-hidden="true"></i> Correct prices / discount</a>{% endif %}
       </div>
