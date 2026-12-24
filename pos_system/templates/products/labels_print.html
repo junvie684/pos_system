@@ -21,7 +21,7 @@
 <body>
   <svg class="symbols" aria-hidden="true">{% for symbol in symbols %}{{ symbol }}{% endfor %}</svg>
   {% for item in printed %}{% for copy in item.copies %}
-    {% include 'products/_label.html' with product=item.product svg=item.svg %}
+    {% include 'products/_label.html' with product=item.product code=item.code svg=item.svg %}
   {% endfor %}{% endfor %}
   <script>
     sessionStorage.removeItem('safepos-label-pick-{{ user.pk }}');

@@ -1,8 +1,10 @@
 from unittest.mock import patch
 
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
+from products.barcodes import ean_check_digit
 from products.models import Product, ProductUnit
 from products.store_codes import assign_store_codes, next_store_code
 from tenants.middleware import tenant_context
@@ -97,3 +99,14 @@ class StoreCodeTests(TestCase):
         Product.all_objects.filter(pk=product.pk).update(barcode='')
         self.assertEqual(assign_store_codes([product]), 1)
         self.assertEqual(self.stored(product), FIRST)
+
+    def test_one_lookup_for_many_products(self):
+        products = [self.product(name=f'Soap {i}') for i in range(50)]
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(assign_store_codes(products), 50)
+        lookups = [q['sql'] for q in queries.captured_queries
+                   if q['sql'].startswith('SELECT') and 'products_product' in q['sql']]
+        self.assertLessEqual(len(lookups), 2, lookups)  # highest store code, unit barcodes
+        self.assertEqual([self.stored(p) for p in products],
+                         [f'{body}{ean_check_digit(str(body))}'
+                          for body in range(200000000001, 200000000051)])

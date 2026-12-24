@@ -78,7 +78,7 @@
     <table class="rx-table prod-table{% if not show_inactive %} has-picks{% endif %}">
       <thead>
         <tr>
-          {% if not show_inactive %}<th scope="col" class="pick-cell"><label class="pick-hit"><input type="checkbox" id="pick-all" aria-label="Pick all products shown for labels"><span class="pick-all-text" aria-hidden="true">Select all shown</span></label></th>{% endif %}
+          {% if not show_inactive %}<th scope="col" class="pick-cell"><label class="pick-hit"><input type="checkbox" id="pick-all" aria-label="Select all shown for labels"><span class="pick-all-text" aria-hidden="true">Select all shown</span></label></th>{% endif %}
           <th scope="col">Product</th>
           <th scope="col">Category</th>
           <th scope="col" class="num">Price</th>
@@ -187,10 +187,15 @@
 </div>
 
 {% if not show_inactive %}
-<div class="pick-bar" id="pick-bar" data-url="{% url 'products:labels' %}">
+<div class="pick-bar" id="pick-bar">
   <span class="pick-count fig" id="pick-count" aria-live="polite"></span>
   <span class="pick-actions" id="pick-actions" hidden>
-    <a class="btn btn-primary btn-sm" id="pick-print" href="{% url 'products:labels' %}"><i class="bi bi-upc-scan" aria-hidden="true"></i> Print labels</a>
+    <form method="post" action="{% url 'products:labels' %}" id="pick-form">
+      {% csrf_token %}
+      <input type="hidden" name="step" value="pick">
+      <input type="hidden" name="ids" id="pick-ids">
+      <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-upc-scan" aria-hidden="true"></i> Print labels</button>
+    </form>
     <button type="button" class="btn btn-ghost btn-sm" id="pick-clear">Clear</button>
   </span>
 </div>
@@ -623,7 +628,7 @@ function bumpChips(oldStock, oldLevel, newStock, newLevel) {
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text == null ? '' : text;
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 const MAX_STOCK = Math.max(1, parseInt(document.getElementById('product-tbody').dataset.maxStock) || 1);
@@ -632,7 +637,7 @@ function stockCell(stock, sellable, isActive, level, text) {
   if (isActive === false) return '<span class="badge badge-red">Inactive</span>';
   const cls = sellable === 0 ? 'is-out' : (sellable <= level ? 'is-low' : '');
   const pct = Math.min(100, Math.round(stock / Math.max(MAX_STOCK, stock) * 100));
-  return '<div class="stock ' + cls + '" title="' + escapeHtml(text || '').replace(/"/g, '&quot;') + '"><span class="stock-num fig">' + (sellable === 0 ? 'Out' : stock) + '</span>'
+  return '<div class="stock ' + cls + '" title="' + escapeHtml(text || '') + '"><span class="stock-num fig">' + (sellable === 0 ? 'Out' : stock) + '</span>'
        + '<span class="stock-track" aria-hidden="true"><span class="stock-bar" style="width:' + pct + '%"></span></span></div>';
 }
 
@@ -848,11 +853,11 @@ function showPicks() {
   PICK_BAR.classList.toggle('is-on', picks.length > 0);
   document.getElementById('pick-count').textContent = picks.length ? picks.length + ' selected' : '';
   document.getElementById('pick-actions').hidden = !picks.length;
-  document.getElementById('pick-print').href = PICK_BAR.dataset.url + '?ids=' + picks.join(',');
+  document.getElementById('pick-ids').value = picks.join(',');
 }
 function pickCell(p) {
   return '<td class="pick-cell"><label class="pick-hit"><input type="checkbox" class="pick" value="' + p.pk + '" aria-label="'
-    + escapeHtml('Pick ' + p.name + ' for labels').replace(/"/g, '&quot;') + '"></label></td>';
+    + escapeHtml('Pick ' + p.name + ' for labels') + '"></label></td>';
 }
 if (PICK_BAR) {
   document.getElementById('product-tbody').addEventListener('change', e => {
@@ -863,7 +868,15 @@ if (PICK_BAR) {
   });
   document.getElementById('pick-clear').addEventListener('click', () => {
     setPicked(readPicks(), false);
-    document.getElementById('pick-all').focus();
+    const all = document.getElementById('pick-all');
+    if (!all.disabled) { all.focus(); return; }
+    // No rows to go back to: the page heading, so focus is not dropped on the body.
+    const heading = document.querySelector('.page-title');
+    heading.tabIndex = -1;
+    heading.focus();
+  });
+  document.getElementById('pick-form').addEventListener('submit', () => {
+    document.getElementById('pick-ids').value = readPicks().join(',');
   });
   // Also re-read when Back brings the page out of the browser's cache.
   window.addEventListener('pageshow', showPicks);

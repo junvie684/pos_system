@@ -98,7 +98,8 @@ def labels(request):
     error = None
     if request.method == 'POST':
         rows = _picked_rows(request.POST.get('ids', ''))
-        if rows:
+        # step=pick is Inventory's Print labels bar (POSTed: hundreds of ids outgrow a URL on IIS).
+        if rows and request.POST.get('step') != 'pick':
             error = _read_counts(rows, request.POST)
             if not error:
                 wanted = [row for row in rows if row['printable'] and int(row['count'])]
@@ -149,8 +150,11 @@ def labels_print(request):
         if bars:
             symbol, svg = _symbol_and_use(pk, bars)
             symbols.append(symbol)
-            printed.append({'product': product, 'svg': svg, 'copies': range(count)})
+            printed.append({'product': product, 'code': product.barcode.strip(), 'svg': svg,
+                            'copies': range(count)})
     if not printed:
+        if job:
+            messages.info(request, 'Nothing left to print.')
         profile = getattr(request.user, 'profile', None)
         return redirect('products:product_list' if getattr(profile, 'can_access_products', False)
                         else 'receiving:delivery_list')

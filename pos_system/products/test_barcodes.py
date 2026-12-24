@@ -36,6 +36,22 @@ class EncodeTests(SimpleTestCase):
         self.assertEqual(bars.modules, '0' * 11 + TUNA_EAN + '0' * 7)
         self.assertEqual(len(bars.modules), 113)
 
+    def test_ean13_store_code_modules(self):
+        # First digit 2: parity LLGGLG over 000000, then R codes of 000015.
+        self.assertEqual(encode('2000000000015').modules,
+                         '00000000000' '101'
+                         '0001101' '0001101' '0100111' '0100111' '0001101' '0100111'
+                         '01010'
+                         '1110010' '1110010' '1110010' '1110010' '1100110' '1001110'
+                         '101' '0000000')
+        self.assertEqual(len(encode('2000000000015').modules), 113)
+
+    def test_code128_modules(self):
+        # Start C (105), 10, check 12, stop.
+        self.assertEqual(encode('10').modules,
+                         '0000000000' '11010011100' '11001000100' '10110011100'
+                         '1100011101011' '0000000000')
+
     def test_upca(self):
         bars = encode('036000291452')
         self.assertEqual(bars.symbology, 'upca')

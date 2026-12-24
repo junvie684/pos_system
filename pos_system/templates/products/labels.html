@@ -25,7 +25,7 @@
   <div class="card">
     <p style="margin-bottom:12px;">No products picked.</p>
     <a href="{% if user.profile.can_access_products %}{% url 'products:product_list' %}{% else %}{% url 'receiving:delivery_list' %}{% endif %}" class="btn btn-ghost">
-      <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Inventory
+      <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to {% if user.profile.can_access_products %}Inventory{% else %}purchase orders{% endif %}
     </a>
   </div>
   {% else %}
@@ -56,7 +56,7 @@
     <div class="card">
       {% if preview %}
       <p class="form-label">Preview (actual size)</p>
-      <div class="lb-preview">{% include 'products/_label.html' with product=preview.product svg=preview_svg %}</div>
+      <div class="lb-preview">{% include 'products/_label.html' with product=preview.product code=preview.code svg=preview_svg %}</div>
       {% endif %}
       <p class="lb-note">First time? In the print window choose the label printer, set Margins to None and Scale to 100%. If the label size isn't 40 × 30 mm, set it in the printer's settings in Windows.</p>
     </div>

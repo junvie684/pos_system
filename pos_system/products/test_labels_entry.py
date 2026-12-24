@@ -1,3 +1,5 @@
+import re
+
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -20,7 +22,14 @@ class LabelEntryPointTests(TestCase):
         active = self.client.get(url)
         self.assertContains(active, 'aria-label="Pick Soap for labels"')
         self.assertContains(active, 'id="pick-bar"')
-        self.assertContains(active, f'data-url="{reverse("products:labels")}"')
+        self.assertContains(active, 'aria-label="Select all shown for labels"')
+        form = re.search(r'<form method="post" action="%s" id="pick-form">.*?</form>' % reverse('products:labels'),
+                         active.content.decode(), re.S)
+        self.assertIsNotNone(form)
+        self.assertIn('name="csrfmiddlewaretoken"', form[0])
+        self.assertIn('name="step" value="pick"', form[0])
+        self.assertIn('name="ids"', form[0])
+        self.assertIn('Print labels', form[0])
 
         self.soap.is_active = False
         self.soap.save()

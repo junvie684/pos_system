@@ -63,6 +63,7 @@ class LabelsPageTests(LabelsTestCase):
         response = self.client.get(reverse('products:labels'), {'ids': 'x,999999999999999999999'})
         self.assertContains(response, 'No products picked.')
         self.assertContains(response, reverse('products:product_list'))
+        self.assertContains(response, 'Back to Inventory')
 
     def test_delivery_counts(self):
         tuna = self.product('Tuna', barcode='4800016644115')
@@ -142,6 +143,17 @@ class LabelsPageTests(LabelsTestCase):
         self.assertEqual(self.client.session['label_job'], [[good.pk, 1]])
 
 
+    def test_posted_pick_shows_the_page_and_makes_no_codes(self):
+        products = [self.product(f'Item {i}') for i in range(400)]
+        response = self.client.post(reverse('products:labels'), {
+            'step': 'pick', 'ids': ','.join(str(p.pk) for p in products)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.boxes(response), {p.pk: '1' for p in products})
+        self.assertNotContains(response, 'role="alert"')
+        self.assertFalse(Product.all_objects.filter(barcode__isnull=False).exists())
+        self.assertNotIn('label_job', self.client.session)
+
+
 class PrintPageTests(LabelsTestCase):
     def test_print_page(self):
         soap, salt = self.product('Soap'), self.product('Salt', barcode='10')
@@ -173,6 +185,21 @@ class PrintPageTests(LabelsTestCase):
         response = self.client.get(reverse('products:labels_print'))
         self.assertEqual(response.content.decode().count('class="label"'), 1)
 
+    def test_print_page_strips_the_code(self):
+        salt = self.product('Salt', barcode=' 10 ')
+        self.post({salt: '1'})
+        response = self.client.get(reverse('products:labels_print'))
+        self.assertContains(response, '<span class="label-code">10</span>')
+
+    def test_nothing_left_to_print_says_so(self):
+        soap, salt = self.product('Soap'), self.product('Salt', barcode='10')
+        self.post({soap: '1', salt: '1'})
+        Product.all_objects.filter(pk=soap.pk).delete()
+        Product.all_objects.filter(pk=salt.pk).update(barcode='SKU-00123')  # too wide
+        response = self.client.get(reverse('products:labels_print'))
+        self.assertRedirects(response, reverse('products:product_list'), fetch_redirect_response=False)
+        self.assertEqual([str(m) for m in get_messages(response.wsgi_request)], ['Nothing left to print.'])
+
     def test_print_without_job_redirects(self):
         response = self.client.get(reverse('products:labels_print'))
         self.assertRedirects(response, reverse('products:product_list'), fetch_redirect_response=False)
@@ -195,4 +222,6 @@ class LabelsAccessTests(LabelsTestCase):
                           [str(m) for m in get_messages(response.wsgi_request)])
         self.client.logout()
         pos_login(self.client, make_user(self.tenant, 'stocker', can_access_receiving=True))
-        self.assertEqual(self.client.get(reverse('products:labels')).status_code, 200)
+        response = self.client.get(reverse('products:labels'))
+        self.assertContains(response, 'Back to purchase orders')
+        self.assertNotContains(response, 'Back to Inventory')
