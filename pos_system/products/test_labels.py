@@ -120,6 +120,17 @@ class LabelsPageTests(LabelsTestCase):
         self.assertEqual(self.boxes(response), {rice.pk: '600'})
         self.assertContains(self.post({rice: '600', salt: '401'}), CAP_ERROR)
 
+    def test_total_counts_rows_over_the_limit(self):
+        rice = self.product('Rice')
+        delivery = self.delivery([(rice, 50, 24)])
+        total = '<span class="fig" id="lb-total" aria-live="polite">1200</span>'
+        response = self.client.get(reverse('products:labels'), {'delivery': delivery.pk})
+        self.assertEqual(self.boxes(response), {rice.pk: '1200'})
+        self.assertContains(response, total)
+        response = self.post({rice: '1200'})
+        self.assertContains(response, RANGE_ERROR)
+        self.assertContains(response, total)
+
     def test_unprintable_code_is_skipped(self):
         # 'SKU-00123' is too wide for the label.
         bad, good = self.product('Bad', barcode='SKU-00123'), self.product('Good')
@@ -168,6 +179,12 @@ class PrintPageTests(LabelsTestCase):
 
 
 class LabelsAccessTests(LabelsTestCase):
+    def test_print_without_job_and_no_products_access_goes_to_deliveries(self):
+        self.client.logout()
+        pos_login(self.client, make_user(self.tenant, 'stocker', can_access_receiving=True))
+        response = self.client.get(reverse('products:labels_print'))
+        self.assertRedirects(response, reverse('receiving:delivery_list'), fetch_redirect_response=False)
+
     def test_access(self):
         self.client.logout()
         pos_login(self.client, make_user(self.tenant, 'till'))

@@ -42,6 +42,12 @@ def _as_count(text):
     return None
 
 
+def _shown_total(rows):
+    """What the page totals: every whole number in a box, over the limit too, as its script does.
+    The length bound keeps int() away from absurdly long input."""
+    return sum(int(c) for c in (row['count'] for row in rows) if c.isascii() and c.isdigit() and len(c) <= 18)
+
+
 def _row(product, count):
     code = (product.barcode or '').strip()
     bars = encode(code)
@@ -114,7 +120,7 @@ def labels(request):
     return render(request, 'products/labels.html', {
         'rows': rows,
         'ids': ','.join(str(row['product'].pk) for row in rows),
-        'total': sum(_as_count(row['count']) or 0 for row in rows),
+        'total': _shown_total(rows),
         'preview': preview,
         'preview_svg': bars_svg(preview['bars']) if preview and preview['bars'] else '',
         'error': error,
@@ -145,5 +151,7 @@ def labels_print(request):
             symbols.append(symbol)
             printed.append({'product': product, 'svg': svg, 'copies': range(count)})
     if not printed:
-        return redirect('products:product_list')
+        profile = getattr(request.user, 'profile', None)
+        return redirect('products:product_list' if getattr(profile, 'can_access_products', False)
+                        else 'receiving:delivery_list')
     return render(request, 'products/labels_print.html', {'symbols': symbols, 'printed': printed})
