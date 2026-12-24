@@ -977,7 +977,7 @@ function pointsMax(key) {
 function freebieLine(id, name, points, qty, stock, baseName, hasError) {
   return {
     key: 'f' + id, id: String(id), name, qty, stock, hasError, baseName,
-    freebie: true, points, price: 0, factor: 1, unit: null, unitName: '', baseUnit: ''
+    freebie: true, points, price: 0, factor: 1, unit: null, unitName: '', baseUnit: baseName || ''
   };
 }
 
