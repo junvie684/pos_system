@@ -72,3 +72,28 @@ class StoreCodeTests(TestCase):
                 assign_store_codes([product])
         self.assertEqual(next_code.call_count, 5)
         self.assertIsNone(self.stored(product))
+
+    def test_wraps_to_lowest_free_code_at_the_top_of_the_range(self):
+        self.product('2999999999999', tenant=make_tenant('store-b'))
+        self.assertEqual(next_store_code(), FIRST)
+        self.product(FIRST)
+        self.assertEqual(next_store_code(), SECOND)
+
+    def test_assigns_distinct_codes_at_the_top_of_the_range(self):
+        self.product('2999999999999', tenant=make_tenant('store-b'))
+        first, second = self.product(), self.product()
+        self.assertEqual(assign_store_codes([first, second]), 2)
+        self.assertEqual([self.stored(first), self.stored(second)], [FIRST, SECOND])
+
+    def test_keeps_a_barcode_set_after_loading(self):
+        product = self.product()
+        Product.all_objects.filter(pk=product.pk).update(barcode='10')
+        self.assertEqual(assign_store_codes([product]), 0)
+        self.assertEqual(self.stored(product), '10')
+        self.assertEqual(product.barcode, '10')
+
+    def test_assigns_when_stored_blank_differs_from_loaded(self):
+        product = self.product()
+        Product.all_objects.filter(pk=product.pk).update(barcode='')
+        self.assertEqual(assign_store_codes([product]), 1)
+        self.assertEqual(self.stored(product), FIRST)

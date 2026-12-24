@@ -5,37 +5,55 @@ from .barcodes import ean_check_digit
 from .models import Product, ProductUnit
 
 _FIRST_BODY = 200000000001
+_LAST_BODY = 299999999999
 _ATTEMPTS = 5
 
 
 def next_store_code():
     """The code after the highest store code of any store (Product.barcode is unique across
-    all of them), skipping this store's unit barcodes."""
-    highest = (Product.all_objects.filter(barcode__regex=r'^2[0-9]{12}$')
-               .order_by('-barcode').values_list('barcode', flat=True).first())
+    all of them), skipping this store's unit barcodes. Once the 2 range is used up at the top
+    (say a typed 2999999999999), the lowest free code instead."""
+    store_codes = (Product.all_objects.filter(barcode__regex=r'^2[0-9]{12}$')
+                   .values_list('barcode', flat=True))
+    highest = store_codes.order_by('-barcode').first()
     body = int(highest[:-1]) + 1 if highest else _FIRST_BODY
-    unit_codes = set(ProductUnit.objects.values_list('barcode', flat=True))
-    while (code := f'{body}{ean_check_digit(str(body))}') in unit_codes:
+    taken = set(ProductUnit.objects.values_list('barcode', flat=True))
+    wrapped = False
+    while True:
+        if body > _LAST_BODY and not wrapped:
+            body, wrapped = _FIRST_BODY, True
+            taken.update(store_codes)
+        code = f'{body}{ean_check_digit(str(body))}'
+        if code not in taken:
+            return code
         body += 1
-    return code
 
 
 def assign_store_codes(products):
     """Give each product with a blank barcode a store code; returns how many were made.
-    The caller holds the transaction."""
+    A barcode saved since the product was loaded is kept. The caller holds the transaction."""
     made = 0
     for product in products:
-        if (product.barcode or '').strip():
+        expected = product.barcode
+        if (expected or '').strip():
             continue
         for attempt in range(1, _ATTEMPTS + 1):
             code = next_store_code()
+            row = Product.all_objects.filter(pk=product.pk)
+            unchanged = (row.filter(barcode__isnull=True) if expected is None
+                         else row.filter(barcode=expected))
             try:
                 with transaction.atomic():  # savepoint: a clash must not break the caller's
-                    Product.all_objects.filter(pk=product.pk).update(barcode=code)
-                break
+                    updated = unchanged.update(barcode=code)
             except IntegrityError:
                 if attempt == _ATTEMPTS:
                     raise
-        product.barcode = code
-        made += 1
+                continue
+            if updated:
+                product.barcode = code
+                made += 1
+                break
+            expected = product.barcode = row.values_list('barcode', flat=True).first()
+            if (expected or '').strip():
+                break
     return made
