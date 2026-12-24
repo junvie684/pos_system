@@ -1,14 +1,24 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from accounts.decorators import pos_login_required
 from django.http import JsonResponse
-from .models import Customer
+from tenants.middleware import get_current_tenant_id
+from tenants.models import Tenant
+from .models import Customer, PointsEntry
 from .forms import CustomerForm
+from .points import balances
 
 
 @pos_login_required
 def customer_list(request):
-    customers = Customer.objects.all().order_by('name')
-    return render(request, 'customers/customer_list.html', {'customers': customers})
+    customers = list(Customer.objects.all().order_by('name'))
+    show_points = (Tenant.objects.filter(pk=get_current_tenant_id(), points_enabled=True).exists()
+                   or PointsEntry.objects.exists())
+    if show_points:
+        totals = balances([c.pk for c in customers])
+        for customer in customers:
+            customer.points = totals[customer.pk]
+    return render(request, 'customers/customer_list.html',
+                  {'customers': customers, 'show_points': show_points})
 
 
 @pos_login_required

@@ -36,17 +36,19 @@
           <th scope="col">Phone</th>
           <th scope="col">Address</th>
           <th scope="col">Joined</th>
+          {% if show_points %}<th scope="col" class="num">Points</th>{% endif %}
           <th scope="col"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody id="customer-tbody">
         {% for c in customers %}
-        <tr class="customer-row" id="customer-row-{{ c.pk }}" data-name="{{ c.name }}" data-email="{{ c.email|default:'' }}" data-phone="{{ c.phone|default:'' }}" data-address="{{ c.address|default:'' }}">
+        <tr class="customer-row" id="customer-row-{{ c.pk }}" data-name="{{ c.name }}" data-email="{{ c.email|default:'' }}" data-phone="{{ c.phone|default:'' }}" data-address="{{ c.address|default:'' }}"{% if show_points %} data-points="{{ c.points }}"{% endif %}>
           <td><div class="rx-who"><span class="rx-avatar row-avatar" aria-hidden="true">{{ c.name|first|upper }}</span><span class="rx-name row-name">{{ c.name }}</span></div></td>
           <td class="row-email{% if not c.email %} rx-muted{% endif %}">{{ c.email|default:"—" }}</td>
           <td class="row-phone fig{% if not c.phone %} rx-muted{% endif %}">{{ c.phone|default:"—" }}</td>
           <td class="row-address cust-address{% if not c.address %} rx-muted{% endif %}" title="{{ c.address }}">{{ c.address|default:"—" }}</td>
           <td class="row-joined fig rx-muted">{{ c.created_at|date:"M d, Y" }}</td>
+          {% if show_points %}<td class="cust-points num"><a href="{% url 'customers:customer_points' c.pk %}" class="pts-link fig{% if c.points < 0 %} pts-neg{% endif %}" aria-label="{{ c.points }} points: history for {{ c.name }}">{{ c.points }}</a></td>{% endif %}
           <td>
             <div class="rx-actions">
               <button type="button" class="rx-icon" onclick="openEditModal({{ c.pk }})" aria-label="Edit {{ c.name }}" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>
@@ -55,9 +57,9 @@
           </td>
         </tr>
         {% empty %}
-        <tr id="empty-row"><td colspan="6" class="rx-empty"><i class="bi bi-people" aria-hidden="true"></i>No customers yet. Use Add customer to create the first one.</td></tr>
+        <tr id="empty-row"><td colspan="{% if show_points %}7{% else %}6{% endif %}" class="rx-empty"><i class="bi bi-people" aria-hidden="true"></i>No customers yet. Use Add customer to create the first one.</td></tr>
         {% endfor %}
-        <tr id="no-results" hidden><td colspan="6" class="rx-empty"><i class="bi bi-search" aria-hidden="true"></i>No customers match your search.</td></tr>
+        <tr id="no-results" hidden><td colspan="{% if show_points %}7{% else %}6{% endif %}" class="rx-empty"><i class="bi bi-search" aria-hidden="true"></i>No customers match your search.</td></tr>
       </tbody>
     </table>
   </div>
@@ -66,18 +68,23 @@
 
 <style>
 .cust-table .cust-address { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.cust-table .rx-name { white-space: normal; }
+.pts-link { display: inline-block; min-width: 32px; padding: 4px 0; font-weight: 700; color: var(--ink); }
+.pts-link.pts-neg { color: var(--red-ink); }
 @media (max-width: 1199px) {
   .cust-table th:nth-child(4), .cust-table td:nth-child(4) { display: none; }
 }
 @media (max-width: 760px) {
   .cust-table thead { display: none; }
   .cust-table, .cust-table tbody { display: block; width: 100%; }
-  .cust-table tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
-  .cust-table tbody td { display: block; height: auto; padding: 0 !important; border: 0; }
+  .cust-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+  .cust-table tbody td { display: block; height: auto; padding: 0 !important; border: 0; white-space: normal; overflow-wrap: anywhere; }
   .cust-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
-  .cust-table td:nth-child(6) { grid-column: 2; grid-row: 1 / 4; }
+  .cust-table td:last-child { grid-column: 2; grid-row: 1 / 4; }
   .cust-table td:nth-child(2), .cust-table td:nth-child(3) { grid-column: 1; padding-left: 38px !important; font-size: 13px; }
   .cust-table td:nth-child(4), .cust-table td:nth-child(5) { display: none; }
+  .cust-table td.cust-points { grid-column: 1; padding-left: 38px !important; text-align: left; font-size: 13px; }
+  .cust-points .pts-link::after { content: ' points \203A'; font-family: var(--font-ui); font-weight: 600; }
   .cust-table td.rx-empty { grid-column: 1 / -1; }
 }
 </style>
@@ -174,6 +181,7 @@
 
 <script>
 const CSRF = '{{ csrf_token }}';
+const SHOW_POINTS = {{ show_points|yesno:'true,false' }};
 
 // ── Modals ────────────────────────────────────────────
 let lastFocus = null;
@@ -251,6 +259,11 @@ function filterTable() {
   document.getElementById('no-results').hidden = !(q && visible === 0);
 }
 
+function pointsCell(c) {
+  const n = Number(c.points || 0);
+  return '<td class="cust-points num"><a href="/customers/' + c.pk + '/points/" class="pts-link fig' + (n < 0 ? ' pts-neg' : '') + '" aria-label="' + n + ' points: history for ' + rxEsc(c.name).replace(/"/g, '&quot;') + '">' + n + '</a></td>';
+}
+
 // One row's cells, from plain values (all escaped)
 function cells(c) {
   const dash = v => v ? rxEsc(v) : '—';
@@ -259,6 +272,7 @@ function cells(c) {
     + '<td class="row-phone fig' + (c.phone ? '' : ' rx-muted') + '">' + dash(c.phone) + '</td>'
     + '<td class="row-address cust-address' + (c.address ? '' : ' rx-muted') + '" title="' + rxEsc(c.address) + '">' + dash(c.address) + '</td>'
     + '<td class="row-joined fig rx-muted">' + rxEsc(c.joined || '') + '</td>'
+    + (SHOW_POINTS ? pointsCell(c) : '')
     + '<td><div class="rx-actions">'
     +   '<button type="button" class="rx-icon" onclick="openEditModal(' + c.pk + ')" aria-label="Edit ' + rxEsc(c.name) + '" title="Edit"><i class="bi bi-pencil" aria-hidden="true"></i></button>'
     +   '<button type="button" class="rx-icon is-danger" onclick="openDelModal(' + c.pk + ')" aria-label="Delete ' + rxEsc(c.name) + '" title="Delete"><i class="bi bi-trash" aria-hidden="true"></i></button>'
@@ -266,6 +280,7 @@ function cells(c) {
 }
 function setRowData(tr, c) {
   tr.dataset.name = c.name; tr.dataset.email = c.email; tr.dataset.phone = c.phone; tr.dataset.address = c.address;
+  if (SHOW_POINTS) tr.dataset.points = c.points || 0;
 }
 
 // ── Add ───────────────────────────────────────────────
@@ -336,7 +351,7 @@ async function submitEdit() {
       closeModal('modal-edit');
       const row = document.getElementById('customer-row-' + pk);
       if (row) {
-        const c = { pk: data.customer.pk, name: data.customer.name, email: clean(data.customer.email), phone: clean(data.customer.phone), address: sent.address.trim(), joined: row.querySelector('.row-joined').textContent };
+        const c = { pk: data.customer.pk, name: data.customer.name, email: clean(data.customer.email), phone: clean(data.customer.phone), address: sent.address.trim(), joined: row.querySelector('.row-joined').textContent, points: row.dataset.points };
         setRowData(row, c);
         row.innerHTML = cells(c);
       }

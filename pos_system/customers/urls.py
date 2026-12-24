@@ -7,4 +7,6 @@ urlpatterns = [
     path('edit/<int:pk>/', views.edit_customer, name='edit_customer'),
     path('<int:pk>/delete/', views.delete_customer, name='delete_customer'),
     path('points/settings/', views_points.points_settings, name='points_settings'),
+    path('<int:pk>/points/', views_points.customer_points, name='customer_points'),
+    path('<int:pk>/points/adjust/', views_points.adjust_points, name='adjust_points'),
 ]

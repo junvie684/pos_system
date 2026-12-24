@@ -76,6 +76,7 @@
   <div class="item">
     <div class="row item-name"><span>{{ item.product.name }}</span><span class="fig">₱{{ item.gross|default:item.subtotal|floatformat:"2g" }}</span></div>
     <div class="item-sub fig">{{ item.quantity }}{% if item.unit_factor > 1 or item.product_id in unit_products %} {{ item.unit_name }}{% endif %} × ₱{{ item.unit_price|floatformat:"2g" }}</div>
+    {% if item.points_used %}<div class="item-sub">Freebie · {{ item.points_used }} pt{{ item.points_used|pluralize }}</div>{% endif %}
     {% if item.line_discount %}<div class="item-sub fig">Less: {{ item.line_discount.label }} −₱{{ item.line_discount.amount|floatformat:"2g" }}</div>{% endif %}
   </div>
   {% endfor %}
@@ -116,6 +117,15 @@
     <div class="row change"><span>Change</span><span class="fig">₱{{ sale.change_given|floatformat:"2g" }}</span></div>
     {% endif %}
   </div>
+
+  {% if points %}
+  <div class="rule"></div>
+  <div class="pay">
+    {% if points.earned %}<div class="row"><span>Points earned</span><span class="fig">{{ points.earned }}</span></div>{% endif %}
+    {% if points.used %}<div class="row"><span>Points used</span><span class="fig">{{ points.used }}</span></div>{% endif %}
+    <div class="row"><span>Points balance</span><span class="fig">{{ points.balance }}</span></div>
+  </div>
+  {% endif %}
 
   <div class="rule"></div>
   <p class="thanks">Thank you for your purchase!</p>

@@ -64,8 +64,8 @@
           <td class="hx-date fig">{{ sale.created_at|date:"M d, Y" }} <span>{{ sale.created_at|date:"H:i" }}</span></td>
           <td class="hx-who">{{ sale.customer|default:"Walk-in" }}</td>
           <td class="hx-who">{{ sale.cashier_display }}</td>
-          <td class="hx-items" title="{% for item in sale.items.all %}{{ item.product.name }} ×{{ item.quantity }}{% if item.unit_factor > 1 %} {{ item.unit_name }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}">
-            <span class="hx-count fig">{{ sale.items.all|length }}</span>{% for item in sale.items.all %}{{ item.product.name }} <span class="fig hx-qty">×{{ item.quantity }}{% if item.unit_factor > 1 %} {{ item.unit_name }}{% endif %}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+          <td class="hx-items" title="{% for item in sale.items.all %}{{ item.product.name }} ×{{ item.quantity }}{% if item.unit_factor > 1 %} {{ item.unit_name }}{% endif %}{% if item.points_used %} (Freebie · {{ item.points_used }} pt{{ item.points_used|pluralize }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}">
+            <span class="hx-count fig">{{ sale.items.all|length }}</span>{% for item in sale.items.all %}{{ item.product.name }} <span class="fig hx-qty">×{{ item.quantity }}{% if item.unit_factor > 1 %} {{ item.unit_name }}{% endif %}</span>{% if item.points_used %} <span class="hx-free">Freebie · {{ item.points_used }} pt{{ item.points_used|pluralize }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
           </td>
           <td class="hx-pay">{{ sale.get_payment_method_display }}</td>
           <td class="hx-total fig num">₱{{ sale.total|floatformat:"2g" }}{% if sale.is_partly_refunded %}<span class="hx-refunded">− ₱{{ sale.refunded_amount|floatformat:"2g" }} refunded</span>{% endif %}</td>
@@ -174,6 +174,8 @@
 .hx-serial .hx-id { display: block; font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
 .hx-table .hx-who { max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .hx-items { max-width: 300px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.hx-free { white-space: nowrap; font-size: 11.5px; font-weight: 700; color: var(--ink-2); border: 1px solid var(--carbon-rule); border-radius: 4px; padding: 0 5px; }
+.hx-table td.hx-items:has(.hx-free) { white-space: normal; }  /* never cut the Freebie label off */
 .hx-count { display: inline-block; min-width: 20px; margin-right: 8px; padding: 0 5px; text-align: center; background: var(--paper-2); border: 1px solid var(--rule); color: var(--ink); font-size: 12px; font-weight: 700; }
 .hx-qty { font-size: 12px; color: var(--ink-3); }
 .hx-pay { font-size: 13px; }

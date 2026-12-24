@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+{% block title %}{{ customer.name }} points — POS{% endblock %}
+{% block page_title %}Customer points{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'customers:customer_list' %}" class="btn btn-ghost" aria-label="Back to customers">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> <span class="btn-text">Customers</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+{% include 'partials/records_styles.html' %}
+<div class="card pt-head">
+  <h2>{{ customer.name }}</h2>
+  <p class="pt-balance"><span class="pt-k">Points balance</span> <span class="fig pt-v{% if balance < 0 %} pts-neg{% endif %}">{{ balance }}</span></p>
+</div>
+
+{% if user.is_staff or user.is_superuser %}
+<form class="card pt-adjust" method="post" action="{% url 'customers:adjust_points' customer.pk %}" novalidate onsubmit="this.querySelector('[type=submit]').disabled = true">
+  {% csrf_token %}
+  <h3>Adjust points</h3>
+  {% if errors %}<div class="alert alert-error" role="alert"><i class="bi bi-x-circle" aria-hidden="true"></i> <span>{% for error in errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span></div>{% endif %}
+  <div class="pt-fields">
+    <div>
+      <label class="form-label" for="adj-points">Points (minus to take away)</label>
+      <input type="text" name="points" id="adj-points" class="form-control fig" value="{{ values.points }}" autocomplete="off">
+    </div>
+    <div>
+      <label class="form-label" for="adj-reason">Reason</label>
+      <input type="text" name="reason" id="adj-reason" class="form-control" value="{{ values.reason }}" maxlength="{{ max_reason }}" autocomplete="off">
+    </div>
+    <button type="submit" class="btn btn-primary">Adjust points</button>
+  </div>
+</form>
+{% endif %}
+
+<div class="card table-card rx-card">
+  <div class="table-wrap">
+    <table class="rx-table pt-table">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">What happened</th>
+          <th scope="col">OR No.</th>
+          <th scope="col" class="num">Points</th>
+          <th scope="col" class="num">Balance</th>
+          <th scope="col">By</th>
+          <th scope="col">Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td class="pt-date fig">{{ e.created_at|date:"M d, Y H:i" }}</td>
+          <td class="pt-kind rx-name">{{ e.get_kind_display }}</td>
+          <td class="pt-or fig">{% if e.or_number %}{% if e.has_receipt %}<a href="{% url 'sales:receipt' e.sale_id %}">OR-{{ e.or_number|stringformat:"06d" }}</a>{% else %}OR-{{ e.or_number|stringformat:"06d" }}{% endif %}{% endif %}</td>
+          <td class="pt-points fig num">{% if e.points > 0 %}+{% endif %}{{ e.points }}</td>
+          <td class="pt-after fig num{% if e.balance_after < 0 %} pts-neg{% endif %}"><span class="pt-label">Balance </span>{{ e.balance_after }}</td>
+          <td class="pt-by">{{ e.created_by_name }}</td>
+          <td class="pt-reason">{{ e.reason }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="rx-empty"><i class="bi bi-star" aria-hidden="true"></i>No points history yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if entries.paginator.count %}
+  <nav class="rx-foot" aria-label="Pages">
+    <span>Showing <b class="fig">{{ entries.start_index }}–{{ entries.end_index }}</b> of <span class="fig">{{ entries.paginator.count }}</span>, newest first</span>
+    {% if entries.has_other_pages %}
+    <div class="pt-pages">
+      {% if entries.has_previous %}<a class="pg" href="{% url 'customers:customer_points' customer.pk %}?page={{ entries.previous_page_number }}" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>{% endif %}
+      <span class="pg is-on fig" aria-current="page">{{ entries.number }}</span>
+      {% if entries.has_next %}<a class="pg" href="{% url 'customers:customer_points' customer.pk %}?page={{ entries.next_page_number }}" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+    </div>
+    {% endif %}
+  </nav>
+  {% endif %}
+</div>
+
+<style>
+.pt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-bottom: 12px; }
+.pt-head h2 { font-size: 18px; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.pt-k { font-size: 13px; color: var(--ink-2); margin-right: 6px; }
+.pt-v { font-size: 22px; font-weight: 700; }
+.pts-neg, .pt-table td.pts-neg { color: var(--red-ink); }
+.pt-adjust { margin-bottom: 12px; }
+.pt-adjust h3 { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+.pt-fields { display: grid; grid-template-columns: 200px 1fr auto; align-items: end; gap: 12px; }
+.pt-table td.pt-reason { white-space: normal; overflow-wrap: anywhere; min-width: 160px; }
+.pt-table a { color: var(--carbon-ink); font-weight: 600; }
+.pt-label { display: none; }
+.pt-pages { display: flex; align-items: center; gap: 4px; }
+
+/* Phones: each entry becomes a compact record */
+@media (max-width: 760px) {
+  .pt-fields { grid-template-columns: 1fr; }
+  .pt-table thead { display: none; }
+  .pt-table, .pt-table tbody { display: block; width: 100%; }
+  .pt-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+  .pt-table tbody td { display: block; height: auto; padding: 0 !important; border: 0; white-space: normal; font-size: 13px; }
+  .pt-table td.pt-kind { grid-column: 1; grid-row: 1; font-size: 14px; }
+  .pt-table td.pt-points { grid-column: 2; grid-row: 1; font-size: 15px; font-weight: 700; }
+  .pt-table td.pt-date { grid-column: 1; grid-row: 2; }
+  .pt-table td.pt-after { grid-column: 2; grid-row: 2; }
+  .pt-table td.pt-or { grid-column: 1; grid-row: 3; }
+  .pt-table td.pt-by { grid-column: 2; grid-row: 3; text-align: right; overflow-wrap: anywhere; max-width: 160px; }
+  .pt-table td.pt-reason { grid-column: 1 / -1; min-width: 0; }
+  .pt-table td.rx-empty { grid-column: 1 / -1; font-size: 13.5px; padding: 44px 16px !important; }
+  .pt-label { display: inline; color: var(--ink-3); font-family: var(--font-ui); }
+}
+</style>
+{% endblock content %}

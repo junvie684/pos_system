@@ -7,7 +7,7 @@ from accounts.decorators import (
 from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 
-from customers.models import Customer
+from customers.models import CLAIMED, EARNED, Customer, PointsEntry
 from customers.points import balance, balances, record_sale_points, refund_points
 from batches.models import SaleItemBatch
 from batches.queries import sellable_expression
@@ -1472,6 +1472,20 @@ def refund_sale(request, pk):
 
 # ─── Receipt ─────────────────────────────────────────────
 
+def _receipt_points(sale):
+    """What this sale's customer earned and used on it, with their balance as of now;
+    None for a walk-in or a sale that moved no points."""
+    if sale.customer is None:
+        return None
+    moved = dict(PointsEntry.objects.filter(sale_id=sale.pk, customer=sale.customer,
+                                            kind__in=(EARNED, CLAIMED))
+                 .values_list('kind').annotate(total=Sum('points')).order_by())
+    if not moved:
+        return None
+    return {'earned': moved.get(EARNED, 0), 'used': -moved.get(CLAIMED, 0),
+            'balance': balance(sale.customer)}
+
+
 @pos_login_required
 def receipt(request, sale_id):
     if not receipts_on(request.session.get('tenant_id')):
@@ -1504,4 +1518,5 @@ def receipt(request, sale_id):
         'unit_products': unit_products,
         'sale_discounts': sale_discounts,
         'tax': receipt_tax(sale),
+        'points': _receipt_points(sale),
     })
